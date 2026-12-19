@@ -1,0 +1,3075 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>若叶睦 · 伴侣</title>
+<link rel="icon" href="/companion/art/icons/app.png">
+<style>
+:root {
+  --bg: #ecefe6;
+  --shell: #faf9f3;
+  --surface: #fffefa;
+  --surface-soft: #f2f5ee;
+  --ink: #21342b;
+  --ink-soft: #364b40;
+  --muted: #617267;
+  --line: #dce2d7;
+  --line-strong: #c4d0be;
+  --accent: #315c45;
+  --accent-hover: #3e7156;
+  --tint: #e4efe0;
+  --amber: #c89a42;
+  --amber-soft: #fbf2db;
+  --danger: #a64632;
+  --danger-soft: #fcedea;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(circle at 12% 10%, rgba(196, 214, 186, 0.42), transparent 46%),
+    radial-gradient(circle at 90% 88%, rgba(226, 200, 134, 0.25), transparent 42%), var(--bg);
+  color: var(--ink);
+  font: 15px/1.65 "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  height: 100dvh;
+  max-width: 1040px;
+  margin: auto;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  background: var(--shell);
+  border-inline: 1px solid var(--line);
+  box-shadow: 0 20px 50px -28px rgba(24, 46, 35, 0.26);
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 20px 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border-bottom: 1px solid var(--line);
+}
+h1 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 650 22px/1.2 Georgia, "Songti SC", "SimSun", serif;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+h1 img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 13px;
+  box-shadow: 0 0 0 2px #fffefa, 0 0 0 3.5px rgba(200, 154, 66, 0.45), 0 4px 12px rgba(28, 52, 40, 0.14);
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--line);
+}
+.scene-divider {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  margin: 15px auto; color: var(--ink-soft); font-size: 12px; letter-spacing: .05em;
+}
+.scene-divider::before, .scene-divider::after {
+  content: ""; width: min(12vw, 78px); height: 1px; background: var(--line);
+}
+@media (max-width: 600px) {
+  nav .scene-switch button { padding: 6px 8px; }
+  nav .scene-switch img { display: none; }
+}
+.scene-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #e4ebe0;
+  border: 1px solid #d1dccb;
+}
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+button, input, textarea {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: inherit;
+  border-radius: 11px;
+  padding: 7px 12px;
+  font: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+button:hover:not(:disabled) {
+  background: var(--tint);
+  border-color: #a7bea9;
+}
+button:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex: none;
+}
+.scene-switch button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 6px 14px;
+  color: var(--ink-soft);
+}
+.scene-switch button:hover { background: rgba(255, 254, 250, 0.55); }
+.scene-switch button[aria-pressed="true"],
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fcfbf5;
+  font-weight: 600;
+  box-shadow: 0 3px 10px -4px rgba(32, 62, 46, 0.45);
+}
+.scene-switch button[aria-pressed="true"]:hover,
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.controls button {
+  padding: 6px 11px;
+  border-radius: 10px;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+}
+#state, #error {
+  font-size: 12.5px;
+  border-radius: 999px;
+  padding: 4px 11px;
+  line-height: 1.35;
+}
+#state {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6ea471;
+  flex: none;
+}
+#state[data-tone="sync"]::before { background: var(--amber); }
+#state[data-tone="warn"]::before { background: var(--danger); }
+#state:empty, #error:empty, #pending:empty { display: none; }
+#error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid #e9c2b8;
+}
+</style>
+<style>
+#conversation {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  gap: 0;
+}
+#history {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px clamp(14px, 3vw, 28px) 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+#history:empty::before {
+  content: "安静的温室里还没有消息，想到什么就可以跟睦说。";
+  margin: auto;
+  padding: 20px 24px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+  font-size: 13.5px;
+  text-align: center;
+}
+.bubble {
+  flex: none;
+  max-width: min(78%, 560px);
+  min-width: 72px;
+  width: fit-content;
+  border-radius: 18px 18px 18px 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px -6px rgba(28, 52, 40, 0.16);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.bubble.mine {
+  align-self: flex-end;
+  border-radius: 18px 18px 5px 18px;
+  background: linear-gradient(135deg, #e1eed9 0%, #d7e7cf 100%);
+  border-color: #c1d6b8;
+  color: #1c3327;
+}
+.msg-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  font-size: 15px;
+  line-height: 1.72;
+}
+.msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.msg-actions button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border-color: var(--line-strong);
+  color: var(--accent);
+}
+.bubble.mine .msg-actions button {
+  background: rgba(255, 254, 250, 0.72);
+}
+.msg-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.bubble.mine .msg-foot { justify-content: flex-end; }
+.quote-action {
+  opacity: 0;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.bubble-line:hover .quote-action, .bubble-line:focus-within .quote-action,
+.bubble-line[data-actions] .quote-action { opacity: 1; }
+/* R41 助手回复赞/踩：低对比融入温室，悬停或已反馈时再清晰浮现 */
+.feedback-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-inline-start: 2px;
+  opacity: .52;
+  transition: opacity .15s ease;
+}
+.bubble:hover .feedback-actions, .bubble-line:focus-within .feedback-actions,
+.feedback-actions[data-active] { opacity: 1; }
+.feedback-btn {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.feedback-btn:hover:not(:disabled) { background: var(--surface-soft); color: var(--accent); }
+.feedback-btn[aria-pressed="true"] { background: var(--tint); color: var(--accent); font-weight: 600; }
+.feedback-btn[data-rating="down"][aria-pressed="true"] { background: var(--amber-soft); color: #8c631c; }
+.feedback-panel {
+  display: grid;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.feedback-tags { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+.feedback-tags label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 11.5px; }
+.feedback-tags input { width: 13px; height: 13px; }
+.feedback-rewrite { width: 100%; padding: 4px 8px; border-radius: 8px; font-size: 12px; }
+.feedback-panel-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.feedback-save, .feedback-cancel { padding: 3px 9px; font-size: 11.5px; border-radius: 999px; }
+.feedback-hint { font-size: 11px; color: var(--muted); }
+body.feedback-disabled .feedback-actions,
+body.feedback-disabled .feedback-panel { display: none !important; }
+.bubble-quote, .composer-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  text-align: left;
+  color: var(--muted);
+}
+.bubble-quote {
+  align-self: stretch;
+  border-inline-start: 3px solid var(--line-strong);
+}
+.quote-lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; flex: 1; }
+.quote-lines > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote-lines strong { color: var(--accent); font-size: 12px; }
+.quote-lines span { font-size: 12.5px; }
+.composer-preview img { width: 38px; height: 38px; object-fit: cover; border-radius: 6px; }
+.preview-clear { flex: none; width: 25px; height: 25px; padding: 0; border-radius: 50%; font-size: 16px; }
+.date-divider {
+  align-self: center;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.bubble-line {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 5px;
+  scroll-margin-block: 12px;
+}
+.bubble-line.mine { justify-content: flex-end; }
+.chat-avatar {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: #dce9d5;
+  color: var(--accent);
+  cursor: pointer;
+}
+.chat-avatar:hover:not(:disabled) { border-color: var(--accent); }
+.chat-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.narration, .cue-note {
+  margin: 0;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.narration { border-left: 2px solid var(--line-strong); font-style: italic; }
+.cue-pill {
+  align-self: flex-end;
+  padding: 0;
+  width: 21px;
+  height: 21px;
+  border-color: var(--line);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 20px;
+}
+.inline-picture {
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  width: min(340px, 53vw);
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  padding: 0;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+.inline-picture img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.voice-clip { display: grid; justify-items: start; gap: 6px; }
+.voice-clip audio { width: min(290px, 57vw); max-width: 100%; height: 36px; }
+.search-bar {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.search-bar input { flex: 1; min-width: 115px; }
+.search-bar output { min-width: 3em; color: var(--muted); font-size: 12px; text-align: center; }
+mark { background: #f5df9f; color: var(--ink); border-radius: 3px; }
+.bubble-line[data-search-active] .bubble { outline: 2px solid var(--amber); outline-offset: 2px; }
+.result-list { display: grid; gap: 9px; }
+.reading-row { text-align: left; display: grid; justify-content: stretch; justify-items: start; }
+.reading-row small, .search-result time { color: var(--muted); }
+.search-result { border-bottom: 1px solid var(--line); padding-bottom: 9px; }
+#readingDetail, #readingDialog, #cloudSearch { width: min(540px, 94vw); }
+#readingDetail a, #readingDetail pre { overflow-wrap: anywhere; }
+#readingDetail pre { font: inherit; }
+#readingFeeling { white-space: pre-wrap; }
+.msg-foot small {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: #8c631c;
+  font-size: 11px;
+}
+#actorStage:empty { display: none; }
+#actorStage {
+  width: clamp(200px, 31%, 320px);
+  align-self: stretch;
+  margin: 14px 16px 14px 0;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: radial-gradient(circle at 50% 24%, rgba(255, 254, 250, 0.8), transparent 65%),
+    linear-gradient(180deg, #eff4ea 0%, #e1ebdc 100%);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+#actorStage iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+footer {
+  padding: 12px 20px 16px;
+  background: var(--shell);
+  border-top: 1px solid var(--line);
+}
+.composer {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  padding: 10px 12px;
+  box-shadow: 0 4px 18px -12px rgba(28, 52, 40, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(49, 92, 69, 0.12);
+}
+textarea {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  resize: none;
+  min-height: 44px;
+  max-height: 150px;
+  line-height: 1.6;
+  outline: none;
+}
+textarea:focus-visible { outline: none; }
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.composer-tools button {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+#send {
+  padding: 7px 18px;
+  border-radius: 999px;
+}
+dialog {
+  max-width: min(540px, 94vw);
+  max-height: 86dvh;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  padding: 22px 24px;
+  box-shadow: 0 24px 60px -18px rgba(18, 36, 26, 0.35);
+  overflow: auto;
+}
+dialog::backdrop {
+  background: rgba(20, 34, 27, 0.42);
+  backdrop-filter: blur(4px);
+}
+dialog h2 {
+  margin: 0 0 12px;
+  font: 650 19px/1.3 Georgia, "Songti SC", "SimSun", serif;
+}
+dialog p { margin: 8px 0 12px; font-size: 14px; color: var(--ink-soft); }
+.life-summary { font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.life-timeline { list-style: none; padding: 0; margin: 10px 0; }
+.life-timeline li { padding: 10px 12px; border-left: 3px solid #a8b8a9; overflow-wrap: anywhere; }
+.life-timeline li[data-stage="current"] { border-color: #377352; background: rgba(55,115,82,.12); border-radius: 0 8px 8px 0; }
+.life-timeline li[data-stage="frozen"] { color: var(--ink-soft); }
+.life-timeline li p { margin: 4px 0 0; }
+.life-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.life-theme { margin: 10px 0; padding: 10px 12px; border-left: 3px solid #377352; border-radius: 0 8px 8px 0; background: rgba(55,115,82,.12); }
+.life-theme p { margin: 4px 0 0; }
+dialog img { max-width: 100%; width: 260px; display: block; border-radius: 12px; }
+#code {
+  padding: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  margin: 10px 0;
+}
+dialog pre {
+  white-space: pre-wrap;
+  font: 14px/1.75 inherit;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 10px 0 14px;
+}
+dialog details {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+dialog summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+dialog .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+#avatarCropDialog { width: min(350px, 94vw); }
+#avatarCropCanvas {
+  display: block;
+  width: 300px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  cursor: grab;
+  touch-action: none;
+}
+#avatarCropCanvas:active { cursor: grabbing; }
+.avatar-crop-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+#avatarCropZoom { flex: 1; min-width: 0; accent-color: var(--accent); }
+#avatarCropDialog .dialog-actions { justify-content: flex-end; }
+#avatarCropError { color: var(--danger); margin-bottom: 0; }
+dialog a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 550;
+  font-size: 13.5px;
+}
+dialog a:hover { text-decoration: underline; }
+input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+[hidden] { display: none !important; }
+#photoDialog {
+  width: min(980px, 96vw);
+  max-width: 96vw;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
+}
+#viewer {
+  max-width: min(90vw, 880px);
+  padding: 16px;
+}
+#fullPhoto {
+  width: auto;
+  max-width: 100%;
+  max-height: 74dvh;
+  margin: 0 auto 12px;
+  border-radius: 10px;
+}
+#viewer.moments-viewer {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #17211b;
+}
+#viewer.moments-viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+#photoViewport { display: contents; }
+.moments-viewer #photoViewport { display: block; overflow: auto; }
+.moments-viewer #fullPhoto { width: 100%; height: 100%; max-height: none; object-fit: contain; margin: 0; }
+.moments-viewer.photo-enlarged #fullPhoto { width: 200%; height: 200%; max-width: none; }
+#momentsTab { position: relative; }
+.moments-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b86450;
+}
+#momentsPane {
+  overflow: auto;
+  padding: clamp(12px, 3vw, 28px);
+  background: #f6f4ee;
+}
+.moments-column { max-width: 680px; margin: 0 auto; }
+.moments-cover, .moment-post, .moment-composer {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 16px;
+}
+.moments-cover {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  min-height: 126px;
+  padding: 18px 20px;
+  background: linear-gradient(118deg, #e0ebdd, #eef3ec 60%, #f8f2e4);
+}
+.moments-cover h2 { margin: 0 0 10px; color: #3f5a47; font-size: 22px; }
+.moments-faces, .moment-actions, .moment-heading, .moment-comment-form, .moment-comment, .moment-reply {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.moments-faces > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+#momentsPane .chat-avatar { width: 40px; height: 40px; border-radius: 50%; flex: 0 0 40px; }
+.moment-actions { flex-wrap: wrap; }
+.moment-composer { display: grid; gap: 10px; margin-top: 12px; }
+.moment-composer textarea { width: 100%; min-height: 88px; resize: vertical; }
+.moment-composer input { width: min(100%, 280px); }
+.moment-composer .moment-actions { justify-content: space-between; }
+.moment-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 72px)); gap: 8px; }
+.moment-preview { position: relative; }
+.moment-preview img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border-radius: 8px; }
+.moment-preview button { position: absolute; top: 3px; right: 3px; padding: 2px 5px; }
+#momentsStatus { display: block; color: var(--muted); font-size: 13px; }
+#momentsStatus:not(:empty) { padding: 8px 4px 0; }
+#momentsFeed { display: grid; gap: 12px; margin-top: 12px; }
+.moments-empty { text-align: center; color: var(--muted); padding: 30px 10px; }
+.moment-author { flex: 1; min-width: 0; }
+.moment-author strong { color: #3f5a47; }
+.moment-author time, .moment-tags { color: var(--muted); font-size: 12px; }
+.moment-author time { display: block; }
+.moment-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.moment-tags span { padding: 1px 8px; border-radius: 999px; background: #eef3ec; overflow-wrap: anywhere; }
+.moment-body { margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.moment-reading {
+  display: inline-block;
+  max-width: 100%;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #eef3ec;
+  color: #3f5a47;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.moment-photos { display: grid; gap: 6px; width: min(100%, 420px); margin: 10px 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.moment-photos.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.moment-photos.single { display: block; max-width: 340px; }
+.moment-photo { width: 100%; aspect-ratio: 1; padding: 0; overflow: hidden; background: #eef3ec; }
+.moment-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.single .moment-photo { width: auto; max-width: 100%; min-height: 56px; aspect-ratio: auto; }
+.single .moment-photo img { width: auto; height: auto; max-width: 100%; max-height: 340px; }
+.moment-post > .moment-actions { margin: 10px 0; }
+.moment-actions button[aria-pressed="true"] { color: var(--danger); background: var(--danger-soft); }
+.moment-social { border-radius: 10px; background: #eef3ec; overflow: hidden; }
+.moment-likes, .moment-comments { padding: 5px 9px; }
+.moment-likes { color: #3f5a47; font-size: 13px; font-weight: 600; }
+.moment-likes:not([hidden]) + .moment-comments:not([hidden]) { border-top: 1px solid var(--line); }
+.moment-comment-body { flex: 1; min-width: 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.moment-comment-body, .moment-remove {
+  display: block;
+  padding: 5px;
+  border-color: transparent;
+  background: transparent;
+  line-height: 1.45;
+}
+.moment-comment-body strong { color: #3f5a47; }
+.moment-remove { color: var(--muted); }
+.moment-remove:hover { color: var(--danger); }
+.moment-comment-form { flex-wrap: wrap; margin-top: 9px; }
+.moment-comment-form input { flex: 1; min-width: 90px; }
+.moment-reply { flex-basis: 100%; }
+.moment-reply > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.channel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  margin: 10px 0;
+}
+.channel-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.pair-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.pair-row input, #avatarConfig input, #login input, .pair-row select {
+  flex: 1;
+  min-width: 150px;
+}
+.pair-row select {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+#cancelHandoff {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+.peer-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.peer-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-soft, rgba(47, 83, 62, 0.04));
+  font-size: 13px;
+}
+.peer-item small { color: var(--muted); display: block; }
+#pairUri {
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--muted);
+  margin: 8px 0 0;
+}
+@media (max-width: 1060px) {
+  main { border-inline: 0; box-shadow: none; }
+}
+@media (max-width: 680px) {
+  header, nav, footer { padding-inline: 12px; }
+  #conversation { flex-direction: column-reverse; }
+  #actorStage {
+    width: auto;
+    height: clamp(160px, 28dvh, 220px);
+    margin: 10px 12px 0;
+  }
+  .bubble { max-width: min(90%, calc(100% - 69px)); }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>若叶睦</h1>
+    <div class="controls">
+      <button id="searchToggle" type="button" aria-controls="searchBar" aria-expanded="false">搜索</button>
+      <button id="life">日程</button>
+      <button id="tools">设备与渠道</button>
+    </div>
+    <div id="searchBar" class="search-bar" role="search" hidden>
+      <input id="searchQuery" type="search" maxlength="120" aria-label="搜索聊天记录" placeholder="搜索当前对话">
+      <output id="searchCount" aria-live="polite"></output>
+      <button id="searchPrev" type="button" aria-label="上一条匹配">↑</button>
+      <button id="searchNext" type="button" aria-label="下一条匹配">↓</button>
+      <button id="searchAll" type="button">全库</button>
+    </div>
+  </header>
+  <nav aria-label="场景切换与状态">
+    <div class="scene-switch">
+      <button id="all" aria-pressed="true" title="全部消息，自动判断场景">对话</button>
+      <button id="remote" aria-pressed="false" title="只看线上消息">线上</button>
+      <button id="together" aria-pressed="false" title="只看当面消息">面对面</button>
+      <button id="momentsTab" type="button" aria-pressed="false" aria-controls="momentsPane">空间<span id="momentsUnread" class="moments-dot" hidden></span></button>
+    </div>
+    <button id="pinStage" type="button" aria-pressed="false" title="始终显示角色舞台">Live2D</button>
+    <div class="status-bar">
+      <span id="state" role="status"></span>
+      <span id="localPending" role="status" hidden></span>
+      <span id="lifeSummary" class="life-summary" hidden></span>
+      <button id="cancelHandoff" type="button" hidden>取消等待</button>
+      <span id="error" role="alert"></span>
+    </div>
+  </nav>
+  <div id="conversation">
+    <section id="history" aria-live="polite"></section>
+    <aside id="actorStage"></aside>
+  </div>
+  <section id="momentsPane" aria-labelledby="momentsTitle" hidden>
+    <div class="moments-column">
+      <div class="moments-cover">
+        <div>
+          <h2 id="momentsTitle">空间动态</h2>
+          <div id="momentsFaces" class="moments-faces"></div>
+        </div>
+        <div class="moment-actions">
+          <button id="momentComposeToggle" class="primary" type="button" aria-expanded="false" aria-controls="momentComposer">发动态</button>
+          <button id="momentsRefresh" type="button">刷新</button>
+        </div>
+      </div>
+      <form id="momentComposer" class="moment-composer" hidden>
+        <textarea id="momentText" rows="3" maxlength="6000" aria-label="动态正文" placeholder="记下此刻想分享的话…"></textarea>
+        <input id="momentLocation" maxlength="100" aria-label="所在地点" placeholder="所在地点，选填">
+        <div id="momentPreviews" class="moment-previews" hidden></div>
+        <input id="momentImageFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
+        <div class="moment-actions">
+          <button id="momentAddImages" type="button">添加图片</button>
+          <button id="momentPublish" class="primary" type="submit">发布</button>
+        </div>
+      </form>
+      <output id="momentsStatus" role="status"></output>
+      <div id="momentsFeed"></div>
+    </div>
+  </section>
+  <footer id="chatComposer">
+    <div class="composer">
+      <div id="quotePreview" class="composer-preview" hidden></div>
+      <div id="picturePreview" class="composer-preview" hidden></div>
+      <textarea id="draft" rows="2" maxlength="32000" placeholder="说点什么，或粘贴图片…（Enter 发送，Shift+Enter 换行）"></textarea>
+      <div class="composer-bar">
+        <div class="composer-tools">
+          <button id="voiceInput" type="button" title="最长 60 秒，转写后确认再发送">语音</button>
+          <button id="mediaButton" type="button">音乐与视频</button>
+          <input type="file" id="mediaFile" accept="audio/*,video/*,.flac,.mkv,.m4a,.opus" hidden>
+          <input type="file" id="voiceFile" accept="audio/*" hidden>
+          <input type="file" id="documentFile" accept=".doc,.docx,.txt,.pdf,.md,.csv,.log" hidden>
+          <button id="documentButton" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3.5h8.2L18.5 7.8V19.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 7 3.5Z" fill="#fdf2df" stroke="#335641" stroke-width="2" stroke-linejoin="round"/><path d="M14 3.5V8h4.5" stroke="#335641" stroke-width="2" stroke-linejoin="round"/><path d="M9 12h6M9 15.5h4.2" stroke="#335641" stroke-width="2" stroke-linecap="round"/></svg>文档</button>
+          <input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          <button id="localPhoto" type="button">照片</button>
+          <button id="photo" type="button">合照与编辑</button>
+          <button id="readings" type="button">一起阅读</button>
+        </div>
+        <button id="send" class="primary" type="button">发送</button>
+      </div>
+    </div>
+  </footer>
+</main>
+<dialog id="photoDialog"><iframe id="editor" title="发图片与合照" style="display:block;border:0;width:100%;height:min(86dvh,780px)"></iframe></dialog>
+<dialog id="viewer"><div id="photoViewport"><img id="fullPhoto" alt="会话原图"></div><div class="dialog-actions"><button class="close">关闭</button><button id="photoZoom" type="button" aria-pressed="false" hidden>放大</button></div></dialog>
+<dialog id="mediaPanel">
+  <h2>分享音乐或视频</h2>
+  <p id="mediaFilename" style="overflow-wrap:anywhere"></p>
+  <textarea id="mediaFocus" aria-label="关注片段" maxlength="1000" rows="3" placeholder="想和她说的话，或指定片段（例如 09:00 到 11:00）"></textarea>
+  <p>文件会上传给主控，使用影音模型分析并计费。原件保留 15 天。普通留言请点「语音」。</p>
+  <progress id="mediaProgress" value="0" max="100" style="width:100%" hidden></progress>
+  <p id="mediaState" role="status"></p>
+  <div class="dialog-actions">
+    <button type="button" id="mediaCancel">取消</button>
+    <button type="button" id="mediaSend" class="primary">发送</button>
+  </div>
+</dialog>
+<dialog id="voicePanel">
+  <h3>语音转文字</h3>
+  <p id="voiceHint">最长 60 秒。经配对服务转写，确认文字后再发送。平时优先电脑，离线及游戏期间按首页设置处理，云模型可能计费。</p>
+  <button type="button" id="voiceRecord">开始录音</button>
+  <button type="button" id="voiceChoose">选择录音</button>
+  <button type="button" id="voiceCancel">取消</button>
+</dialog>
+<input type="file" id="avatarUserFile" accept="image/*" hidden>
+<input type="file" id="avatarAssistantFile" accept="image/*" hidden>
+<dialog id="readingDialog" aria-labelledby="readingHeading">
+  <h2 id="readingHeading">一起阅读</h2>
+  <div id="readingList" class="result-list"></div>
+  <div class="dialog-actions"><button class="close">关闭</button></div>
+</dialog>
+<dialog id="readingDetail" aria-labelledby="readingTitle">
+  <h2 id="readingTitle"></h2>
+  <p><a id="readingUrl" target="_blank" rel="noopener noreferrer"></a></p>
+  <details open>
+    <summary>若叶睦的读书笔记</summary>
+    <p id="readingNote" class="msg-text"></p>
+    <p id="readingFeeling"></p>
+  </details>
+  <details open>
+    <summary>原文内容</summary>
+    <pre id="readingOriginal"></pre>
+  </details>
+  <div class="dialog-actions"><button id="discuss" class="primary">聊聊这篇</button><button class="close">关闭</button></div>
+</dialog>
+<dialog id="cloudSearch" aria-labelledby="cloudSearchHeading">
+  <h2 id="cloudSearchHeading">全库搜索</h2>
+  <p id="cloudSearchSummary" role="status"></p>
+  <div id="cloudResults" class="result-list"></div>
+  <div class="dialog-actions"><button class="close">关闭</button></div>
+</dialog>
+<dialog id="manage">
+  <h2>设备与渠道</h2>
+  <p id="peer"></p>
+  <p id="pending"></p>
+  <div id="peerList" class="peer-list"></div>
+  <div class="channel-row">
+    <label><input type="checkbox" id="qq"> QQ</label>
+    <label><input type="checkbox" id="app"> 伴侣</label>
+    <button id="save" class="primary">保存</button>
+  </div>
+  <div class="pair-row">
+    <input id="ip" placeholder="IP 或域名（公网云填服务器地址）">
+    <select id="pairRole" aria-label="配对设备角色">
+      <option value="client">伴侣客户端</option>
+      <option value="worker">本地语音外设桥</option>
+    </select>
+    <button id="pair">显示配对码</button>
+  </div>
+  <div class="channel-row">
+    <label><input type="checkbox" id="allowAdditional"> 允许新增设备（保留旧设备）</label>
+  </div>
+  <img id="code" hidden alt="手机配对二维码">
+  <p id="pairUri" hidden></p>
+  <div class="dialog-actions">
+    <button id="approve" class="primary" hidden>允许这台设备</button>
+    <button id="revoke">清空全部配对</button>
+    <button class="close">关闭</button>
+  </div>
+  <p style="margin-top:12px"><a href="/#config?field=client_link_enabled">打开后台配置 ↗</a></p>
+</dialog>
+<dialog id="today">
+  <h2>今日生活导演</h2>
+  <p id="lifeCurrent"></p>
+  <div id="lifeTheme" class="life-theme" hidden>
+    <strong>当日基调</strong>
+    <p id="lifeThemeText" class="life-copy"></p>
+  </div>
+  <p>无固定 12h 强制阅读。LLM 统一权衡阅读、动态或跳过，课中软克制，配图优先选生活瞬间。</p>
+  <ol id="plan" class="life-timeline"></ol>
+  <p id="lifeEmpty" hidden>正在等待日程同步。</p>
+  <div class="dialog-actions">
+    <button id="media">影音印象</button>
+    <button class="close">关闭</button>
+  </div>
+</dialog>
+<dialog id="impressions">
+  <h2>近期影音印象</h2>
+  <div id="mediaList"></div>
+  <div class="dialog-actions"><button class="close">关闭</button></div>
+</dialog>
+<dialog id="avatarConfig">
+  <h2>主世界模型</h2>
+  <p id="stageHelp">使用桌宠设置里当前选中的服装。首次配置会获取渲染组件，制作好的模型随下次握手同步到手机。</p>
+  <label style="display:grid;gap:6px;margin-bottom:10px">Cubism SDK for Web ZIP 路径 <input id="sdkZip" placeholder="例如 D:\...\CubismSdkForWeb.zip"></label>
+  <div class="dialog-actions">
+    <button id="buildStage" class="primary">应用当前服装</button>
+    <button class="close">关闭</button>
+  </div>
+  <p id="stageResult" role="status"></p>
+</dialog>
+<dialog id="avatarCropDialog" aria-labelledby="avatarCropTitle">
+  <h2 id="avatarCropTitle">调整头像</h2>
+  <canvas id="avatarCropCanvas" width="300" height="300" aria-label="圆形头像预览"></canvas>
+  <div class="avatar-crop-controls">
+    <label for="avatarCropZoom">缩放</label>
+    <input id="avatarCropZoom" type="range" min="1" max="4" step="0.01" value="1">
+    <button id="avatarCropReset" type="button">重置</button>
+  </div>
+  <p id="avatarCropError" role="status" hidden></p>
+  <div class="dialog-actions">
+    <button id="avatarCropCancel" type="button">取消</button>
+    <button id="avatarCropConfirm" class="primary" type="button">使用此头像</button>
+  </div>
+</dialog>
+<dialog id="login">
+  <h2>管理令牌</h2>
+  <form id="auth" class="pair-row">
+    <input id="token" type="password" autocomplete="off" placeholder="输入 X-Admin-Token">
+    <button class="primary">连接本机</button>
+  </form>
+</dialog>
+<script>
+const el = id => document.getElementById(id);
+const historyPane = el("history");
+const rows = new Map(), visibleRows = new Map();
+let scene = "remote", token = "", cursor = 0, primed = false;
+let polling = false, checkingStatus = false, pollError = "", peerSettings = "", peersShown = "";
+let activeView = "all", filterMode = "all";
+let livePresence = "", latestScene = "", stagePinned = false;
+const inputScene = () => filterMode === "all" ? "auto" : filterMode;
+const showStage = () => stagePinned || (livePresence || latestScene) === "together";
+function syncPresence(presence) {
+  const wasShown = showStage();
+  livePresence = presence;
+  scene = filterMode === "all" ? (livePresence || latestScene || "remote") : filterMode;
+  if (showStage() !== wasShown) void mountStage();
+}
+
+function node(tag, className, text) {
+  const item = document.createElement(tag);
+  if (className) item.className = className;
+  if (text !== undefined) item.textContent = text;
+  return item;
+}
+
+function button(label, run, className) {
+  const item = node("button", className, label);
+  item.type = "button";
+  item.onclick = () => runAction(run);
+  return item;
+}
+
+function showError(error) {
+  el("error").textContent = error.message;
+}
+
+async function runAction(run) {
+  try {
+    await run();
+    el("error").textContent = "";
+  } catch (error) {
+    showError(error);
+  }
+}
+
+function action(id, run) {
+  el(id).onclick = () => runAction(run);
+}
+
+for (const [id, label, anchor, link] of [
+  ["settings", "设置", "tools", "/#config?field=resource_game_mode"],
+  ["records", "记录", "life", "/#conversation"]
+]) {
+  const item = button(label, () => window.open(link, "_blank", "noopener"));
+  item.id = id;
+  el(anchor).after(item);
+}
+for (const id of ["remote", "together", "tools", "settings", "send", "life", "records", "photo", "app"]) {
+  const image = node("img");
+  image.alt = "";
+  image.src = "/companion/art/icons/" + id + ".png";
+  image.onerror = () => image.remove();
+  (id === "app" ? document.querySelector("h1") : el(id)).prepend(image);
+}
+
+async function request(path, {method = "GET", body, timeout = 10000, signal, optional = false} = {}) {
+  const headers = {"Content-Type": "application/json"};
+  if (token) headers["X-Admin-Token"] = token;
+  const deadline = timeout === null ? undefined : AbortSignal.timeout(timeout);
+  const res = await fetch(path.startsWith("/") ? path : "/api/clients/" + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store",
+    signal: signal && deadline ? AbortSignal.any([signal, deadline]) : signal || deadline
+  });
+  if (res.status === 401 && !optional) {
+    if (!el("login").open) el("login").showModal();
+    throw Error("需要管理令牌");
+  }
+  return res;
+}
+
+async function api(path, method = "GET", body, options) {
+  const res = await request(path, {method, body, ...options});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Error(typeof data.detail === "string" ? data.detail : "连接失败（" + res.status + "）");
+  return data;
+}
+
+const feedbackTagOptions = [
+  ["ai_counselor", "AI客服/咨询腔"],
+  ["turning_word", "转折腔"],
+  ["over_talk", "话太多"],
+  ["scene_leak", "场景/位置穿帮"],
+  ["ooc_sweet", "出戏甜宠"],
+  ["memory_hallucination", "记错事实"],
+];
+const feedbackItems = new Map();
+let feedbackAvailable = true;
+const feedbackPath = "/api/memory/feedback";
+
+function feedbackKey(event) {
+  return "ev:" + String(event?.id ?? "");
+}
+
+async function feedbackRequest(path, method = "GET", body) {
+  try {
+    const headers = {};
+    if (token) headers["X-Admin-Token"] = token;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const res = await fetch(path, {
+      method, headers, cache: "no-store",
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+    if ([401, 403, 404].includes(res.status)) {
+      feedbackAvailable = false;
+      document.body.classList.add("feedback-disabled");
+      return null;
+    }
+    if (!res.ok) return null;
+    return await res.json().catch(() => ({}));
+  } catch {
+    return null;
+  }
+}
+
+function normalizeFeedback(item) {
+  if (!item || typeof item !== "object") return null;
+  const rating = item.rating === "up" || item.rating === "down" ? item.rating : "";
+  if (!rating) return null;
+  return {
+    rating,
+    defect_tags: Array.isArray(item.defect_tags) ? item.defect_tags.map(String) : [],
+    ideal_rewrite: typeof item.ideal_rewrite === "string" ? item.ideal_rewrite : "",
+    note: typeof item.note === "string" ? item.note : "",
+  };
+}
+
+async function loadFeedback() {
+  const data = await feedbackRequest(feedbackPath);
+  if (!data) return;
+  feedbackAvailable = true;
+  document.body.classList.remove("feedback-disabled");
+  feedbackItems.clear();
+  for (const item of Array.isArray(data.items) ? data.items : []) {
+    if (!item?.message_key) continue;
+    const state = normalizeFeedback(item);
+    if (state) feedbackItems.set(String(item.message_key), state);
+  }
+  for (const row of visibleRows.values()) {
+    if (row.feedback) paintFeedback(row.feedback, feedbackItems.get(row.feedback.messageKey) || null);
+  }
+}
+
+function feedbackContext(event, parts) {
+  let userText = "";
+  const seq = Number(event?.seq);
+  let best = -Infinity;
+  for (const other of rows.values()) {
+    if (other === event || other.body?.role !== "user") continue;
+    const otherSeq = Number(other.seq);
+    if (Number.isFinite(seq) && Number.isFinite(otherSeq)) {
+      if (otherSeq < seq && otherSeq > best) {
+        best = otherSeq;
+        userText = (other.body?.text || "").trim();
+      }
+    } else if (!userText) {
+      userText = (other.body?.text || "").trim();
+    }
+  }
+  const body = event?.body || {};
+  return {
+    message_key: feedbackKey(event),
+    event_id: String(event?.id ?? ""),
+    scene: recordedScene(body),
+    user_text: userText,
+    assistant_text: (parts?.speech || body.text || "").trim(),
+  };
+}
+
+function feedbackControls(event, parts) {
+  const messageKey = feedbackKey(event);
+  const base = feedbackContext(event, parts);
+  const actions = node("span", "feedback-actions");
+  const like = node("button", "feedback-btn", "赞");
+  like.type = "button";
+  like.dataset.rating = "up";
+  like.title = "像小睦";
+  like.setAttribute("aria-label", "赞：像小睦");
+  like.setAttribute("aria-pressed", "false");
+  const dislike = node("button", "feedback-btn", "踩");
+  dislike.type = "button";
+  dislike.dataset.rating = "down";
+  dislike.title = "出戏/AI味";
+  dislike.setAttribute("aria-label", "踩：出戏或AI味");
+  dislike.setAttribute("aria-pressed", "false");
+  actions.append(like, dislike);
+
+  const panel = node("div", "feedback-panel");
+  panel.hidden = true;
+  const tagsBox = node("div", "feedback-tags");
+  const boxes = [];
+  for (const [value, label] of feedbackTagOptions) {
+    const tagLabel = node("label");
+    const box = node("input");
+    box.type = "checkbox";
+    box.value = value;
+    tagLabel.append(box, document.createTextNode(label));
+    tagsBox.append(tagLabel);
+    boxes.push(box);
+  }
+  const rewrite = node("input", "feedback-rewrite");
+  rewrite.type = "text";
+  rewrite.placeholder = "更像小睦的说法（可选）";
+  rewrite.maxLength = 2000;
+  rewrite.setAttribute("aria-label", "更像小睦的说法");
+  const panelFoot = node("div", "feedback-panel-foot");
+  const save = node("button", "feedback-save", "保存");
+  save.type = "button";
+  const cancel = node("button", "feedback-cancel", "取消踩");
+  cancel.type = "button";
+  const hint = node("span", "feedback-hint", "点踩记录 · 可选补充");
+  panelFoot.append(save, cancel, hint);
+  panel.append(tagsBox, rewrite, panelFoot);
+
+  const fb = {messageKey, base, actions, like, dislike, panel, boxes, rewrite, hint, state: null, panelOpen: false};
+  const current = () => feedbackItems.get(messageKey) || null;
+  const persist = async payload => {
+    const data = await feedbackRequest(feedbackPath, "POST", payload);
+    const item = data?.item || data;
+    const state = normalizeFeedback(item);
+    if (state) feedbackItems.set(messageKey, state);
+    paintFeedback(fb, feedbackItems.get(messageKey) || null);
+    return Boolean(data);
+  };
+
+  like.onclick = () => {
+    void (async () => {
+      const state = current();
+      if (state?.rating === "up") {
+        fb.panelOpen = false;
+        feedbackItems.delete(messageKey);
+        paintFeedback(fb, null);
+        const ok = await feedbackRequest(feedbackPath + "/" + encodeURIComponent(messageKey), "DELETE");
+        if (!ok) {
+          if (state) feedbackItems.set(messageKey, state);
+          paintFeedback(fb, current());
+        }
+        return;
+      }
+      fb.panelOpen = false;
+      const optimistic = {rating: "up", defect_tags: [], ideal_rewrite: "", note: state?.note || ""};
+      feedbackItems.set(messageKey, optimistic);
+      paintFeedback(fb, optimistic);
+      const ok = await persist({...base, rating: "up", defect_tags: [], ideal_rewrite: "", note: optimistic.note});
+      if (!ok) {
+        if (state) feedbackItems.set(messageKey, state);
+        else feedbackItems.delete(messageKey);
+        paintFeedback(fb, current());
+      }
+    })();
+  };
+  dislike.onclick = () => {
+    void (async () => {
+      const state = current();
+      if (state?.rating === "down") {
+        fb.panelOpen = !fb.panelOpen;
+        paintFeedback(fb, state);
+        return;
+      }
+      fb.panelOpen = true;
+      const optimistic = {
+        rating: "down", defect_tags: state?.defect_tags || [],
+        ideal_rewrite: state?.ideal_rewrite || "", note: state?.note || "",
+      };
+      feedbackItems.set(messageKey, optimistic);
+      paintFeedback(fb, optimistic);
+      const ok = await persist({
+        ...base, rating: "down", defect_tags: optimistic.defect_tags,
+        ideal_rewrite: optimistic.ideal_rewrite, note: optimistic.note,
+      });
+      if (!ok) {
+        if (state) feedbackItems.set(messageKey, state);
+        else feedbackItems.delete(messageKey);
+        paintFeedback(fb, current());
+      }
+    })();
+  };
+  save.onclick = () => {
+    void (async () => {
+      fb.panelOpen = true;
+      const payload = {
+        ...base,
+        rating: "down",
+        defect_tags: fb.boxes.filter(box => box.checked).map(box => box.value),
+        ideal_rewrite: fb.rewrite.value.trim(),
+        note: current()?.note || "",
+      };
+      const optimistic = {
+        rating: "down", defect_tags: payload.defect_tags,
+        ideal_rewrite: payload.ideal_rewrite, note: payload.note,
+      };
+      feedbackItems.set(messageKey, optimistic);
+      paintFeedback(fb, optimistic);
+      const ok = await persist(payload);
+      if (ok) fb.hint.textContent = "已记录";
+    })();
+  };
+  cancel.onclick = () => {
+    void (async () => {
+      const previous = current();
+      fb.panelOpen = false;
+      feedbackItems.delete(messageKey);
+      paintFeedback(fb, null);
+      const ok = await feedbackRequest(feedbackPath + "/" + encodeURIComponent(messageKey), "DELETE");
+      if (!ok && previous) {
+        feedbackItems.set(messageKey, previous);
+        paintFeedback(fb, previous);
+      }
+    })();
+  };
+  return fb;
+}
+
+function paintFeedback(fb, state) {
+  fb.state = state;
+  const rating = state?.rating || "";
+  fb.like.setAttribute("aria-pressed", String(rating === "up"));
+  fb.dislike.setAttribute("aria-pressed", String(rating === "down"));
+  if (rating) fb.actions.dataset.active = rating;
+  else delete fb.actions.dataset.active;
+  const tags = new Set(state?.defect_tags || []);
+  for (const box of fb.boxes) box.checked = tags.has(box.value);
+  if (document.activeElement !== fb.rewrite) fb.rewrite.value = state?.ideal_rewrite || "";
+  fb.panel.hidden = !(rating === "down" && fb.panelOpen);
+  fb.hint.textContent = "点踩记录 · 可选补充";
+}
+
+const avatarVersions = {user: "", assistant: ""};
+const avatarFiles = {user: el("avatarUserFile"), assistant: el("avatarAssistantFile")};
+const avatarImages = {user: null, assistant: null};
+let avatarUploadRevision = 0;
+
+function paintChatAvatar(item) {
+  const role = item.dataset.avatarRole;
+  const url = avatarImages[role]?.url || (role === "assistant" ? "/companion/art/icons/app.png" : "");
+  if (!url) {
+    item.textContent = "我";
+    return;
+  }
+  const image = node("img");
+  image.alt = "";
+  image.src = url;
+  item.replaceChildren(image);
+}
+
+function chatAvatar(role) {
+  const item = button("", () => avatarFiles[role].click(), "chat-avatar");
+  item.dataset.avatarRole = role;
+  item.title = role === "user" ? "点击更换我的头像" : "点击更换若叶睦头像";
+  item.setAttribute("aria-label", item.title);
+  paintChatAvatar(item);
+  return item;
+}
+
+async function loadChatAvatar(role, version, image) {
+  try {
+    const response = await request(`avatars/${role}?v=${version}`, {optional: true});
+    if (!response.ok) throw Error("头像读取失败");
+    const blob = await response.blob();
+    if (avatarImages[role] !== image) return;
+    image.url = URL.createObjectURL(blob);
+    document.querySelectorAll(`[data-avatar-role="${role}"]`).forEach(paintChatAvatar);
+  } catch {
+    if (avatarImages[role] === image) avatarImages[role] = null;
+  }
+}
+
+function syncAvatarVersions(versions) {
+  if (!versions) return;
+  for (const role of Object.keys(avatarVersions)) {
+    const version = /^[a-f0-9]{16}$/.test(versions[role]) ? versions[role] : "";
+    if (avatarVersions[role] !== version) {
+      if (avatarImages[role]?.url) URL.revokeObjectURL(avatarImages[role].url);
+      avatarImages[role] = null;
+      avatarVersions[role] = version;
+      document.querySelectorAll(`[data-avatar-role="${role}"]`).forEach(paintChatAvatar);
+    }
+    if (version && !avatarImages[role]) {
+      avatarImages[role] = {};
+      void loadChatAvatar(role, version, avatarImages[role]);
+    }
+  }
+}
+
+const avatarCropDialog = el("avatarCropDialog"), avatarCropCanvas = el("avatarCropCanvas");
+const avatarCropZoom = el("avatarCropZoom"), avatarCropError = el("avatarCropError");
+const avatarCropCancel = el("avatarCropCancel"), avatarCropConfirm = el("avatarCropConfirm");
+const avatarCropReset = el("avatarCropReset");
+const cropSize = 300, cropCenter = cropSize / 2, cropRadius = cropSize * 0.44;
+let avatarCrop = null, avatarPickRevision = 0;
+
+function drawAvatarImage(ctx, crop) {
+  const width = crop.image.width * crop.minScale * crop.zoom;
+  const height = crop.image.height * crop.minScale * crop.zoom;
+  ctx.drawImage(crop.image, cropCenter + crop.dx - width / 2, cropCenter + crop.dy - height / 2, width, height);
+}
+
+function paintAvatarCrop() {
+  if (!avatarCrop || !avatarCropDialog.open) return;
+  const pixels = Math.max(1, Math.round(avatarCropCanvas.getBoundingClientRect().width * window.devicePixelRatio));
+  if (avatarCropCanvas.width !== pixels) avatarCropCanvas.width = avatarCropCanvas.height = pixels;
+  const ctx = avatarCropCanvas.getContext("2d");
+  const ratio = pixels / cropSize;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, cropSize, cropSize);
+  drawAvatarImage(ctx, avatarCrop);
+  ctx.beginPath();
+  ctx.rect(0, 0, cropSize, cropSize);
+  ctx.moveTo(cropCenter + cropRadius, cropCenter);
+  ctx.arc(cropCenter, cropCenter, cropRadius, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(18, 24, 20, 0.58)";
+  ctx.fill("evenodd");
+  ctx.beginPath();
+  ctx.arc(cropCenter, cropCenter, cropRadius, 0, Math.PI * 2);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "white";
+  ctx.stroke();
+}
+
+function moveAvatarCrop() {
+  const crop = avatarCrop, scale = crop.minScale * crop.zoom;
+  const maxX = Math.max(0, crop.image.width * scale / 2 - cropRadius);
+  const maxY = Math.max(0, crop.image.height * scale / 2 - cropRadius);
+  crop.dx = Math.max(-maxX, Math.min(maxX, crop.dx));
+  crop.dy = Math.max(-maxY, Math.min(maxY, crop.dy));
+  paintAvatarCrop();
+}
+
+function zoomAvatarCrop(value) {
+  const crop = avatarCrop;
+  if (!crop || crop.saving) return;
+  const zoom = Math.max(1, Math.min(4, Math.round(value * 100) / 100));
+  crop.dx *= zoom / crop.zoom;
+  crop.dy *= zoom / crop.zoom;
+  crop.zoom = zoom;
+  avatarCropZoom.value = zoom;
+  moveAvatarCrop();
+}
+
+avatarCropZoom.oninput = () => zoomAvatarCrop(avatarCropZoom.valueAsNumber);
+avatarCropReset.onclick = () => {
+  avatarCrop.dx = avatarCrop.dy = 0;
+  zoomAvatarCrop(1);
+};
+avatarCropCanvas.addEventListener("wheel", event => {
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? cropSize : 1;
+  if (avatarCrop) zoomAvatarCrop(avatarCrop.zoom * Math.exp(-event.deltaY * unit * 0.002));
+}, {passive: false});
+avatarCropCanvas.onpointerdown = event => {
+  if (!avatarCrop || avatarCrop.saving || avatarCrop.drag || event.button !== 0) return;
+  avatarCropCanvas.setPointerCapture(event.pointerId);
+  avatarCrop.drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
+};
+avatarCropCanvas.onpointermove = event => {
+  const drag = avatarCrop?.drag;
+  if (drag?.id !== event.pointerId || avatarCrop.saving) return;
+  const ratio = cropSize / avatarCropCanvas.getBoundingClientRect().width;
+  avatarCrop.dx += (event.clientX - drag.x) * ratio;
+  avatarCrop.dy += (event.clientY - drag.y) * ratio;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  moveAvatarCrop();
+};
+avatarCropCanvas.onlostpointercapture = event => {
+  if (avatarCrop?.drag?.id === event.pointerId) avatarCrop.drag = null;
+};
+new ResizeObserver(paintAvatarCrop).observe(avatarCropCanvas);
+window.addEventListener("resize", paintAvatarCrop);
+
+avatarCropCancel.onclick = () => avatarCropDialog.close();
+avatarCropDialog.oncancel = event => {
+  if (avatarCrop?.saving) event.preventDefault();
+};
+avatarCropDialog.onclose = () => {
+  if (avatarCropDialog.open) return;
+  avatarCrop?.image.close();
+  avatarCrop = null;
+};
+avatarCropConfirm.onclick = async () => {
+  const crop = avatarCrop;
+  if (!crop || crop.saving) return;
+  crop.saving = true;
+  const controls = [avatarCropConfirm, avatarCropCancel, avatarCropZoom, avatarCropReset];
+  controls.forEach(control => { control.disabled = true; });
+  avatarCropError.hidden = true;
+  try {
+    const canvas = node("canvas");
+    canvas.width = canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    const scale = canvas.width / (2 * cropRadius), inset = (cropCenter - cropRadius) * scale;
+    ctx.setTransform(scale, 0, 0, scale, -inset, -inset);
+    drawAvatarImage(ctx, crop);
+    const result = await api(`avatars/${crop.role}`, "POST", {data: canvas.toDataURL("image/png")});
+    avatarUploadRevision++;
+    syncAvatarVersions(result.avatars);
+    avatarCropDialog.close();
+  } catch (error) {
+    avatarCropError.textContent = error.message || "无法更换头像";
+    avatarCropError.hidden = false;
+  } finally {
+    crop.saving = false;
+    controls.forEach(control => { control.disabled = false; });
+  }
+};
+
+for (const [role, field] of Object.entries(avatarFiles)) {
+  field.onchange = () => runAction(async () => {
+    const file = field.files[0];
+    field.value = "";
+    if (!file) return;
+    const revision = ++avatarPickRevision;
+    const image = await createImageBitmap(file);
+    if (revision !== avatarPickRevision || avatarCropDialog.open) {
+      image.close();
+      return;
+    }
+    avatarCrop?.image.close();
+    avatarCrop = {role, image, minScale: 2 * cropRadius / Math.min(image.width, image.height), zoom: 1, dx: 0, dy: 0};
+    avatarCropZoom.value = 1;
+    avatarCropError.hidden = true;
+    avatarCropDialog.showModal();
+    paintAvatarCrop();
+  });
+}
+
+async function notifyOpen() {
+  try {
+    await api("open", "POST", {scene: inputScene()}, {optional: true, timeout: 5000});
+  } catch {
+    // The optional greeting request is independent of sending and receiving messages.
+  }
+}
+
+function eventDate(at) {
+  const date = new Date(at * 1000);
+  return at > 0 && Number.isFinite(date.getTime()) ? date : null;
+}
+
+function dateKey(date) {
+  return [date.getFullYear(), date.getMonth(), date.getDate()].join("-");
+}
+
+function dateLabel(date, today) {
+  if (dateKey(date) === dateKey(today)) return "今天";
+  const day = (date.getMonth() + 1) + "月" + date.getDate() + "日";
+  return date.getFullYear() === today.getFullYear() ? day : date.getFullYear() + "年" + day;
+}
+
+function formatClock(date) {
+  return [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
+}
+
+function bubbleTime(date, today) {
+  return (dateKey(date) === dateKey(today) ? "" : dateLabel(date, today) + " ") + formatClock(date);
+}
+
+function nearBottom() {
+  return historyPane.scrollHeight - historyPane.scrollTop - historyPane.clientHeight <= 48;
+}
+
+function scrollBottom() {
+  historyPane.scrollTop = historyPane.scrollHeight;
+}
+
+function highlight(item, text, pattern) {
+  if (!pattern) {
+    item.textContent = text;
+    return false;
+  }
+  const fragment = document.createDocumentFragment();
+  let end = 0;
+  for (const match of text.matchAll(pattern)) {
+    fragment.append(text.slice(end, match.index), node("mark", "", match[0]));
+    end = match.index + match[0].length;
+  }
+  if (end) {
+    fragment.append(text.slice(end));
+    item.replaceChildren(fragment);
+  } else {
+    item.textContent = text;
+  }
+  return end > 0;
+}
+
+function literalPattern(query) {
+  return query ? new RegExp(query.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"), "giu") : null;
+}
+
+let searchPattern = null, matches = [], activeMatch = null;
+let cloudSearchVersion = 0;
+function markMatches(row) {
+  let found = false;
+  for (const [item, text] of row.searchable) {
+    if (highlight(item, text, searchPattern)) found = true;
+  }
+  if (found) matches.push(row.line);
+}
+
+function updateSearchCount() {
+  const current = matches.indexOf(activeMatch);
+  el("searchCount").textContent = searchPattern ? (current < 0 ? "–" : current + 1) + " / " + matches.length : "";
+  el("searchPrev").disabled = el("searchNext").disabled = !matches.length;
+  el("searchAll").disabled = !searchPattern;
+}
+
+function clearMatch() {
+  activeMatch?.removeAttribute("data-search-active");
+  activeMatch = null;
+  matches = [];
+}
+
+function updateSearch() {
+  searchPattern = literalPattern(el("searchQuery").value.trim());
+  clearMatch();
+  for (const row of visibleRows.values()) markMatches(row);
+  updateSearchCount();
+}
+
+function jumpMatch(direction) {
+  if (!matches.length) return;
+  const current = matches.indexOf(activeMatch);
+  const index = current < 0 ? (direction > 0 ? 0 : matches.length - 1) :
+    (current + direction + matches.length) % matches.length;
+  activeMatch?.removeAttribute("data-search-active");
+  activeMatch = matches[index];
+  activeMatch.setAttribute("data-search-active", "");
+  activeMatch.scrollIntoView({block: "center"});
+  updateSearchCount();
+}
+
+el("searchToggle").onclick = () => {
+  const open = el("searchBar").hidden;
+  el("searchBar").hidden = !open;
+  el("searchToggle").setAttribute("aria-expanded", String(open));
+  if (open) el("searchQuery").focus();
+  else {
+    el("searchQuery").value = "";
+    updateSearch();
+  }
+};
+el("searchQuery").oninput = updateSearch;
+el("searchQuery").onkeydown = event => {
+  if (event.key === "Escape") el("searchToggle").click();
+  if (event.key === "Enter" && !event.isComposing) jumpMatch(event.shiftKey ? -1 : 1);
+};
+el("searchPrev").onclick = () => jumpMatch(-1);
+el("searchNext").onclick = () => jumpMatch(1);
+action("searchAll", async () => {
+  const q = el("searchQuery").value.trim();
+  if (!q) return;
+  const dialog = el("cloudSearch"), results = el("cloudResults"), summary = el("cloudSearchSummary");
+  const version = ++cloudSearchVersion;
+  const pattern = literalPattern(q);
+  summary.textContent = "正在搜索…";
+  results.replaceChildren();
+  dialog.showModal();
+  try {
+    const {items, total} = await api("messages/search?" + new URLSearchParams({q, limit: 50}));
+    if (!dialog.open || version !== cloudSearchVersion) return;
+    for (const item of items) {
+      const name = item.role === "user" ? "我" : "若叶睦";
+      const date = eventDate(item.at);
+      const row = node("div", "search-result");
+      const content = node("div", "msg-text");
+      highlight(content, item.content, pattern);
+      row.append(node("time", "", date ? name + " · " + bubbleTime(date, new Date()) : name), content);
+      results.append(row);
+    }
+    summary.textContent = total ? "找到 " + total + " 条" + (total > items.length ? "，显示最近 " + items.length + " 条" : "") : "没有找到匹配的消息。";
+  } catch (error) {
+    if (version === cloudSearchVersion) summary.textContent = error.message;
+  }
+});
+
+const pictureUrls = new Map(), picturesToLoad = new WeakMap();
+function pictureUrl(key) {
+  if (!pictureUrls.has(key)) {
+    const pending = (async () => {
+      const res = await request("pictures/" + encodeURIComponent(key), {timeout: 120000});
+      if (!res.ok) throw Error("图片读取失败");
+      return URL.createObjectURL(await res.blob());
+    })();
+    pictureUrls.set(key, pending);
+    pending.catch(() => pictureUrls.delete(key));
+  }
+  return pictureUrls.get(key);
+}
+
+async function zoomPicture(key, fullScreen = false) {
+  el("fullPhoto").src = await pictureUrl(key);
+  el("fullPhoto").alt = fullScreen ? "动态原图" : "会话原图";
+  const viewer = el("viewer");
+  viewer.classList.toggle("moments-viewer", fullScreen);
+  el("photoZoom").hidden = !fullScreen;
+  setPhotoMagnified(false);
+  if (!viewer.open) viewer.showModal();
+}
+
+function setPhotoMagnified(enlarged) {
+  el("viewer").classList.toggle("photo-enlarged", enlarged);
+  el("photoZoom").textContent = enlarged ? "缩小" : "放大";
+  el("photoZoom").setAttribute("aria-pressed", String(enlarged));
+  const viewport = el("photoViewport");
+  viewport.scrollLeft = enlarged ? (viewport.scrollWidth - viewport.clientWidth) / 2 : 0;
+  viewport.scrollTop = enlarged ? (viewport.scrollHeight - viewport.clientHeight) / 2 : 0;
+}
+action("photoZoom", () => setPhotoMagnified(!el("viewer").classList.contains("photo-enlarged")));
+el("fullPhoto").ondblclick = () => { if (!el("photoZoom").hidden) el("photoZoom").click(); };
+
+const pictureObserver = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    pictureObserver.unobserve(entry.target);
+    picturesToLoad.get(entry.target)();
+  }
+}, {root: historyPane, rootMargin: "180px"});
+
+function inlinePicture(key, group) {
+  const label = group ? "查看合照" : "查看图片";
+  const preview = button("载入图片…", () => zoomPicture(key), "inline-picture");
+  preview.setAttribute("aria-label", label);
+  picturesToLoad.set(preview, async () => {
+    try {
+      const image = node("img");
+      image.alt = group ? "合照" : "会话图片";
+      image.decoding = "async";
+      image.src = await pictureUrl(key);
+      preview.replaceChildren(image);
+    } catch {
+      preview.textContent = label;
+    }
+  });
+  pictureObserver.observe(preview);
+  return preview;
+}
+
+let activeVoice = null, voiceRequest = 0;
+function stopVoice() {
+  voiceRequest++;
+  if (!activeVoice) return;
+  const {player, url} = activeVoice;
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  player.hidden = true;
+  URL.revokeObjectURL(url);
+  activeVoice = null;
+}
+
+async function playVoice(key, player) {
+  if (activeVoice?.player === player) return player.play();
+  stopVoice();
+  const version = voiceRequest;
+  const res = await request("voice/" + encodeURIComponent(key), {timeout: 120000});
+  if (!res.ok) throw Error("语音原件已不可用");
+  const blob = await res.blob();
+  if (version !== voiceRequest || !player.isConnected) return;
+  const url = URL.createObjectURL(blob);
+  activeVoice = {player, url};
+  player.src = url;
+  player.hidden = false;
+  // Keep the audio controls available if browser autoplay policy requires another click.
+  await player.play().catch(error => { if (error.name !== "NotAllowedError") throw error; });
+}
+
+let currentReading;
+function renderReading(item) {
+  currentReading = item;
+  el("readingTitle").textContent = item.title || item.query || "阅读记录";
+  const link = el("readingUrl");
+  const https = URL.canParse(item.url) && new URL(item.url).protocol === "https:";
+  link.textContent = item.url || "暂无原文地址";
+  if (https) link.href = item.url;
+  else link.removeAttribute("href");
+  el("readingNote").textContent = item.mutsumi_note || "这篇文章还没有读书笔记。";
+  el("readingFeeling").textContent = item.mutsumi_feeling || "";
+  el("readingFeeling").hidden = !item.mutsumi_feeling;
+  el("readingOriginal").textContent = item.original_text || "暂无原文内容。";
+  el("readingDetail").showModal();
+}
+
+async function openReading(id) {
+  const {items} = await api("readings?id=" + encodeURIComponent(id));
+  if (!items.length) throw Error("未找到这篇文章");
+  renderReading(items[0]);
+}
+
+action("readings", async () => {
+  const {items} = await api("readings?limit=20");
+  const list = el("readingList");
+  list.replaceChildren();
+  for (const item of items) {
+    const row = button(item.title || item.query || "阅读记录", () => {
+      el("readingDialog").close();
+      renderReading(item);
+    }, "reading-row");
+    if (item.mutsumi_note) row.append(node("small", "", item.mutsumi_note.slice(0, 110)));
+    list.append(row);
+  }
+  if (!items.length) list.textContent = "还没有阅读记录。";
+  el("readingDialog").showModal();
+});
+
+action("discuss", () => {
+  el("readingDetail").close();
+  const item = currentReading;
+  if (activeView === "moments") selectView(filterMode);
+  setQuote({
+    kind: "reading", id: String(item.id), author: "若叶睦 · 一起阅读",
+    title: clipQuote(item.title || item.query || "阅读记录", 140),
+    snippet: clipQuote(item.mutsumi_note || item.original_text || "", 240),
+  });
+});
+
+function clipQuote(text, limit) {
+  return Array.from(text).slice(0, limit).join("");
+}
+
+function quoteLines(quote, includeSnippet = false) {
+  const lines = node("span", "quote-lines");
+  const source = quote.author || (quote.kind === "reading" ? "一起阅读" : "对话");
+  const detail = includeSnippet ? [quote.title, quote.snippet].filter(Boolean).join(" · ") : quote.title || quote.snippet;
+  lines.append(node("strong", "", source), node("span", "", detail || "引用消息"));
+  return lines;
+}
+
+const moodLabels = new Map(Object.entries({
+  calm: "平静", happy: "开心", sad: "难过", shy: "害羞", worried: "担心",
+  surprised: "惊讶", tired: "有点累", annoyed: "烦闷"
+}));
+
+function recordedScene(body) {
+  if (body.scene === "together" || body.scene === "remote") return body.scene;
+  return body.presence === "together" ? "together" : "remote";
+}
+
+function assistantText(body) {
+  const cue = body.cue || {};
+  let speech = (body.text || "").trim();
+  const unwrap = text => text.trim().replace(/^[（(]+|[）)]+$/g, "").trim();
+  const actions = new Set();
+  let leading;
+  // Older events carried the same action at the head of text.
+  while ((leading = speech.match(/^[（(]+([^（）()]+)[）)]+\s*/))) {
+    actions.add(leading[1].trim());
+    speech = speech.slice(leading[0].length);
+  }
+  const mood = cue.mood || moodLabels.get(cue.emotion) || cue.emotion || "";
+  return {speech, action: unwrap(cue.action || "") || [...actions].join("；"), mood};
+}
+
+function message(event, date, today) {
+  const body = event.body, mine = body.role === "user";
+  const together = recordedScene(body) === "together";
+  const line = node("div", "bubble-line" + (mine ? " mine" : ""));
+  const bubble = node("article", "bubble" + (mine ? " mine" : ""));
+  const searchable = [];
+  const addText = (parent, text, className = "") => {
+    const item = node("div", "msg-text " + className, text);
+    searchable.push([item, text]);
+    parent.append(item);
+    return item;
+  };
+  const face = chatAvatar(mine ? "user" : "assistant");
+  line.append(...(mine ? [bubble, face] : [face, bubble]));
+  const parts = mine ? {speech: body.text} : assistantText(body);
+  if (body.quote?.kind) {
+    const quote = body.quote;
+    const block = quote.kind === "reading" && quote.id
+      ? button("", () => openReading(quote.id), "bubble-quote")
+      : node("div", "bubble-quote");
+    block.append(quoteLines(quote, true));
+    bubble.append(block);
+  }
+  const narration = together && parts.action ? addText(bubble, parts.action, "narration") : null;
+  if (parts.speech) addText(bubble, parts.speech);
+  if (body.picture) bubble.append(inlinePicture(body.picture, Boolean(body.original)));
+  if (body.original) {
+    const bar = node("div", "msg-actions");
+    bar.append(button("查看底图", () => zoomPicture(body.original)));
+    bubble.append(bar);
+  }
+  if (body.voice) {
+    const voice = node("div", "voice-clip msg-actions"), player = node("audio");
+    player.controls = true;
+    player.hidden = true;
+    voice.append(button("播放语音", () => playVoice(body.voice, player)));
+    if (body.voice_text) addText(voice, body.voice_text, "voice-transcript");
+    voice.append(player);
+    bubble.append(voice);
+  }
+  if (body.reading_id) {
+    const bar = node("div", "msg-actions");
+    bar.append(button("查看这篇文章", () => openReading(body.reading_id)));
+    bubble.append(bar);
+  }
+  if (narration || (!together && (parts.action || parts.mood))) {
+    const cue = [parts.mood && "心情 · " + parts.mood, parts.action && "动作 · " + parts.action];
+    const note = narration || node("div", "msg-text cue-note", cue.filter(Boolean).join("\n"));
+    if (!narration) bubble.append(note);
+    note.id = "cue-" + event.id;
+    note.hidden = !together;
+    const pill = node("button", "cue-pill", "·");
+    pill.type = "button";
+    pill.setAttribute("aria-controls", note.id);
+    pill.setAttribute("aria-label", together ? "动作" : "动作与心情");
+    pill.setAttribute("aria-expanded", String(!note.hidden));
+    pill.onclick = () => {
+      note.hidden = !note.hidden;
+      pill.setAttribute("aria-expanded", String(!note.hidden));
+    };
+    line.append(pill);
+  }
+  const foot = node("div", "msg-foot"), badge = node("small");
+  foot.append(button("引用", () => setQuote({
+    kind: "message", id: event.id, author: mine ? "我" : "若叶睦",
+    snippet: clipQuote(parts.speech?.trim() || (body.picture ? "[图片]" : body.voice ? "[语音]" : parts.action || "[消息]"), 240),
+  }), "quote-action"));
+  line.addEventListener("click", event => {
+    if (!event.target.closest("button, a, audio")) line.toggleAttribute("data-actions");
+  });
+  if (date) {
+    const time = node("time", "", bubbleTime(date, today));
+    time.dateTime = date.toISOString();
+    foot.append(time);
+  }
+  foot.append(badge);
+  let feedback = null;
+  if (!mine) {
+    feedback = feedbackControls(event, parts);
+    foot.append(feedback.actions);
+  }
+  bubble.append(foot);
+  if (feedback) bubble.append(feedback.panel);
+  const row = {line, foot, badge, searchable, feedback};
+  updateMessageState(row, event.state);
+  if (feedback) paintFeedback(feedback, feedbackItems.get(feedback.messageKey) || null);
+  return row;
+}
+
+function updateMessageState(row, state) {
+  row.badge.textContent = state === "queued" ? "待处理" : state === "interrupted" ? "待核对" : "";
+  row.badge.hidden = !row.badge.textContent;
+  row.foot.hidden = row.badge.hidden && !row.foot.querySelector("time") && !row.feedback;
+}
+
+let lastDate = "", lastScene = "", renderedDay = "";
+function appendMessage(fragment, event, today) {
+  const eventScene = recordedScene(event.body);
+  if (filterMode !== "all") {
+    if (eventScene !== scene) return;
+  }
+  const date = eventDate(event.body.at);
+  if (date && dateKey(date) !== lastDate) {
+    fragment.append(node("div", "date-divider", dateLabel(date, today)));
+    lastDate = dateKey(date);
+    lastScene = "";
+  }
+  if (eventScene !== lastScene) {
+    const time = date ? date.toTimeString().slice(0, 5) + " · " : "";
+    const label = eventScene === "together" ? "面对面 · 主世界" : lastScene ? "转为线上联系" : "线上联系";
+    fragment.append(node("div", "scene-divider", time + label));
+    lastScene = eventScene;
+  }
+  const row = message(event, date, today);
+  visibleRows.set(event.id, row);
+  markMatches(row);
+  fragment.append(row.line);
+}
+
+function renderScene(today = new Date()) {
+  for (const image of historyPane.querySelectorAll(".inline-picture")) pictureObserver.unobserve(image);
+  stopVoice();
+  visibleRows.clear();
+  clearMatch();
+  lastDate = lastScene = "";
+  renderedDay = dateKey(today);
+  const fragment = document.createDocumentFragment();
+  for (const event of rows.values()) appendMessage(fragment, event, today);
+  historyPane.replaceChildren(fragment);
+  updateSearchCount();
+}
+
+async function refresh() {
+  if (polling || el("login").open) return;
+  polling = true;
+  try {
+    const data = await api(primed ? "events?after=" + cursor : "events?tail=300");
+    const follow = !searchPattern && (!primed || nearBottom());
+    const today = new Date(), fragment = document.createDocumentFragment();
+    for (const event of data.events) {
+      const previous = rows.get(event.id);
+      rows.set(event.id, event);
+      if (!previous) {
+        if (primed) syncPresence(recordedScene(event.body));
+        latestScene = recordedScene(event.body);
+        if (primed && showStage() && event.body.role === "assistant") {
+          reactOnStage({kind: "reply", action: event.body.cue?.action, ...event.body.reaction});
+        }
+        appendMessage(fragment, event, today);
+      } else if (previous.state !== event.state && visibleRows.has(event.id)) {
+        updateMessageState(visibleRows.get(event.id), event.state);
+      }
+      if (data.cursor === undefined) cursor = Math.max(cursor, event.seq);
+    }
+    if (data.cursor !== undefined) cursor = data.cursor;
+    if (!primed && !livePresence && latestScene) {
+      scene = filterMode === "all" ? latestScene : filterMode;
+      if (showStage()) void mountStage();
+    }
+    const changed = fragment.hasChildNodes();
+    historyPane.append(fragment);
+    if (!renderedDay) renderedDay = dateKey(today);
+    if (renderedDay !== dateKey(today) && follow) {
+      renderScene(today);
+      scrollBottom();
+    } else if (follow && (changed || !primed)) scrollBottom();
+    primed = true;
+    if (changed) updateSearchCount();
+    if (el("error").textContent === pollError) el("error").textContent = "";
+    pollError = "";
+    if (data.cursor === undefined && data.events.length === 200) setTimeout(refresh, 0);
+  } catch (error) {
+    pollError = error.message;
+    showError(error);
+  } finally {
+    polling = false;
+  }
+}
+
+function renderPeers(list) {
+  const peers = (list || []).map(peer => {
+    const seen = eventDate(peer.last_seen);
+    return {...peer, last_seen: seen && formatClock(seen)};
+  });
+  const signature = JSON.stringify(peers);
+  if (signature === peersShown) return;
+  peersShown = signature;
+  const box = el("peerList");
+  box.replaceChildren();
+  for (const peer of peers) {
+    const row = node("div", "peer-item"), info = node("div");
+    const name = peer.name || "未命名设备";
+    info.append(
+      node("strong", "", name + " · " + (peer.role === "worker" ? "本地语音外设桥" : "伴侣客户端")),
+      node("small", "", "ID " + peer.device_id + (peer.last_seen ? " · 最近活跃 " + peer.last_seen : ""))
+    );
+    row.append(info, button("解除", async () => {
+      if (!confirm("解除设备「" + name + "」的配对？")) return;
+      await api("revoke", "POST", {device_id: peer.device_id});
+      await refreshStatus();
+    }));
+    box.append(row);
+  }
+}
+
+const lifeAvailability = {sleeping: "熟睡", busy: "专注中", break: "休息", free: "空闲"};
+const lifeStages = {frozen: "已冻结", current: "进行中", future: "待发生"};
+let lifeRefreshedAt = 0;
+
+function renderLife({current, day_theme, timeline, phases = []}) {
+  const place = current?.location;
+  const presence = current?.presence || current?.scene;
+  syncPresence(presence);
+  el("lifeSummary").title = [current?.co_location, current?.scene_note].filter(Boolean).join(" · ");
+  const summary = [presence === "together" ? "同处" : presence === "remote" ? "隔屏" : "",
+    place, lifeAvailability[current?.availability], current?.activity].filter(Boolean).join(" · ");
+  el("lifeSummary").textContent = summary;
+  el("lifeSummary").hidden = !summary;
+  el("lifeCurrent").textContent = [summary, current?.co_location && "同处绑定 · " + current.co_location,
+    current?.as_of && "状态记录于 " + current.as_of.slice(0, 16).replace("T", " ")].filter(Boolean).join(" · ");
+  el("lifeThemeText").textContent = day_theme || "";
+  el("lifeTheme").hidden = !day_theme;
+  const minute = current?.as_of?.slice(11, 16);
+  const rows = timeline || phases;
+  el("lifeEmpty").hidden = Boolean(rows.length);
+  el("plan").replaceChildren(...rows.map(phase => {
+    const stage = phase.stage || (minute ? minute < phase.start ? "future" : minute < phase.end ? "current" : "frozen" : "");
+    const item = node("li");
+    item.dataset.stage = stage;
+    item.append(node("strong", "", phase.start + "–" + phase.end + "  " + (phase.activity || phase.event)));
+    const tags = [lifeStages[stage], phase.location?.name || phase.location, lifeAvailability[phase.availability],
+      phase.director_drafted && "导演起草", phase.photo_worthy && "适合配图"].filter(Boolean);
+    if (tags.length) item.append(node("p", "", tags.join(" · ")));
+    const detail = phase.detail || phase.director_detail || phase.experience;
+    if (detail) item.append(node("p", "life-copy", detail));
+    if (phase.micro_hook) item.append(node("p", "life-copy", "小钩子 · " + phase.micro_hook));
+    return item;
+  }));
+}
+
+async function refreshLife() {
+  lifeRefreshedAt = Date.now();
+  renderLife(await api("life"));
+}
+
+function renderStatus(s) {
+  const state = el("state"), cloud = s.mode === "cloud_brain";
+  const voice = s.tts_worker_online ? " · 本地语音在线" : "";
+  state.dataset.tone = "ok";
+  if (!s.running) {
+    state.textContent = "请启用手机配对服务";
+    state.dataset.tone = "warn";
+  } else if (cloud) {
+    state.textContent = (s.online ? "云端大脑 · 电脑与手机同时在线" : "云端大脑 · 电脑在线") + voice;
+  } else if (s.phase !== "ready") {
+    const labels = {transferring: "正在传输分块", draining: "正在等待当前任务"};
+    const remaining = s.handoff_remaining_seconds;
+    state.textContent = (labels[s.handoff_stage] || "等待手机握手") +
+      (remaining ? " · 剩余 " + remaining + "s" : "") + " · 输入已排队";
+    state.dataset.tone = "sync";
+  } else {
+    state.textContent = s.owner === "pc" ? (s.online ? "电脑与手机同时在线" : "电脑总控") : "手机总控";
+  }
+  el("cancelHandoff").hidden = !(s.running && s.owner === "pc" && s.phase !== "ready");
+  if (!el("manage").open) return;
+  if (cloud) el("stageHelp").textContent = "可用本机桌宠的服装配置电脑网页。填写云端 SDK 路径可更新手机也能同步的模型。";
+  el("peer").textContent = (cloud ? "云端大脑模式" : "本地模式") + voice + " · " +
+    (s.peers?.length ? "已认证 " + s.peers.length + " 台设备" : "尚未配对");
+  if (s.verified_rows?.messages !== undefined) {
+    el("peer").textContent += " · 最近核对 " + s.verified_rows.messages + " 条消息、" + s.verified_rows.episodes + " 个记忆包";
+  }
+  el("pending").textContent = s.pending ? "请求配对 · " + s.pending : "";
+  el("approve").hidden = !s.pending;
+  renderPeers(s.peers);
+  const signature = JSON.stringify([s.qq, s.app, cloud]);
+  if (peerSettings !== signature) {
+    el("qq").checked = s.qq;
+    el("app").checked = s.app;
+    if (cloud) el("allowAdditional").checked = true;
+    peerSettings = signature;
+  }
+}
+
+function showPending(info) {
+  const badge = el("localPending");
+  badge.hidden = !info.pending;
+  badge.textContent = info.pending ? "本机待确认 " + info.pending + " 条 · " + (info.reason || "恢复连接后按顺序发送") : "";
+}
+
+async function refreshStatus() {
+  if (checkingStatus || el("login").open) return;
+  checkingStatus = true;
+  try {
+    const revision = avatarUploadRevision;
+    const s = await api("status");
+    if (revision === avatarUploadRevision) syncAvatarVersions(s.avatars);
+    renderStatus(s);
+    if (Date.now() - lifeRefreshedAt >= 15000) void refreshLife().catch(() => { el("lifeSummary").hidden = true; });
+    updateMomentsNotice(s.moments_notice?.seq);
+    if (activeView === "moments" && Date.now() - momentsFetchedAt >= 12000) void refreshMoments();
+  } catch {
+    const state = el("state");
+    state.textContent = "连接暂不可用";
+    state.dataset.tone = "warn";
+  } finally {
+    if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      try {
+        const info = await api("/api/desktop/continuity", "GET", undefined, {timeout: 1800, optional: true});
+        showPending(info);
+        if (el("state").textContent === "连接暂不可用") el("state").textContent = "云端失联 · 文字、图片、文档和影音可在本机排队";
+      } catch { /* 直连服务没有本地队列 */ }
+    }
+    checkingStatus = false;
+  }
+}
+
+const stage = node("iframe");
+stage.title = "主世界 · 若叶睦";
+stage.setAttribute("sandbox", "allow-scripts");
+let stageRequest, stageReady = false, pendingReaction = null;
+
+async function mountStage() {
+  stageRequest?.abort();
+  stage.remove();
+  stageReady = false;
+  pendingReaction = null;
+  if (!showStage()) return;
+  const controller = new AbortController();
+  stageRequest = controller;
+  try {
+    const res = await request("stage", {timeout: null, signal: controller.signal});
+    if (res.status === 404) return;
+    if (!res.ok) throw Error("主世界模型读取失败");
+    let source = await res.text();
+    if (controller.signal.aborted) return;
+    // Stages already generated on disk still need a bridge.
+    if (!source.includes("Companion reaction bridge")) {
+      source += '<script>addEventListener("message",e=>{if(e.source===parent&&e.data?.scene==="react")window.applyReaction?.(e.data.packet)})<' + '/script>';
+    }
+    const follow = !searchPattern && nearBottom();
+    stage.srcdoc = source;
+    el("actorStage").append(stage);
+    if (follow) scrollBottom();
+  } catch (error) {
+    if (!controller.signal.aborted) showError(error);
+  }
+}
+
+function reactOnStage(packet) {
+  if (!showStage()) return;
+  if (stageReady) stage.contentWindow.postMessage({scene: "react", packet}, "*");
+  else pendingReaction = packet;
+}
+
+window.addEventListener("message", event => {
+  if (!stage.isConnected || event.source !== stage.contentWindow || event.origin !== "null") return;
+  if (event.data?.scene === "ready") {
+    stageReady = true;
+    if (pendingReaction) reactOnStage(pendingReaction);
+    pendingReaction = null;
+  }
+});
+
+function selectView(view, {refreshOnSelect = true} = {}) {
+  if (view === activeView) return;
+  activeView = view;
+  const inMoments = view === "moments";
+  for (const [name, id] of [["all", "all"], ["remote", "remote"], ["together", "together"], ["moments", "momentsTab"]]) {
+    el(id).setAttribute("aria-pressed", String(name === view));
+  }
+  for (const id of ["conversation", "chatComposer", "searchToggle"]) el(id).hidden = inMoments;
+  el("searchBar").hidden = inMoments || el("searchToggle").getAttribute("aria-expanded") !== "true";
+  el("momentsPane").hidden = !inMoments;
+  if (inMoments) {
+    markMomentsSeen();
+    void refreshMoments(true);
+    return;
+  }
+  if (filterMode !== view) {
+    filterMode = view;
+    syncPresence(livePresence);
+    renderScene();
+    if (!searchPattern) scrollBottom();
+    if (refreshOnSelect) void notifyOpen();
+  }
+  if (refreshOnSelect) void refresh();
+}
+
+action("pinStage", () => {
+  stagePinned = !stagePinned;
+  el("pinStage").setAttribute("aria-pressed", String(stagePinned));
+  void mountStage();
+});
+for (const id of ["all", "remote", "together"]) action(id, () => selectView(id));
+action("momentsTab", () => selectView("moments"));
+
+const momentsPosts = "/api/moments/posts", momentsComments = "/api/moments/comments";
+const momentSeqKey = "mutsumi-lastSeenMomentSeq";
+const momentCards = new Map(), momentImages = [];
+let lastSeenMomentSeq = 0;
+let latestMomentSeq = 0, momentsFetchedAt = 0, momentsLoading, momentsReload = false, momentsStatusTimer;
+try { lastSeenMomentSeq = Number(localStorage.getItem(momentSeqKey)) || 0; } catch {}
+
+function paintMomentsBadge() {
+  const unread = latestMomentSeq > lastSeenMomentSeq;
+  el("momentsUnread").hidden = !unread;
+  el("momentsTab").setAttribute("aria-label", unread ? "空间，有未读动态" : "空间");
+}
+
+function markMomentsSeen() {
+  if (latestMomentSeq > lastSeenMomentSeq) {
+    lastSeenMomentSeq = latestMomentSeq;
+    try { localStorage.setItem(momentSeqKey, String(lastSeenMomentSeq)); } catch {}
+  }
+  paintMomentsBadge();
+}
+
+function updateMomentsNotice(seq) {
+  if (!(seq > latestMomentSeq)) return;
+  latestMomentSeq = seq;
+  if (activeView === "moments") {
+    markMomentsSeen();
+    void refreshMoments(true);
+  } else paintMomentsBadge();
+}
+
+window.addEventListener("storage", event => {
+  if (event.key !== momentSeqKey) return;
+  lastSeenMomentSeq = Number(event.newValue) || 0;
+  paintMomentsBadge();
+});
+
+function momentsStatus(text, brief = false) {
+  clearTimeout(momentsStatusTimer);
+  el("momentsStatus").textContent = text;
+  if (brief) momentsStatusTimer = setTimeout(() => momentsStatus(""), 2200);
+}
+
+function refreshMoments(queue = false) {
+  if (el("login").open) return;
+  if (momentsLoading) {
+    momentsReload ||= queue;
+    return momentsLoading;
+  }
+  momentsLoading = (async () => {
+    do {
+      momentsReload = false;
+      momentsFetchedAt = Date.now();
+      try {
+        const {items, notice} = await api(momentsPosts + "?limit=30");
+        renderMoments(items);
+        updateMomentsNotice(notice?.seq);
+        if (el("momentsStatus").dataset.feedError) {
+          delete el("momentsStatus").dataset.feedError;
+          momentsStatus("");
+        }
+      } catch (error) {
+        momentsStatus(error.message);
+        el("momentsStatus").dataset.feedError = "true";
+      }
+    } while (momentsReload && activeView === "moments" && !el("login").open);
+    momentsLoading = null;
+  })();
+  return momentsLoading;
+}
+
+function momentName(role) {
+  return role === "user" ? "我" : "若叶睦";
+}
+
+for (const role of ["assistant", "user"]) {
+  const face = node("span");
+  face.append(chatAvatar(role), node("span", "", momentName(role)));
+  el("momentsFaces").append(face);
+}
+
+function momentTime(at) {
+  const date = new Date(at * 1000);
+  return dateLabel(date, new Date()) + " " + formatClock(date);
+}
+
+const momentPictureObserver = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    momentPictureObserver.unobserve(entry.target);
+    picturesToLoad.get(entry.target)();
+  }
+}, {root: el("momentsPane"), rootMargin: "180px"});
+
+function momentPhotos(keys) {
+  const grid = node("div", "moment-photos" + (keys.length === 1 ? " single" : keys.length >= 5 ? " three" : ""));
+  keys.forEach((key, index) => {
+    const label = "查看第 " + (index + 1) + " 张动态图片";
+    const preview = button("加载图片…", () => zoomPicture(key, true), "moment-photo");
+    preview.setAttribute("aria-label", label);
+    picturesToLoad.set(preview, async () => {
+      try {
+        const image = node("img");
+        image.alt = "动态图片 " + (index + 1);
+        image.decoding = "async";
+        image.src = await pictureUrl(key);
+        preview.replaceChildren(image);
+      } catch {
+        preview.textContent = "查看图片";
+      }
+    });
+    momentPictureObserver.observe(preview);
+    grid.append(preview);
+  });
+  return grid;
+}
+
+function momentReading(post) {
+  const label = "📖 " + (post.reading_title ? "《" + post.reading_title + "》" : "阅读原文");
+  if (post.reading_id) return button(label, () => openReading(post.reading_id), "moment-reading");
+  if (!URL.canParse(post.reading_url) || new URL(post.reading_url).protocol !== "https:") {
+    return node("span", "moment-reading", label);
+  }
+  const link = node("a", "moment-reading", label);
+  link.href = post.reading_url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+async function momentMutation(control, work) {
+  if (control.disabled) return;
+  control.disabled = true;
+  try {
+    await work();
+    await refreshMoments(true);
+  } finally {
+    control.disabled = false;
+  }
+}
+
+function momentCard(post) {
+  const path = momentsPosts + "/" + post.id;
+  const card = node("article", "moment-post"), heading = node("div", "moment-heading");
+  const author = node("div", "moment-author"), time = node("time");
+  time.dateTime = new Date(post.created_at * 1000).toISOString();
+  time.textContent = momentTime(post.created_at);
+  author.append(node("strong", "", momentName(post.author)), time);
+  const tags = [post.mood, post.location].filter(Boolean);
+  if (tags.length) {
+    const list = node("div", "moment-tags");
+    list.append(...tags.map(tag => node("span", "", tag)));
+    author.append(list);
+  }
+  const remove = button("删除", () => {
+    if (confirm("删除这条动态？")) return momentMutation(remove, () => api(path, "DELETE"));
+  }, "moment-remove");
+  heading.append(chatAvatar(post.author), author, remove);
+  card.append(heading);
+  if (post.text) card.append(node("p", "moment-body", post.text));
+  if (post.reading_title || post.reading_url || post.reading_id) card.append(momentReading(post));
+  if (post.images?.length) card.append(momentPhotos(post.images));
+
+  const actions = node("div", "moment-actions"), social = node("div", "moment-social");
+  const likes = node("div", "moment-likes"), comments = node("div", "moment-comments");
+  const form = node("form", "moment-comment-form"), input = node("input");
+  const reply = node("div", "moment-reply"), replyLabel = node("span");
+  let selectedReply = null, commentSignature;
+  function setReply(comment) {
+    selectedReply = comment;
+    reply.hidden = !comment;
+    replyLabel.textContent = comment ? "回复 " + momentName(comment.author) + "：" + comment.text : "";
+  }
+  const cancel = button("×", () => { setReply(null); input.focus(); }, "moment-remove");
+  cancel.setAttribute("aria-label", "取消回复");
+  reply.append(replyLabel, cancel);
+  setReply(null);
+  input.placeholder = "写评论…";
+  input.setAttribute("aria-label", "评论");
+  input.maxLength = 1000;
+  const send = node("button", "", "发送");
+  send.type = "submit";
+  form.append(reply, input, send);
+  form.onsubmit = event => {
+    event.preventDefault();
+    const value = input.value, target = selectedReply;
+    if (!value.trim()) { input.focus(); return; }
+    void runAction(() => momentMutation(send, async () => {
+      await api(path + "/comments", "POST", {text: value.trim(), reply_to_id: target?.id ?? null});
+      if (input.value === value) input.value = "";
+      if (selectedReply === target) setReply(null);
+    }));
+  };
+  const like = button("", () => momentMutation(like, () => api(path + "/like", "POST", {})));
+  actions.append(like, button("评论", () => input.focus()));
+  social.append(likes, comments);
+  card.append(actions, social, form);
+  return {card, update(item) {
+    const actors = item.likes || [], liked = actors.includes("user");
+    time.textContent = momentTime(item.created_at);
+    like.textContent = liked ? "♥ 赞" : "♡ 赞";
+    like.setAttribute("aria-pressed", String(liked));
+    likes.hidden = !actors.length;
+    likes.textContent = actors.length ? "♥ " + actors.map(momentName).join("、") : "";
+    const entries = item.comments || [];
+    const nextSignature = JSON.stringify(entries);
+    if (nextSignature === commentSignature) return;
+    commentSignature = nextSignature;
+    if (selectedReply && !entries.some(comment => comment.id === selectedReply.id)) setReply(null);
+    comments.hidden = !entries.length;
+    comments.replaceChildren(...entries.map(comment => {
+      const row = node("div", "moment-comment");
+      const respond = button("", () => { setReply(comment); input.focus(); }, "moment-comment-body");
+      const recipient = comment.reply_to_author ? " 回复 " + momentName(comment.reply_to_author) : "";
+      respond.append(node("strong", "", momentName(comment.author) + recipient + "："), comment.text);
+      const erase = button("×", () => momentMutation(erase, () => api(momentsComments + "/" + comment.id, "DELETE")), "moment-remove");
+      erase.setAttribute("aria-label", "删除评论");
+      row.append(respond, erase);
+      return row;
+    }));
+  }};
+}
+
+function renderMoments(items) {
+  const feed = el("momentsFeed"), present = new Set(items.map(post => post.id));
+  for (const [id, {card}] of momentCards) {
+    if (present.has(id)) continue;
+    card.querySelectorAll(".moment-photo").forEach(photo => momentPictureObserver.unobserve(photo));
+    card.remove();
+    momentCards.delete(id);
+  }
+  if (!items.length) {
+    feed.replaceChildren(node("p", "moments-empty", "空间还没有动态，发一条或等小睦分享日常吧。"));
+    return;
+  }
+  feed.querySelector(".moments-empty")?.remove();
+  items.forEach((post, index) => {
+    if (!momentCards.has(post.id)) momentCards.set(post.id, momentCard(post));
+    const {card, update} = momentCards.get(post.id);
+    update(post);
+    if (feed.children[index] !== card) feed.insertBefore(card, feed.children[index] || null);
+  });
+}
+
+function toggleMomentComposer(open) {
+  el("momentComposer").hidden = !open;
+  el("momentComposeToggle").setAttribute("aria-expanded", String(open));
+  if (open) el("momentText").focus();
+}
+
+function renderMomentPreviews() {
+  const previews = el("momentPreviews");
+  previews.hidden = !momentImages.length;
+  previews.replaceChildren(...momentImages.map(item => {
+    const tile = node("div", "moment-preview"), image = node("img");
+    image.src = item.url;
+    image.alt = item.file.name;
+    const remove = button("×", () => {
+      URL.revokeObjectURL(item.url);
+      momentImages.splice(momentImages.indexOf(item), 1);
+      renderMomentPreviews();
+    });
+    remove.disabled = el("momentPublish").disabled;
+    remove.setAttribute("aria-label", "移除 " + item.file.name);
+    tile.append(image, remove);
+    return tile;
+  }));
+}
+
+action("momentComposeToggle", () => toggleMomentComposer(el("momentComposer").hidden));
+action("momentsRefresh", () => refreshMoments(true));
+action("momentAddImages", () => el("momentImageFiles").click());
+el("momentImageFiles").onchange = event => {
+  const field = event.target;
+  let warning = "";
+  for (const file of field.files) {
+    if (momentImages.length >= 9) { warning = "每条动态最多 9 张图片"; break; }
+    if (file.size > 8 * 1024 * 1024) { warning = "单张图片最多 8 MiB"; continue; }
+    momentImages.push({file, url: URL.createObjectURL(file)});
+  }
+  field.value = "";
+  renderMomentPreviews();
+  momentsStatus(warning, Boolean(warning));
+};
+el("momentComposer").onsubmit = event => {
+  event.preventDefault();
+  const publish = el("momentPublish"), text = el("momentText"), location = el("momentLocation");
+  const value = text.value.trim();
+  if (publish.disabled) return;
+  if (!value && !momentImages.length) { momentsStatus("请输入正文或选择图片"); return; }
+  void runAction(async () => {
+    const fields = [publish, text, location, el("momentAddImages")];
+    fields.forEach(field => { field.disabled = true; });
+    renderMomentPreviews();
+    try {
+      const images_data = await Promise.all(momentImages.map(({file}) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = () => reject(Error("无法读取图片"));
+        reader.readAsDataURL(file);
+      })));
+      await api(momentsPosts, "POST", {text: value, images_data, location: location.value.trim()}, {timeout: 120000});
+      text.value = location.value = "";
+      momentImages.splice(0).forEach(({url}) => URL.revokeObjectURL(url));
+      toggleMomentComposer(false);
+      await refreshMoments(true);
+      if (!el("momentsStatus").dataset.feedError) momentsStatus("已发布", true);
+    } finally {
+      fields.forEach(field => { field.disabled = false; });
+      renderMomentPreviews();
+    }
+  });
+};
+
+const pendingKey = "mutsumi-client-outbox";
+let activeQuote = null, stagedPicture = null;
+
+function setQuote(quote, focus = true) {
+  activeQuote = quote;
+  const bar = el("quotePreview");
+  bar.replaceChildren();
+  bar.hidden = !quote;
+  if (quote) {
+    const clear = button("×", () => setQuote(null), "preview-clear");
+    clear.setAttribute("aria-label", "清除引用");
+    bar.append(quoteLines(quote), clear);
+  }
+  if (focus) el("draft").focus();
+}
+
+function stagePicture(picture, focus = true) {
+  if (stagedPicture?.file) URL.revokeObjectURL(stagedPicture.preview);
+  stagedPicture = picture;
+  const bar = el("picturePreview");
+  bar.replaceChildren();
+  bar.hidden = !picture;
+  if (picture) {
+    const image = node("img"), name = node("span", "quote-lines");
+    image.alt = "";
+    if (picture.preview) image.src = picture.preview;
+    else pictureUrl(picture.uploaded.picture).then(url => { image.src = url; }).catch(() => { image.hidden = true; });
+    name.append(node("span", "", picture.label));
+    const clear = button("×", () => stagePicture(null), "preview-clear");
+    clear.setAttribute("aria-label", "移除照片");
+    bar.append(image, name, clear);
+  }
+  if (focus) el("draft").focus();
+}
+
+function pendingInput() {
+  try { return JSON.parse(sessionStorage.getItem(pendingKey)); }
+  catch { return null; }
+}
+const recoveredInput = pendingInput();
+if (recoveredInput) {
+  el("draft").value = recoveredInput.text;
+  if (recoveredInput.quote) setQuote(recoveredInput.quote, false);
+  if (recoveredInput.picture) stagePicture({
+    uploaded: {picture: recoveredInput.picture, ...(recoveredInput.original && {original: recoveredInput.original})},
+    label: recoveredInput.original ? "合照" : "照片",
+  }, false);
+}
+action("send", async () => {
+  const draft = el("draft"), value = draft.value, text = value.trim();
+  const quote = activeQuote, picture = stagedPicture, targetScene = inputScene();
+  if (el("send").disabled || (!text && !picture)) return;
+  el("send").disabled = true;
+  try {
+    if (picture && !picture.uploaded) {
+      const upload = async data => (await api("pictures", "POST", {data}, {timeout: 120000})).picture;
+      const photo = picture.file ? await readPhotoData(picture.file) : picture.photo;
+      picture.uploaded = picture.original
+        ? {picture: await upload(photo), original: await upload(picture.original)}
+        : {picture: await upload(photo)};
+    }
+    let input = pendingInput();
+    const matchesPending = input && input.text === text && input.picture === picture?.uploaded.picture
+      && input.original === picture?.uploaded.original && JSON.stringify(input.quote) === JSON.stringify(quote || undefined);
+    if (matchesPending && input.scene !== targetScene) {
+      throw Error("这条待重试消息属于「" + (input.scene === "auto" ? "对话" : input.scene === "together" ? "面对面" : "线上") + "」，请切回后重试。");
+    }
+    if (!matchesPending) {
+      input = {id: crypto.randomUUID(), text, scene: targetScene, at: Math.floor(Date.now() / 1000),
+        ...picture?.uploaded, ...(quote && {quote})};
+    }
+    sessionStorage.setItem(pendingKey, JSON.stringify(input));
+    const receipt = await api("input", "POST", input, {timeout: 45000});
+    if (receipt.queuedLocal) showPending(receipt);
+    else if (!receipt.ok) throw Error("尚未取得发送确认，请保留草稿。");
+    sessionStorage.removeItem(pendingKey);
+    if (draft.value === value) draft.value = "";
+    if (stagedPicture === picture) stagePicture(null, false);
+    if (activeQuote === quote) setQuote(null, false);
+    void refresh();
+  } finally {
+    el("send").disabled = false;
+  }
+});
+el("draft").onkeydown = event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    el("send").click();
+  }
+};
+
+action("cancelHandoff", async () => {
+  renderStatus(await api("cancel-handoff", "POST", {}));
+  void refresh();
+});
+action("tools", () => {
+  el("manage").showModal();
+  peerSettings = "";
+  void refreshStatus();
+});
+action("save", async () => {
+  renderStatus(await api("channels", "PUT", {qq: el("qq").checked, app: el("app").checked}));
+});
+action("pair", async () => {
+  const result = await api("pair", "POST", {
+    address: el("ip").value.trim(), allow_additional: el("allowAdditional").checked, role: el("pairRole").value
+  });
+  el("code").src = result.image;
+  el("code").hidden = false;
+  el("pairUri").textContent = "配对链接：" + result.uri;
+  el("pairUri").hidden = false;
+  el("ip").value = result.address;
+});
+action("approve", async () => {
+  renderStatus(await api("approve", "POST", {}));
+  el("code").hidden = true;
+  el("pairUri").hidden = true;
+});
+action("revoke", async () => {
+  if (confirm("清空全部已配对设备与当前档案的连接？")) renderStatus(await api("revoke", "POST", {}));
+});
+action("life", async () => {
+  await refreshLife();
+  el("today").showModal();
+});
+for (const close of document.querySelectorAll(".close")) close.onclick = () => close.closest("dialog").close();
+el("manage").querySelector(".close").before(button("配置主世界模型", () => el("avatarConfig").showModal()));
+action("buildStage", async () => {
+  el("buildStage").disabled = true;
+  el("stageResult").textContent = "正在准备服装…";
+  try {
+    const result = await api("stage", "POST", {sdk_zip: el("sdkZip").value}, {timeout: 120000});
+    el("stageResult").textContent = result.outfit + " · " + (result.bytes / 1048576).toFixed(1) + " MiB" +
+      (result.scope === "pc" ? " · 已应用到电脑网页" : "");
+    await mountStage();
+  } catch (error) {
+    el("stageResult").textContent = error.message;
+  } finally {
+    el("buildStage").disabled = false;
+  }
+});
+action("media", async () => {
+  const {items} = await api("media");
+  const list = el("mediaList");
+  list.replaceChildren();
+  for (const item of items) {
+    const row = node("details");
+    const title = item.title + " · " +
+      (item.available ? "可回看到 " + new Date(item.expires * 1000).toLocaleDateString() : "仅留印象");
+    row.append(node("summary", "", title),
+      node("p", "msg-text", [item.scope, ...item.details, ...item.related.map(name => "相关印象 · " + name)].join("\n")));
+    list.append(row);
+  }
+  if (!items.length) list.textContent = "还没有听看记录。";
+  el("impressions").showModal();
+});
+
+el("viewer").onclose = () => el("fullPhoto").removeAttribute("src");
+window.addEventListener("pagehide", event => {
+  if (event.persisted) return;
+  for (const pending of pictureUrls.values()) pending.then(url => URL.revokeObjectURL(url), () => {});
+  for (const {url} of momentImages) URL.revokeObjectURL(url);
+  for (const role of Object.keys(avatarImages)) {
+    if (avatarImages[role]?.url) URL.revokeObjectURL(avatarImages[role].url);
+    avatarImages[role] = null;
+  }
+  stopVoice();
+});
+let pendingMedia = null;
+const mediaPanel = el("mediaPanel");
+action("mediaButton", () => el("mediaFile").click());
+el("mediaFile").onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  const target = scene === "together" ? "主世界" : "聊天软件";
+  pendingMedia = {file, scene, target};
+  el("mediaFilename").textContent = file.name + " · " + (file.size / 1048576).toFixed(1) + " MiB";
+  el("mediaFocus").value = "";
+  el("mediaProgress").hidden = true;
+  el("mediaState").textContent = "将发到" + target;
+  el("mediaSend").textContent = "发送";
+  el("mediaSend").disabled = el("mediaFocus").disabled = el("mediaCancel").disabled = false;
+  mediaPanel.showModal();
+};
+async function mediaRequest(path, body, signal) {
+  const binary = body instanceof ArrayBuffer;
+  const headers = {"Content-Type": binary ? "application/octet-stream" : "application/json"};
+  if (token) headers["X-Admin-Token"] = token;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch("/api/clients/media-input" + path, {
+        method:"POST", headers, body:binary ? body : JSON.stringify(body),
+        signal:AbortSignal.any([signal, AbortSignal.timeout(90000)])
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const error = Error(typeof data.detail === "string" ? data.detail : "附件请求未完成");
+        error.final = response.status < 500 || response.status === 507;
+        throw error;
+      }
+      return data;
+    } catch (error) {
+      if (signal.aborted || error.final || attempt === 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+    }
+  }
+}
+function cancelMedia() {
+  const item = pendingMedia;
+  if (item?.finishing) return;
+  pendingMedia = null;
+  mediaPanel.close();
+  item?.control?.abort();
+  if (item?.info) void api("media-input/" + item.info.id + "/cancel", "POST", {}).catch(() => {});
+}
+window.addEventListener("pagehide", () => {
+  if (!pendingMedia?.info || pendingMedia.finishing) return;
+  const headers = {"Content-Type":"application/json"};
+  if (token) headers["X-Admin-Token"] = token;
+  pendingMedia.control?.abort();
+  void fetch("/api/clients/media-input/" + pendingMedia.info.id + "/cancel",
+    {method:"POST", keepalive:true, headers, body:"{}"}).catch(() => {});
+});
+mediaPanel.oncancel = e => {e.preventDefault(); cancelMedia();};
+action("mediaCancel", cancelMedia);
+action("mediaSend", async () => {
+  const item = pendingMedia;
+  if (!item || item.finishing) return;
+  const file = item.file, progress = el("mediaProgress"), status = el("mediaState");
+  const control = item.control = new AbortController();
+  const signal = control.signal;
+  const info = item.info ??= {id:crypto.randomUUID(), name:file.name, size:file.size, scene:item.scene,
+    at:Math.floor(Date.now()/1000), focus:el("mediaFocus").value.trim()};
+  const route = "/" + info.id;
+  el("mediaFocus").disabled = el("mediaSend").disabled = true;
+  try {
+    status.textContent = "检查文件和可用空间…";
+    const session = await mediaRequest("", info, signal);
+    if (!session.accepted) {
+      progress.hidden = false;
+      for (let offset = session.offset; offset < file.size;) {
+        const block = await file.slice(offset, offset + session.chunk).arrayBuffer();
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", block));
+        const digest = Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
+        const ack = await mediaRequest(route + "/chunk?offset=" + offset + "&digest=" + digest, block, signal);
+        if (ack.offset !== offset + block.byteLength) throw Error("回传长度异常");
+        offset = ack.offset;
+        progress.value = Math.round(100 * offset / file.size);
+        status.textContent = "上传中 · " + progress.value + "%";
+      }
+      if (signal.aborted) return;
+      item.finishing = el("mediaCancel").disabled = true;
+      status.textContent = "验证音视频轨道并提交…";
+      const receipt = await mediaRequest(route + "/finish", {}, signal);
+      if (receipt.queuedLocal) showPending(receipt);
+    }
+    pendingMedia = null;
+    mediaPanel.close();
+    void refresh();
+  } catch (error) {
+    if (signal.aborted) return;
+    status.textContent = error.final ? error.message : "暂时未收到确认，请在此重试，避免重复发送。";
+    item.finishing = el("mediaCancel").disabled = el("mediaSend").disabled = false;
+    el("mediaSend").textContent = "重试";
+  }
+});
+
+let micSession = null;
+const voicePanel = el("voicePanel");
+async function voiceToDraft(file) {
+  if (!file || file.size > 16 * 1024 * 1024) throw Error("请选择小于 16 MiB 的短语音");
+  const button = el("voiceInput");
+  voicePanel.close();
+  button.disabled = true;
+  button.textContent = "转写中…";
+  try {
+    const decoder = new OfflineAudioContext(1, 1, 16000);
+    const decoded = await decoder.decodeAudioData(await file.arrayBuffer());
+    if (decoded.duration < .1 || decoded.duration > 61) throw Error("语音时长应为 0.1 至 60 秒");
+    const mixer = new OfflineAudioContext(1, Math.min(960000, Math.round(decoded.duration * 16000)), 16000);
+    const input = mixer.createBufferSource();
+    input.buffer = decoded;
+    input.connect(mixer.destination);
+    input.start();
+    const samples = (await mixer.startRendering()).getChannelData(0);
+    const raw = new Uint8Array(samples.length * 2), view = new DataView(raw.buffer);
+    samples.forEach((x, i) => view.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, x)) * 32767), true));
+    let binary = "";
+    for (let i = 0; i < raw.length; i += 16384)
+      binary += String.fromCharCode(...raw.subarray(i, i + 16384));
+    const result = await api("voice-input", "POST", {pcm: btoa(binary)}, {timeout: 120000});
+    const draft = el("draft");
+    draft.value += (draft.value ? " " : "") + result.text;
+    draft.dispatchEvent(new Event("input"));
+    draft.focus();
+    draft.title = result.source + "已转写，确认后发送";
+  } finally {
+    button.disabled = false;
+    button.textContent = "语音";
+  }
+}
+function stopDraftMic(keep) {
+  const session = micSession;
+  if (!session) return;
+  micSession = null;
+  clearTimeout(session.timer);
+  session.keep = keep;
+  if (session.recorder?.state === "recording") session.recorder.stop();
+  session.stream?.getTracks().forEach(track => track.stop());
+}
+action("voiceInput", () => {
+  el("voiceRecord").textContent = "开始录音";
+  el("voiceRecord").disabled = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
+  el("voiceChoose").disabled = false;
+  voicePanel.showModal();
+});
+action("voiceChoose", () => el("voiceFile").click());
+el("voiceFile").onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) void runAction(() => voiceToDraft(file));
+};
+action("voiceCancel", () => {stopDraftMic(false); voicePanel.close();});
+voicePanel.oncancel = () => stopDraftMic(false);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && micSession) {stopDraftMic(false); voicePanel.close();}
+});
+action("voiceRecord", async () => {
+  if (micSession) {stopDraftMic(true); voicePanel.close(); return;}
+  const session = micSession = {keep: false};
+  el("voiceChoose").disabled = true;
+  el("voiceRecord").disabled = true;
+  try {
+    session.stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    if (session !== micSession) {session.stream.getTracks().forEach(track => track.stop()); return;}
+    const recorder = session.recorder = new MediaRecorder(session.stream);
+    const chunks = [];
+    recorder.ondataavailable = event => chunks.push(event.data);
+    recorder.onstop = () => {
+      if (session === micSession) {stopDraftMic(false); voicePanel.close();}
+      if (session.keep) void runAction(() => voiceToDraft(new Blob(chunks, {type: recorder.mimeType})));
+    };
+    recorder.start();
+    session.timer = setTimeout(() => {stopDraftMic(true); voicePanel.close();}, 60000);
+    el("voiceRecord").textContent = "结束并转写";
+    el("voiceRecord").disabled = false;
+  } catch {
+    if (session === micSession) {stopDraftMic(false); voicePanel.close();}
+    throw Error("无法启用麦克风，也可以选择已有录音");
+  }
+});
+action("documentButton", () => el("documentFile").click());
+el("documentFile").onchange = event => runAction(async () => {
+  const file = event.target.files[0], selectedScene = scene;
+  if (!file) return;
+  try {
+    if (file.size > 16 * 1024 * 1024) throw Error("文档超过 16 MiB");
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(Error("无法读取文档"));
+      reader.readAsDataURL(file);
+    });
+    const receipt = await api("documents", "POST", {
+      id: crypto.randomUUID(), name: file.name, scene: selectedScene, at: Math.floor(Date.now() / 1000), data: encoded
+    }, {timeout: 120000});
+    if (receipt.queuedLocal) showPending(receipt);
+    void refresh();
+  } finally {
+    event.target.value = "";
+  }
+});
+action("localPhoto", () => el("photoFile").click());
+function readPhotoData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () => reject(Error("无法读取照片"));
+    reader.readAsDataURL(file);
+  });
+}
+function stageLocalPhoto(file) {
+  if (!el("photoFile").accept.split(",").includes(file.type.toLowerCase())) throw Error("支持 PNG、JPEG、WebP 和 GIF 图片");
+  if (file.size > 8 * 1024 * 1024) throw Error("照片超过 8 MiB");
+  stagePicture({file, label: file.name || "剪贴板图片", preview: URL.createObjectURL(file)});
+}
+el("photoFile").onchange = event => runAction(() => {
+  const field = event.target, file = field.files[0];
+  field.value = "";
+  if (file) stageLocalPhoto(file);
+});
+el("draft").addEventListener("paste", event => {
+  const data = event.clipboardData;
+  if (!data) return;
+  let images = Array.from(data.files).filter(file => file.type.startsWith("image/"));
+  if (!images.length) images = Array.from(data.items)
+    .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+    .map(item => item.getAsFile()).filter(Boolean);
+  if (!images.length) return;
+  event.preventDefault();
+  void runAction(() => {
+    if (images.length > 1) throw Error("每条消息可以附一张图片，请分别粘贴");
+    stageLocalPhoto(images[0]);
+  });
+});
+action("photo", () => {
+  el("editor").src = "/companion/picture";
+  el("photoDialog").showModal();
+});
+window.addEventListener("message", event => {
+  if (event.origin !== location.origin || event.source !== el("editor").contentWindow || !el("photoDialog").open) return;
+  const packet = event.data;
+  if (packet?.type === "cancel") el("photoDialog").close();
+  if (packet?.type !== "photo") return;
+  el("photoDialog").close();
+  const mime = /^(image\/(jpeg|png|webp|gif))$/i.test(packet.mime) ? packet.mime : "image/jpeg";
+  stagePicture({
+    photo: packet.photo, original: packet.original, label: packet.original ? "合照" : "照片",
+    preview: "data:" + mime + ";base64," + packet.photo,
+  });
+});
+
+function resume() {
+  void refresh();
+  void refreshStatus();
+  void loadFeedback();
+  void notifyOpen();
+  if (activeView === "moments") void refreshMoments();
+}
+el("auth").onsubmit = event => {
+  event.preventDefault();
+  token = el("token").value;
+  el("token").value = "";
+  el("login").close();
+  resume();
+  if (showStage() && !stage.isConnected) void mountStage();
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") resume();
+});
+updateSearchCount();
+if (["remote", "together"].includes(recoveredInput?.scene)) selectView(recoveredInput.scene, {refreshOnSelect: false});
+resume();
+setInterval(refresh, 1000);
+setInterval(refreshStatus, 4000);
+</script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+"""日程模板与当天计划的后台接口。"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from app.admin.api import Ctx
+from app.life.dashboard import director_view
+from app.life.facts import aware
+from app.life.templates import (
+    delete_template,
+    get_template,
+    list_templates,
+    plan_for_web,
+    publish_template,
+    save_template,
+    set_enabled,
+)
+
+router = APIRouter(prefix="/api/life", tags=["life-templates"])
+
+
+class TemplateBody(BaseModel):
+    payload: dict[str, Any]
+
+
+class TemplateEnabled(BaseModel):
+    enabled: bool = True
+
+
+class TodayBody(BaseModel):
+    phases: list[dict[str, Any]]
+    revision: str
+
+
+def _check_payload(payload: dict[str, Any]) -> None:
+    import re
+
+    from app.life.templates import _time
+
+    weight = payload.get("weight", 1)
+    if type(weight) is not int or not 1 <= weight <= 10000:
+        raise HTTPException(status_code=400, detail="概率权重应为 1–10000 的整数")
+    if not isinstance(payload.get("days", []), list) or any(day not in ("mon", "tue", "wed", "thu", "fri", "sat", "sun") for day in payload.get("days", [])):
+        raise HTTPException(status_code=400, detail="适用星期不正确")
+    phases = payload.get("phases")
+    if not isinstance(phases, list) or not phases:
+        raise HTTPException(status_code=400, detail="模板至少需要一个阶段")
+    if not any(isinstance(phase, dict) and phase.get("enabled") is not False for phase in phases):
+        raise HTTPException(status_code=400, detail="至少启用一个日程阶段")
+    previous = -1
+    ids = set()
+    for index, phase in enumerate(phases):
+        if not isinstance(phase, dict):
+            raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 不是对象")
+        if phase.get("enabled") is False:
+            continue
+        if not str(phase.get("start") or "").strip() or not str(phase.get("end") or "").strip():
+            raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 缺少开始/结束时间")
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(phase["start"])) or not (
+                phase["end"] == "24:00" or re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(phase["end"]))):
+            raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 时间应为 HH:MM，全天结束用 24:00")
+        events = phase.get("events")
+        if not isinstance(events, list) or not events:
+            raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 没有事件")
+        if any(not isinstance(event, str) or not event.strip() or len(event) > 200 for event in events):
+            raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 的日程内容不正确")
+        start, end = _time(phase["start"]), _time(phase["end"])
+        begin = start.hour * 60 + start.minute if start else -1
+        finish = 1440 if phase["end"] == "24:00" else end.hour * 60 + end.minute if end else -1
+        if begin < previous or not 0 <= begin < finish <= 1440:
+            raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 时间无效或与上一阶段重叠；跨天请拆成两段")
+        previous = finish
+        phase_id = str(phase.get("id") or "")
+        if not phase_id or phase_id in ids:
+            raise HTTPException(status_code=400, detail="阶段标识缺失或重复，请重新添加该阶段")
+        ids.add(phase_id)
+        if "experiences" in phase and (not isinstance(phase["experiences"], list) or not phase["experiences"] or any(not isinstance(x, str) or not x.strip() or len(x)>500 for x in phase["experiences"])):
+            raise HTTPException(status_code=400, detail="每条经历应为 1 至 500 字")
+        if "feelings" in phase and (not isinstance(phase["feelings"], list) or not phase["feelings"] or any(not isinstance(x,dict) or any(not isinstance(x.get(k), str) or not x[k].strip() for k in ("id","label","text")) for x in phase["feelings"])):
+            raise HTTPException(status_code=400, detail="心情需要标识、名称和感受描述")
+        if "outcomes" in phase:
+            outcomes = phase["outcomes"]
+            if not isinstance(outcomes, list) or not outcomes or any(not isinstance(item, dict) or not str(item.get("text") or "").strip() for item in outcomes):
+                raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 至少填写一种结果")
+            for item in outcomes:
+                if any(not isinstance(item.get(key, ""), str) or len(item.get(key, "")) > 1000 for key in ("text", "mood_label", "mood_text")):
+                    raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 的结果与心情应为简短文字")
+                if not isinstance(item.get("moods", []), list) or any(not isinstance(mood, str) for mood in item.get("moods", [])):
+                    raise HTTPException(status_code=400, detail=f"阶段 {index + 1} 的心情选择无效")
+
+
+@router.get("/templates")
+async def templates(context: Ctx) -> dict[str, Any]:
+    return {"items": list_templates(context.memory.db)}
+
+
+@router.get("/template-editor-options")
+async def options(context: Ctx) -> dict[str, Any]:
+    from app.life.templates import editor_options
+
+    return editor_options()
+
+
+@router.get("/templates/{template_id}/versions")
+async def versions(context: Ctx, template_id: str) -> dict[str, Any]:
+    from app.life.templates import template_versions
+
+    return {"items": template_versions(context.memory.db, template_id)}
+
+
+class RestoreBody(BaseModel):
+    version: int
+
+
+@router.post("/templates/{template_id}/restore-draft")
+async def restore(context: Ctx, template_id: str, payload: RestoreBody) -> dict[str, Any]:
+    from app.life.templates import restore_draft
+
+    if not restore_draft(context.memory.db, template_id, payload.version):
+        raise HTTPException(status_code=404, detail="未找到可恢复版本")
+    return {"ok": True}
+
+
+@router.get("/templates/{template_id}")
+async def template_detail(context: Ctx, template_id: str) -> dict[str, Any]:
+    item = get_template(context.memory.db, template_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="没有这个模板")
+    return item
+
+
+@router.post("/templates")
+async def create_template(context: Ctx, payload: TemplateBody) -> dict[str, Any]:
+    template_id = str(payload.payload.get("id") or "").strip()
+    if not template_id:
+        raise HTTPException(status_code=400, detail="模板需要 id")
+    _check_payload(payload.payload)
+    if get_template(context.memory.db, template_id) is not None:
+        raise HTTPException(status_code=409, detail="模板 id 已存在")
+    save_template(context.memory.db, template_id, payload.payload, draft=False)
+    return {"ok": True, "id": template_id}
+
+
+@router.put("/templates/{template_id}/draft")
+async def update_draft(
+    context: Ctx, template_id: str, payload: TemplateBody
+) -> dict[str, Any]:
+    _check_payload(payload.payload)
+    if not save_template(context.memory.db, template_id, payload.payload, draft=True):
+        raise HTTPException(status_code=404, detail="没有这个模板")
+    return {"ok": True, "id": template_id}
+
+
+@router.post("/templates/{template_id}/publish")
+async def publish(context: Ctx, template_id: str) -> dict[str, Any]:
+    if not publish_template(context.memory.db, template_id):
+        raise HTTPException(status_code=404, detail="没有这个模板")
+    return {"ok": True}
+
+
+@router.post("/templates/{template_id}/enabled")
+async def toggle_template(
+    context: Ctx, template_id: str, payload: TemplateEnabled
+) -> dict[str, Any]:
+    if get_template(context.memory.db, template_id) is None:
+        raise HTTPException(status_code=404, detail="没有这个模板")
+    set_enabled(context.memory.db, template_id, payload.enabled)
+    return {"ok": True}
+
+
+@router.delete("/templates/{template_id}")
+async def remove_template(context: Ctx, template_id: str) -> dict[str, Any]:
+    if not delete_template(context.memory.db, template_id):
+        raise HTTPException(status_code=404, detail="没有这个模板")
+    return {"ok": True}
+
+
+@router.get("/day-plan")
+async def day_plan(
+    context: Ctx, world: str = Query(default=""), date_text: str = Query(default="", alias="date")
+) -> dict[str, Any]:
+    stack = context.memory.for_world(world) if world else context.memory
+    now = aware(context.clock.now(), context.settings.timezone)
+    try:
+        target = date.fromisoformat(date_text) if date_text else now.date()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="日期格式应为 YYYY-MM-DD") from exc
+    info = plan_for_web(stack.db, stack.world_id, target, now=now)
+    if target != now.date():
+        from app.life.episodes import ongoing
+        from app.life.timeline import phase_rows, resolve
+
+        at = datetime.combine(target, now.timetz())
+        info["effectivePlan"] = resolve(stack.db, stack.world_id, at, stack.settings)[1]
+        info["timeline"] = phase_rows(stack.db, info["effectivePlan"], now, stack.world_id)
+        info["daily_episodes"] = ongoing(stack, now)
+        info["day_theme"] = (info["effectivePlan"] or {}).get("day_theme") or ""
+    else:
+        view = stack.role_snapshot(now)
+        info.update(phase=view.phase, current=view.public(), effectivePlan=view.plan)
+        info.update(director_view(stack, view, weather=context.weather, moments=context.moments))
+    return info
+
+
+@router.post("/day-plan/regenerate")
+async def regenerate_day_plan(
+    context: Ctx, world: str = Query(default=""), date_text: str = Query(default="", alias="date")
+) -> dict[str, Any]:
+    stack = context.memory.for_world(world) if world else context.memory
+    now = aware(context.clock.now(), context.settings.timezone)
+    try:
+        target = date.fromisoformat(date_text) if date_text else now.date()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="日期格式应为 YYYY-MM-DD") from exc
+    from app.life.templates import get_plan
+
+    if target < now.date():
+        raise HTTPException(status_code=400, detail="历史经历不能重新起草")
+    if target == now.date():
+        from app.life.director import draft_day
+
+        channels = getattr(context, "channels", None)
+        if channels and not channels.acquire():
+            raise HTTPException(status_code=409, detail="电脑还未取得总控，请等交接完成")
+        try:
+            plan = await draft_day(context, now, force=True)
+        finally:
+            if channels:
+                channels.release()
+        if plan is None:
+            raise HTTPException(status_code=400, detail="请启用生活作息与每日生活导演")
+        return {"ok": True, "plan": plan}
+    plan = get_plan(stack.db, stack.world_id, target, force=True)
+    return {"ok": True, "plan": plan}
+
+
+@router.put("/day-plan")
+async def edit_today(context: Ctx, payload: TodayBody) -> dict[str, Any]:
+    from app.life.templates import update_today
+
+    if any(phase.get("enabled") is False for phase in payload.phases):
+        raise HTTPException(status_code=400, detail="今日不执行的未来阶段请直接移除，模板停用请在模板中设置")
+    _check_payload({"weight": 1, "days": [], "phases": [
+        {**phase, "id": phase.get("phase_id"), "events": [phase.get("event", "")]} for phase in payload.phases]})
+    for phase in payload.phases:
+        if any(not isinstance(phase.get(key, ""), str) or len(phase.get(key, "")) > 500
+               for key in ("label", "event", "result_text", "mood_label", "mood_text")):
+            raise HTTPException(status_code=400, detail="日程、结果和心情应为简短文字")
+    try:
+        plan = update_today(context.memory.db, payload.phases, payload.revision, context.clock.now())
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True, "plan": plan}

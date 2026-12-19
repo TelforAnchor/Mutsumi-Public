@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; img-src blob: data:; connect-src blob:; style-src 'unsafe-inline'; worker-src blob:; form-action 'none'; base-uri 'none'">
+<style>*{box-sizing:border-box}html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}p{position:absolute;inset:auto 8px 4px;text-align:center;font:14px sans-serif;color:#43584a}</style>
+<canvas id="view" aria-label="主世界角色"></canvas><p id="status" role="status">正在载入服装…</p>
+<script type="application/json" id="bundle">__STAGE_PAYLOAD__</script>
+<script>
+addEventListener("error",e=>{document.documentElement.dataset.error=e.message;parent.postMessage({scene:"error",detail:e.message,at:String(e.error?.stack||"").slice(0,400)},"*")});
+(async()=>{
+ const data=JSON.parse(document.getElementById("bundle").textContent);document.getElementById("bundle").remove();
+ const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ for(const code of data.scripts){const url=URL.createObjectURL(new Blob([bytes(code)],{type:"text/javascript"}));await new Promise((ok,fail)=>{const el=document.createElement("script");el.src=url;el.onload=ok;el.onerror=fail;document.head.append(el)});URL.revokeObjectURL(url)}
+ data.scripts=null;
+ const model=data.model,urls=new Map();
+ function asset(key){if(!urls.has(key)){const type=key.endsWith(".png")?"image/png":key.endsWith(".json")?"application/json":"application/octet-stream";urls.set(key,URL.createObjectURL(new Blob([bytes(data.assets[key])],{type})));delete data.assets[key]}return urls.get(key)}
+ const r=model.FileReferences;
+ for(const k of ["Moc","Physics","Pose","DisplayInfo","UserData"])if(r[k])r[k]=asset(r[k]);
+ r.Textures=r.Textures.map(asset);
+ for(const e of r.Expressions||[])e.File=asset(e.File);
+ for(const group of Object.values(r.Motions||{}))for(const m of group)m.File=asset(m.File);
+ model.url="https://scene.invalid/avatar.model3.json";
+ const canvas=document.getElementById("view");
+ const app=new PIXI.Application({view:canvas,backgroundAlpha:0,autoDensity:true,resolution:Math.min(devicePixelRatio,2.5),antialias:true,autoStart:false});
+ app.ticker.maxFPS=60;
+ const settings=new PIXI.live2d.Cubism4ModelSettings(model);
+ settings.resolveURL=path=>{if(!path.startsWith("blob:"))throw Error("未知模型资源");return path};
+ const actor=await PIXI.live2d.Live2DModel.from(settings,{autoUpdate:false,autoInteract:false});
+ const wrapper=actor.internalModel.coreModel,core=wrapper.getModel();
+ if(!core.drawables.renderOrders&&typeof core.getRenderOrders==="function"){
+   if(core.offscreens?.count)throw Error("当前显示组件尚不支持含离屏混合的模型");
+   wrapper.getDrawableRenderOrders=()=>core.getRenderOrders();
+ }
+ app.stage.addChild(actor);actor.anchor.set(.5,.5);
+ function fit(){const w=innerWidth,h=innerHeight;if(!w||!h)return;app.renderer.resize(w,h);actor.scale.set(1);actor.scale.set(Math.min(w/actor.width,h/actor.height)*.98);actor.position.set(w/2,h/2)}
+ addEventListener("resize",fit);fit();
+ let frames=0,start=performance.now(),fps=0;
+ app.ticker.add(()=>{actor.update(Math.min(app.ticker.deltaMS,80));++frames;if(frames%60===0){const now=performance.now();fps=60000/(now-start);start=now}});
+ window.stageStats=()=>{app.render();const gl=app.renderer.gl,w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,pixels=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);let visible=0;for(let i=3;i<pixels.length;i+=64)if(pixels[i]>64)visible++;
+ return {frames,fps:Math.round(fps),visible,ticker:app.ticker.started}};
+ addEventListener("message",e=>{if(e.source===parent&&e.data==="stage-stats")parent.postMessage({scene:"stats",...window.stageStats()},"*")});
+ const groups=Object.keys(r.Motions||{});const idle=groups.find(k=>/idle01_C$/i.test(k))||groups.find(k=>/idle|待机/i.test(k))||groups[0];
+ const expList=(r.Expressions||[]).map(e=>e.Name).filter(Boolean);
+ const expMap=new Map();for(const n of expList){expMap.set(n,n);expMap.set(n.replace(/\.exp3$/i,""),n);}
+ const EXP_TABLE={calm:"",happy:"exp_smile01",sad:"exp_sad01",shy:"exp_shy01",worried:"exp_upset01",surprised:"exp_surprised01",tired:"exp_absent01",annoyed:"exp_angry01"};
+ const MTN_TABLE={happy:"mtn_smile01_C",sad:"mtn_sad01_C",shy:"mtn_nervous01_C",worried:"mtn_thinking01_C",surprised:"mtn_surprised01_C",annoyed:"mtn_serious01_C",nod:"mtn_nod01_C",wave:"mtn_bye01_C",shake:"mtn_denial01_C",question:"mtn_question01_C",thinking:"mtn_thinking01_C",cry:"mtn_cry01_C",smile:"mtn_smile01_C",serious:"mtn_serious01_C"};
+ const HOLD_MS={calm:20000,happy:40000,sad:60000,shy:36000,worried:50000,surprised:16000,tired:50000,annoyed:40000};
+ const GESTURES=[["shake",/摇(?:了?摇)?头/],["wave",/挥(?:了?挥)?手|挥手告别/],["nod",/点(?:了?点)?头|颔首/],["cry",/哭|落泪|流泪/],["smile",/微笑|笑了笑|轻笑|嘴角.{0,4}(?:扬|翘)/],["question",/歪(?:了?歪)?头|偏(?:了?偏)?头/],["thinking",/思索|思考|沉思|托腮/],["sad",/低(?:下|着)头|垂下头/],["worried",/皱(?:了?皱)?眉/]];
+ function matchGesture(action){if(!action)return "";for(const [g,re] of GESTURES){const m=re.exec(action);if(m&&!/(?:没有|并未|不再|没|不(?!禁|由)|别|不要).{0,2}$/.test(action.slice(0,m.index)))return g;}return "";}
+ let zoomScale=1.0,offsetY=0.0,autoReact=true,baseEmotion="calm",activeEmotion="calm",activeExp="",transientUntil=0,manualUntil=0,cooldownUntil=0;
+ function applyLayout(){const w=innerWidth,h=innerHeight;if(!w||!h)return;app.renderer.resize(w,h);actor.scale.set(1);const base=Math.min(w/actor.width,h/actor.height)*.98;actor.scale.set(base*zoomScale);actor.position.set(w/2,h/2+h*offsetY);}
+ removeEventListener("resize",fit);addEventListener("resize",applyLayout);applyLayout();
+ function setExpByName(name){const mgr=actor.internalModel?.motionManager?.expressionManager;const resolved=name?(expMap.get(name)||expMap.get(name.replace(/\.exp3$/i,""))||""):"";if(resolved){actor.expression(resolved);activeExp=resolved;}else{try{mgr?.resetExpression?.();}catch(_){}const def=expMap.get("exp_idle01");if(def)actor.expression(def);activeExp="";}}
+ function playMtnByGroup(group){if(!group||!r.Motions?.[group]?.length)return false;try{actor.motion(group,0,3);return true;}catch(_){try{actor.motion(group,0);return true;}catch(__){return false;}}}
+ function refreshMood(){const now=Date.now();if(!autoReact||now<manualUntil)return;if(now>=transientUntil&&activeEmotion!==baseEmotion){activeEmotion=baseEmotion;setExpByName(EXP_TABLE[baseEmotion]||"");}}
+ setInterval(refreshMood,1500);
+ window.applyReaction=pkt=>{if(!pkt||!autoReact)return;const now=Date.now();const kind=pkt.kind||"chat";let emo=String(pkt.emotion||"calm").toLowerCase();if(!(emo in EXP_TABLE))emo="calm";if(kind==="mood"){baseEmotion=emo;if(now>=transientUntil&&now>=manualUntil){activeEmotion=emo;setExpByName(EXP_TABLE[emo]||"");}return;}const g=pkt.gesture||matchGesture(String(pkt.action||""));if(emo==="calm"&&g){emo=({smile:"happy",cry:"sad",sad:"sad",worried:"worried"})[g]||emo;}const changed=emo!==activeEmotion;activeEmotion=emo;transientUntil=now+(HOLD_MS[emo]||30000);if(now<manualUntil)return;setExpByName(EXP_TABLE[emo]||"");const key=g||emo;if(key&&key!=="calm"&&key!=="tired"&&(now>=cooldownUntil||kind==="preview")){cooldownUntil=now+6000;const grp=MTN_TABLE[key];if(grp)playMtnByGroup(grp);}};
+ // Companion reaction bridge for the sandboxed web companion iframe.
+ window.addEventListener("message", event => {
+   if (event.source === parent && event.data?.scene === "react") window.applyReaction(event.data.packet);
+ });
+ window.setBaseMood=emo=>window.applyReaction({kind:"mood",emotion:emo});
+ window.setAutoReact=on=>{autoReact=!!on;if(!autoReact)setExpByName("");else refreshMood();};
+ window.setManualExpression=name=>{manualUntil=Date.now()+20000;setExpByName(name||"");};
+ window.playManualMotion=group=>{manualUntil=Date.now()+15000;return playMtnByGroup(group);};
+ window.resetPose=()=>{manualUntil=0;transientUntil=0;activeEmotion=baseEmotion;setExpByName(EXP_TABLE[baseEmotion]||"");if(idle)playMtnByGroup(idle);};
+ window.setStageTransform=opts=>{if(opts&&typeof opts.scale==="number")zoomScale=Math.max(0.65,Math.min(1.8,opts.scale));if(opts&&typeof opts.offsetY==="number")offsetY=Math.max(-0.35,Math.min(0.45,opts.offsetY));applyLayout();};
+ window.getStageCatalog=()=>({label:data.label||"",expressions:expList,motions:groups.filter(g=>/_C$/i.test(g)).concat(groups.filter(g=>!/_C$/i.test(g))).slice(0,40),activeEmotion,baseEmotion,activeExp,autoReact,zoomScale,offsetY});
+ if(idle)actor.motion(idle,0);
+ canvas.onpointerdown=e=>{actor.focus(e.clientX,e.clientY);if(groups.length){const g=groups.find(k=>/tap|touch/i.test(k))||MTN_TABLE.nod||idle;playMtnByGroup(g);}};
+ window.pauseActor=paused=>{if(paused||document.hidden)app.stop();else app.start()};
+ document.addEventListener("visibilitychange",()=>window.pauseActor(document.hidden));
+ if(!document.hidden)app.start();document.getElementById("status").hidden=true;
+ parent.postMessage({scene:"ready"},"*");
+})().catch(err=>{document.getElementById("status").textContent="模型载入失败，请检查服装、Cubism Core 和设备的 WebGL 支持。";document.documentElement.dataset.error=(String(err)+" "+(err?.url||"")).slice(0,200);parent.postMessage({scene:"error",detail:document.documentElement.dataset.error},"*")});
+</script></html>

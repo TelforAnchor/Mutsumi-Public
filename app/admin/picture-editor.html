@@ -1,0 +1,1367 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>照片与合照</title>
+<style>
+:root {
+  --paper: #f4f3ec;
+  --surface: #fffefa;
+  --surface-soft: #eef2ea;
+  --track: #e4ebe0;
+  --ink: #21342b;
+  --ink-soft: #364b40;
+  --muted: #5e6f64;
+  --line: #d9e0d4;
+  --line-strong: #c0ccb9;
+  --accent: #315c45;
+  --accent-hover: #3e7156;
+  --tint: #e3eee0;
+  --amber: #c89a42;
+  --amber-soft: #fbf2db;
+  --amber-ink: #8a6019;
+  --danger: #a64632;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.5 "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  height: 100dvh;
+  max-width: 1120px;
+  margin: auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--paper);
+}
+
+/* Top App Bar */
+.topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-left { display: flex; align-items: center; justify-content: flex-start; gap: 6px; }
+.topbar-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.mode-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--track);
+  border: 1px solid #d1dccb;
+}
+
+button, label.pick {
+  cursor: pointer;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--surface);
+  padding: 6px 12px;
+  min-height: 34px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  user-select: none;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+button:hover:not(:disabled), label.pick:hover {
+  background: var(--tint);
+  border-color: #a6bda8;
+}
+button:focus-visible, label.pick:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+button:disabled { opacity: 0.42; cursor: not-allowed; }
+.mode-switch button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  min-height: 31px;
+  padding: 4px 15px;
+  color: var(--ink-soft);
+}
+.mode-switch button[aria-pressed="true"],
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fcfbf5;
+  font-weight: 600;
+}
+.mode-switch button[aria-pressed="true"]:hover,
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.ghost-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 6px 10px;
+}
+.ghost-btn:hover:not(:disabled) {
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+.chip-btn {
+  min-height: 31px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+}
+.chip-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fcfbf5;
+}
+.chip-btn.amber-active[aria-pressed="true"] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #fffdf7;
+}
+input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* Studio Body */
+.studio-body {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+/* Stage Panel */
+.stage-panel {
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 2px 12px -8px rgba(24, 46, 35, 0.14);
+}
+main.is-composite:not(.has-base) .stage-panel {
+  flex: none;
+  padding: 10px 12px;
+}
+main.is-composite.has-base .stage-panel {
+  flex: 0 0 50%;
+  min-height: 215px;
+}
+main.is-cropping-base .stage-panel {
+  flex: 1 !important;
+}
+main.is-cropping-base #presetsWrap {
+  display: none !important;
+}
+.stage-canvas-box {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: repeating-conic-gradient(#ecefe8 0% 25%, #f7f8f3 0% 50%) 50% / 16px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 12px;
+}
+main.is-composite:not(.has-base) .stage-canvas-box {
+  background: var(--surface-soft);
+  border-style: dashed;
+  padding: 10px 12px;
+}
+.stage-empty {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 16px 8px;
+}
+main.is-composite:not(.has-base) .stage-empty {
+  flex-direction: row;
+  justify-content: space-between;
+  text-align: left;
+  padding: 2px 4px;
+  gap: 10px;
+}
+.empty-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.empty-copy strong { font-size: 13.5px; color: var(--ink); }
+.empty-copy span { font-size: 12px; color: var(--muted); }
+.empty-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; justify-content: center; flex: none; }
+
+.stage-quick-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+  z-index: 4;
+}
+.stage-quick-bar label.pick {
+  min-height: 29px;
+  padding: 3px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: rgba(255, 254, 250, 0.9);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px rgba(24, 46, 35, 0.14);
+}
+.stage-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  background: rgba(33, 52, 43, 0.78);
+  color: #fcfbf5;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 4;
+  transition: opacity 0.18s ease;
+}
+.stage-badge:empty { display: none; }
+
+canvas#preview {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px -10px rgba(24, 46, 35, 0.28);
+  pointer-events: none;
+}
+canvas#gizmo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  z-index: 3;
+}
+
+/* Tool Strip under Canvas (Replaces all sliders) */
+.tool-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  flex: none;
+  padding: 1px 1px 2px;
+  scrollbar-width: none;
+}
+.tool-bar::-webkit-scrollbar { display: none; }
+.tool-bar button {
+  min-height: 33px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  flex: none;
+}
+.tool-bar button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.tool-bar button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fcfbf5;
+}
+.tool-bar button.amber-active[aria-pressed="true"] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #fffdf7;
+}
+.tool-bar button.done-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fcfbf5;
+  font-weight: 600;
+  margin-left: auto;
+}
+.tool-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  flex: none;
+  margin: 0 2px;
+}
+
+/* Inspector Panel (Masks + Base Image Tools) */
+.inspector-panel {
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 2px 12px -8px rgba(24, 46, 35, 0.14);
+}
+.inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+}
+.drawer-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+.drawer-tabs button {
+  min-height: 28px;
+  padding: 3px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.drawer-tabs button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fcfbf5;
+  font-weight: 600;
+}
+.filter-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  flex: none;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.filter-strip::-webkit-scrollbar { display: none; }
+#maskFilterBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+#maskFilterBar button {
+  min-height: 29px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+  flex: none;
+}
+#maskFilterBar button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fcfbf5;
+}
+#maskPick {
+  min-height: 29px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  flex: none;
+}
+.presets-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#presets {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 8px;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+#presets button {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 5px 5px 7px;
+  border-radius: 12px;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+  white-space: normal;
+  text-align: center;
+  min-height: 0;
+}
+#presets button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--amber);
+}
+#presets img {
+  display: block;
+  width: 100%;
+  height: 118px;
+  object-fit: contain;
+  border-radius: 8px;
+  padding: 3px 2px 0;
+  background: repeating-conic-gradient(#eff2eb 0% 25%, #fafbf7 0% 50%) 50% / 12px 12px;
+}
+.mask-badge {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  background: rgba(33, 52, 43, 0.72);
+  color: #fcfbf5;
+  pointer-events: none;
+}
+#presets button[aria-pressed="true"] .mask-badge {
+  background: var(--accent);
+}
+.mask-label {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.base-tools-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+}
+.base-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.base-tools-grid button {
+  min-height: 42px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--ink);
+  font-size: 13px;
+}
+.tool-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+/* Bottom Docked Composer */
+.bottom-dock {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#error {
+  color: var(--danger);
+  font-size: 12.5px;
+  padding: 2px 4px;
+}
+#error:empty { display: none; }
+footer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+footer #send {
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: 999px;
+  flex: none;
+}
+
+@media (max-width: 759px) {
+  .tab-hidden { display: none !important; }
+}
+@media (min-width: 760px) {
+  main.is-composite:not(.is-cropping-base) .studio-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.14fr) minmax(330px, 0.92fr);
+    gap: 14px;
+    padding: 12px 16px;
+  }
+  main.is-composite .stage-panel,
+  main.is-composite:not(.has-base) .stage-panel,
+  main.is-composite.has-base .stage-panel {
+    flex: auto;
+    min-height: 0;
+    height: 100%;
+    padding: 12px;
+  }
+  main.is-composite:not(.has-base) .stage-empty {
+    flex-direction: column;
+    text-align: center;
+    padding: 24px 12px;
+  }
+  .inspector-panel { padding: 12px 14px; }
+  #presets {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  }
+  #presets img { height: 126px; }
+  .tab-hidden { display: none !important; }
+}
+[hidden] { display: none !important; }
+</style>
+<main id="appRoot">
+  <input id="base" type="file" accept="image/*">
+  <input id="camera" type="file" accept="image/*" capture="environment">
+  <input id="mask" type="file" accept="image/png,image/webp">
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="cancel" type="button" class="ghost-btn">取消</button>
+    </div>
+    <div class="mode-switch" role="group" aria-label="照片模式">
+      <button id="plain" type="button" aria-pressed="true">发图片</button>
+      <button id="composite" type="button" aria-pressed="false">给睦拍照</button>
+    </div>
+    <div class="topbar-right">
+      <button id="save" type="button" class="chip-btn" hidden>保存成片</button>
+    </div>
+  </header>
+
+  <div class="studio-body">
+    <section id="stagePanel" class="stage-panel">
+      <div id="stageBox" class="stage-canvas-box">
+        <div id="stageEmpty" class="stage-empty">
+          <div class="empty-copy">
+            <strong>背景照片</strong>
+            <span>选底图或现场拍一张</span>
+          </div>
+          <div class="empty-actions">
+            <label for="base" class="pick">选择照片</label>
+            <label for="camera" class="pick">拍一张</label>
+          </div>
+        </div>
+        <div id="stageQuickBar" class="stage-quick-bar" hidden>
+          <label for="base" class="pick">换底图</label>
+          <label for="camera" class="pick">重拍</label>
+        </div>
+        <canvas hidden id="preview"></canvas>
+        <canvas hidden id="gizmo" aria-label="图像交互编辑画布"></canvas>
+        <div id="stageBadge" class="stage-badge" aria-live="polite"></div>
+      </div>
+
+      <!-- Direct Base-Crop Confirmation Bar -->
+      <div id="baseCropBar" class="tool-bar" hidden>
+        <button type="button" data-ratio="free" aria-pressed="true">自由</button>
+        <button type="button" data-ratio="1">1:1</button>
+        <button type="button" data-ratio="0.75">3:4</button>
+        <button type="button" data-ratio="1.3333">4:3</button>
+        <button type="button" data-ratio="1.7778">16:9</button>
+        <span class="tool-sep"></span>
+        <button id="baseCropCancel" type="button">取消</button>
+        <button id="baseCropApply" type="button" class="done-btn">完成裁切</button>
+      </div>
+
+      <!-- Plain Photo Edit Toolbar -->
+      <div id="plainTools" class="tool-bar" hidden>
+        <button id="plainRotL" type="button">左旋 90°</button>
+        <button id="plainRotR" type="button">右旋 90°</button>
+        <button id="plainFlip" type="button" aria-pressed="false">水平镜像</button>
+        <button id="plainCrop" type="button">裁切画面</button>
+        <button id="plainReset" type="button" hidden>还原原图</button>
+      </div>
+
+      <!-- Composite Mask Direct Edit Toolbar (Zero Sliders!) -->
+      <div id="maskTools" class="tool-bar" hidden>
+        <button id="maskFlip" type="button" aria-pressed="false">镜像</button>
+        <button id="maskRotL" type="button">左转</button>
+        <button id="maskRotR" type="button">右转</button>
+        <button id="maskZoomOut" type="button">缩小</button>
+        <button id="maskZoomIn" type="button">放大</button>
+        <button id="maskCropToggle" type="button" class="amber-active" aria-pressed="false">裁切蒙版</button>
+        <button id="maskTone" type="button">光影：原色</button>
+        <button id="maskReset" type="button">复位</button>
+      </div>
+    </section>
+
+    <section id="presetsWrap" class="inspector-panel" hidden>
+      <div class="inspector-head">
+        <div class="drawer-tabs" role="tablist" aria-label="编辑面板">
+          <button id="tabMasks" type="button" aria-pressed="true">动作蒙版</button>
+          <button id="tabBaseEdit" type="button" aria-pressed="false" hidden>底图编辑</button>
+        </div>
+        <label id="maskPick" for="mask" class="pick" hidden>+ 自定义蒙版</label>
+      </div>
+
+      <div id="presetsArea" class="presets-area">
+        <div class="filter-strip">
+          <div id="maskFilterBar" aria-label="蒙版分类筛选"></div>
+        </div>
+        <div id="presets" hidden aria-label="内置蒙版"></div>
+      </div>
+
+      <div id="baseEditArea" class="base-tools-pane tab-hidden">
+        <div class="base-tools-grid">
+          <button id="compRotL" type="button">底图左旋 90°</button>
+          <button id="compRotR" type="button">底图右旋 90°</button>
+          <button id="compFlip" type="button" aria-pressed="false">底图水平镜像</button>
+          <button id="compCrop" type="button">裁切背景画面</button>
+          <button id="compResetBase" type="button" style="grid-column: 1 / -1">还原背景原图</button>
+        </div>
+        <p class="tool-tip">人物支持在画布上单指拖动移位、双指捏合缩放与旋转、拖四角控点调大小、拖顶部圆点自由旋转；开启「裁切蒙版」后可直接拖动四条边做前景遮挡。</p>
+      </div>
+    </section>
+  </div>
+
+  <div class="bottom-dock">
+    <div id="error" role="status"></div>
+    <footer>
+      <button id="send" type="button" class="primary" disabled>添加到消息</button>
+    </footer>
+  </div>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const canvas = el("preview"), ctx = canvas.getContext("2d");
+const gizmo = el("gizmo"), gctx = gizmo.getContext("2d");
+const native = window.PhotoBridge;
+
+let mode = "plain", base = null, mask = null, busy = false;
+let x = 0.5, y = 0.55, maskScale = 0.52, maskAngle = 0, maskFlipX = false, maskTone = "normal";
+let maskCrop = { l: 0, t: 0, r: 0, b: 0 };
+let maskCropMode = false, gizmoSelected = true, drawerTab = "masks";
+let baseRot = 0, baseFlipX = false, baseCrop = { l: 0, t: 0, r: 1, b: 1 };
+let baseCropMode = false, draftCrop = { l: 0, t: 0, r: 1, b: 1 }, cropRatio = 0;
+let orientedBase = null, orientedKey = "", badgeTimer = 0;
+
+const TONES = [
+  ["normal", "光影：原色"],
+  ["dim", "光影：柔暗"],
+  ["bright", "光影：提亮"],
+];
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const info = s => { el("error").textContent = s; };
+function flashBadge(text, persist = false) {
+  clearTimeout(badgeTimer);
+  el("stageBadge").textContent = text;
+  if (!persist && text) badgeTimer = setTimeout(() => { el("stageBadge").textContent = ""; }, 1100);
+}
+function normAngle(deg) {
+  let a = ((deg + 180) % 360 + 360) % 360 - 180;
+  return a === -180 ? 180 : a;
+}
+function snapAngle(deg, step = 4) {
+  const a = normAngle(deg);
+  for (const target of [0, 45, -45, 90, -90, 180, -180]) {
+    if (Math.abs(a - target) <= step) return target === -180 ? 180 : target;
+  }
+  return Math.round(a);
+}
+function hasBaseEdits() {
+  return baseRot !== 0 || baseFlipX || baseCrop.l > 0.001 || baseCrop.t > 0.001 || baseCrop.r < 0.999 || baseCrop.b < 0.999;
+}
+function resetBaseEdits() {
+  baseRot = 0; baseFlipX = false; baseCrop = { l: 0, t: 0, r: 1, b: 1 };
+  baseCropMode = false; orientedKey = "";
+}
+function resetMaskTransform() {
+  x = 0.5; y = 0.55; maskScale = 0.52; maskAngle = 0; maskFlipX = false; maskTone = "normal";
+  maskCrop = { l: 0, t: 0, r: 0, b: 0 }; maskCropMode = false; gizmoSelected = true;
+}
+function resetCrop() {
+  maskCrop = { l: 0, t: 0, r: 0, b: 0 };
+}
+function ensureOrientedBase() {
+  if (!base) { orientedBase = null; orientedKey = ""; return null; }
+  const key = [base.image.naturalWidth, base.image.naturalHeight, baseRot, baseFlipX, base.data?.length || 0].join(":");
+  if (orientedBase && orientedKey === key) return orientedBase;
+  const img = base.image, swap = baseRot === 90 || baseRot === 270;
+  const w = swap ? img.naturalHeight : img.naturalWidth;
+  const h = swap ? img.naturalWidth : img.naturalHeight;
+  const off = document.createElement("canvas");
+  off.width = w; off.height = h;
+  const octx = off.getContext("2d");
+  octx.translate(w / 2, h / 2);
+  if (baseFlipX) octx.scale(-1, 1);
+  octx.rotate(baseRot * Math.PI / 180);
+  octx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+  orientedBase = off; orientedKey = key;
+  return off;
+}
+function maskBox() {
+  const h = canvas.height * maskScale;
+  const w = h * mask.image.naturalWidth / mask.image.naturalHeight;
+  const cx = canvas.width * x, cy = canvas.height * y;
+  const vx0 = -w / 2 + w * maskCrop.l, vx1 = w / 2 - w * maskCrop.r;
+  const vy0 = -h / 2 + h * maskCrop.t, vy1 = h / 2 - h * maskCrop.b;
+  return { cx, cy, w, h, vx0, vx1, vy0, vy1, rad: maskAngle * Math.PI / 180 };
+}
+function stageMetrics() {
+  const box = el("stageBox").getBoundingClientRect();
+  const pr = canvas.getBoundingClientRect();
+  return {
+    box,
+    ox: pr.left - box.left,
+    oy: pr.top - box.top,
+    pw: pr.width || 1,
+    ph: pr.height || 1,
+    cw: canvas.width || 1,
+    ch: canvas.height || 1,
+  };
+}
+function setDrawerTab(next) {
+  drawerTab = next;
+  el("tabMasks").setAttribute("aria-pressed", String(next === "masks"));
+  el("tabBaseEdit").setAttribute("aria-pressed", String(next === "base"));
+  el("presetsArea").classList.toggle("tab-hidden", next !== "masks");
+  el("baseEditArea").classList.toggle("tab-hidden", next !== "base");
+}
+el("tabMasks").onclick = () => setDrawerTab("masks");
+el("tabBaseEdit").onclick = () => setDrawerTab("base");
+
+function syncToolbarUI() {
+  const editing = mode === "composite", hasBase = Boolean(base), hasMask = Boolean(mask);
+  el("appRoot").classList.toggle("is-composite", editing);
+  el("appRoot").classList.toggle("has-base", hasBase);
+  el("appRoot").classList.toggle("is-cropping-base", baseCropMode);
+  el("maskPick").hidden = !editing;
+  el("presetsWrap").hidden = !editing;
+  el("presets").hidden = !editing || !el("presets").children.length;
+  el("tabBaseEdit").hidden = !editing || !hasBase;
+  if (!hasBase && drawerTab === "base") setDrawerTab("masks");
+  el("baseCropBar").hidden = !baseCropMode;
+  el("plainTools").hidden = baseCropMode || editing || !hasBase;
+  el("maskTools").hidden = baseCropMode || !editing || !hasBase || !hasMask;
+  const edited = hasBaseEdits();
+  el("plainReset").hidden = !edited;
+  el("plainFlip").setAttribute("aria-pressed", String(baseFlipX));
+  el("compFlip").setAttribute("aria-pressed", String(baseFlipX));
+  el("compResetBase").disabled = !edited;
+  el("maskFlip").setAttribute("aria-pressed", String(maskFlipX));
+  el("maskCropToggle").setAttribute("aria-pressed", String(maskCropMode));
+  const toneEntry = TONES.find(([k]) => k === maskTone) || TONES[0];
+  el("maskTone").textContent = toneEntry[1];
+  for (const key of ["plain", "composite"]) el(key).setAttribute("aria-pressed", String(key === mode));
+  el("send").disabled = busy || !hasBase || baseCropMode || (editing && !hasMask);
+  el("save").hidden = baseCropMode || !editing || !hasBase || !hasMask;
+  canvas.hidden = !hasBase;
+  gizmo.hidden = !hasBase;
+  el("stageEmpty").hidden = hasBase;
+  el("stageQuickBar").hidden = !hasBase || baseCropMode;
+}
+
+function drawGizmo() {
+  const box = el("stageBox").getBoundingClientRect();
+  if (!base || box.width < 2 || box.height < 2) { gctx.clearRect(0, 0, gizmo.width, gizmo.height); return; }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const tw = Math.round(box.width * dpr), th = Math.round(box.height * dpr);
+  if (gizmo.width !== tw || gizmo.height !== th) { gizmo.width = tw; gizmo.height = th; }
+  gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gctx.clearRect(0, 0, box.width, box.height);
+
+  const m = stageMetrics();
+  if (baseCropMode) {
+    const x0 = m.ox + draftCrop.l * m.pw, y0 = m.oy + draftCrop.t * m.ph;
+    const x1 = m.ox + draftCrop.r * m.pw, y1 = m.oy + draftCrop.b * m.ph;
+    const rw = x1 - x0, rh = y1 - y0;
+    gctx.save();
+    gctx.fillStyle = "rgba(18, 30, 24, 0.56)";
+    gctx.beginPath();
+    gctx.rect(m.ox, m.oy, m.pw, m.ph);
+    gctx.rect(x0, y0, rw, rh);
+    gctx.fill("evenodd");
+    gctx.strokeStyle = "rgba(255, 254, 250, 0.42)";
+    gctx.lineWidth = 1;
+    for (let i = 1; i <= 2; i++) {
+      gctx.beginPath();
+      gctx.moveTo(x0 + rw * i / 3, y0); gctx.lineTo(x0 + rw * i / 3, y1);
+      gctx.moveTo(x0, y0 + rh * i / 3); gctx.lineTo(x1, y0 + rh * i / 3);
+      gctx.stroke();
+    }
+    gctx.strokeStyle = "#fffefa";
+    gctx.lineWidth = 1.6;
+    gctx.strokeRect(x0, y0, rw, rh);
+    const arm = 18;
+    gctx.strokeStyle = "#e6be62";
+    gctx.lineWidth = 3.5;
+    gctx.lineCap = "round";
+    for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {
+      gctx.beginPath();
+      gctx.moveTo(cx + sx * arm, cy); gctx.lineTo(cx, cy); gctx.lineTo(cx, cy + sy * arm);
+      gctx.stroke();
+    }
+    gctx.fillStyle = "#fffefa";
+    for (const [mx, my, horz] of [[(x0 + x1) / 2, y0, true], [(x0 + x1) / 2, y1, true], [x0, (y0 + y1) / 2, false], [x1, (y0 + y1) / 2, false]]) {
+      gctx.beginPath();
+      gctx.roundRect(mx - (horz ? 12 : 2.5), my - (horz ? 2.5 : 12), horz ? 24 : 5, horz ? 5 : 24, 3);
+      gctx.fill();
+    }
+    gctx.restore();
+    return;
+  }
+
+  if (mode !== "composite" || !mask || (!gizmoSelected && !maskCropMode)) return;
+  const mb = maskBox();
+  const s = m.pw / m.cw;
+  const gcx = m.ox + mb.cx * s, gcy = m.oy + mb.cy * s;
+  const lx0 = mb.vx0 * s, lx1 = mb.vx1 * s, ly0 = mb.vy0 * s, ly1 = mb.vy1 * s;
+  const fullX0 = -mb.w / 2 * s, fullY0 = -mb.h / 2 * s, fullW = mb.w * s, fullH = mb.h * s;
+
+  gctx.save();
+  gctx.translate(gcx, gcy);
+  gctx.rotate(mb.rad);
+
+  if (maskCropMode) {
+    gctx.strokeStyle = "rgba(200, 154, 66, 0.45)";
+    gctx.setLineDash([4, 4]);
+    gctx.lineWidth = 1.2;
+    gctx.strokeRect(fullX0, fullY0, fullW, fullH);
+    gctx.setLineDash([]);
+    gctx.strokeStyle = "#c89a42";
+    gctx.lineWidth = 2;
+    gctx.strokeRect(lx0, ly0, lx1 - lx0, ly1 - ly0);
+    for (const [bx, by, horz] of [
+      [(lx0 + lx1) / 2, ly0, true],
+      [(lx0 + lx1) / 2, ly1, true],
+      [lx0, (ly0 + ly1) / 2, false],
+      [lx1, (ly0 + ly1) / 2, false],
+    ]) {
+      gctx.fillStyle = "#fffefa";
+      gctx.strokeStyle = "#c89a42";
+      gctx.lineWidth = 2;
+      gctx.beginPath();
+      gctx.roundRect(bx - (horz ? 16 : 4), by - (horz ? 4 : 16), horz ? 32 : 8, horz ? 8 : 32, 4);
+      gctx.fill();
+      gctx.stroke();
+    }
+  } else {
+    gctx.strokeStyle = "rgba(49, 92, 69, 0.88)";
+    gctx.lineWidth = 1.6;
+    gctx.strokeRect(lx0, ly0, lx1 - lx0, ly1 - ly0);
+    // Rotation stem & handle above top-center
+    const rx = (lx0 + lx1) / 2, ry = ly0 - 26;
+    gctx.beginPath();
+    gctx.moveTo(rx, ly0);
+    gctx.lineTo(rx, ry + 9);
+    gctx.stroke();
+    gctx.fillStyle = "#fffefa";
+    gctx.strokeStyle = "#315c45";
+    gctx.lineWidth = 2;
+    gctx.beginPath();
+    gctx.arc(rx, ry, 10, 0, Math.PI * 2);
+    gctx.fill();
+    gctx.stroke();
+    gctx.beginPath();
+    gctx.arc(rx, ry, 4.5, -Math.PI * 0.7, Math.PI * 0.75);
+    gctx.lineWidth = 1.6;
+    gctx.stroke();
+    // 4 Corner scale dots
+    for (const [cx, cy] of [[lx0, ly0], [lx1, ly0], [lx0, ly1], [lx1, ly1]]) {
+      gctx.fillStyle = "#fffefa";
+      gctx.strokeStyle = "#315c45";
+      gctx.lineWidth = 2.2;
+      gctx.beginPath();
+      gctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.stroke();
+    }
+  }
+  gctx.restore();
+}
+
+function draw() {
+  syncToolbarUI();
+  if (!base) { drawGizmo(); return; }
+  const src = ensureOrientedBase();
+  if (baseCropMode) {
+    canvas.width = src.width;
+    canvas.height = src.height;
+    ctx.drawImage(src, 0, 0);
+  } else {
+    const sx = Math.round(baseCrop.l * src.width);
+    const sy = Math.round(baseCrop.t * src.height);
+    const sw = Math.max(1, Math.round((baseCrop.r - baseCrop.l) * src.width));
+    const sh = Math.max(1, Math.round((baseCrop.b - baseCrop.t) * src.height));
+    canvas.width = sw;
+    canvas.height = sh;
+    ctx.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+    if (mode === "composite" && mask) {
+      const mb = maskBox();
+      ctx.save();
+      ctx.translate(mb.cx, mb.cy);
+      ctx.rotate(mb.rad);
+      ctx.beginPath();
+      ctx.rect(mb.vx0, mb.vy0, mb.vx1 - mb.vx0, mb.vy1 - mb.vy0);
+      ctx.clip();
+      if (maskTone === "dim") ctx.filter = "brightness(0.84) contrast(0.96)";
+      else if (maskTone === "bright") ctx.filter = "brightness(1.12) contrast(1.02)";
+      if (maskFlipX) ctx.scale(-1, 1);
+      ctx.drawImage(mask.image, -mb.w / 2, -mb.h / 2, mb.w, mb.h);
+      ctx.restore();
+    }
+  }
+  requestAnimationFrame(drawGizmo);
+}
+
+new ResizeObserver(() => drawGizmo()).observe(el("stageBox"));
+
+function read(file) {
+  return new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.onerror = () => no(Error("原图读取失败"));
+    r.readAsDataURL(file);
+  });
+}
+async function loadPicture(input) {
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 8388608) throw Error("当前识图模块可读取最大 8 MiB 的原图");
+    const data = await read(file), image = new Image();
+    image.src = data;
+    await image.decode();
+    if (image.width * image.height > 40000000) throw Error("图片分辨率超过编辑器上限");
+    if (input.id === "mask") {
+      mask = { data, image };
+      resetCrop();
+      gizmoSelected = true;
+    } else {
+      base = { data, image };
+      resetBaseEdits();
+    }
+    draw();
+    info("");
+  } catch (e) { info(e.message); }
+  input.value = "";
+}
+for (const id of ["base", "camera", "mask"]) el(id).onchange = () => loadPicture(el(id));
+for (const id of ["plain", "composite"]) el(id).onclick = () => { baseCropMode = false; mode = id; draw(); };
+
+// Base Photo Edit Actions (Shared by Plain & Composite)
+function rotateBase(delta) {
+  if (!base) return;
+  baseRot = (baseRot + delta + 360) % 360;
+  baseCrop = { l: 0, t: 0, r: 1, b: 1 };
+  orientedKey = "";
+  draw();
+  flashBadge("底图已旋转 " + baseRot + "°");
+}
+function flipBase() {
+  if (!base) return;
+  baseFlipX = !baseFlipX;
+  baseCrop = { l: 1 - baseCrop.r, t: baseCrop.t, r: 1 - baseCrop.l, b: baseCrop.b };
+  orientedKey = "";
+  draw();
+  flashBadge(baseFlipX ? "底图已水平镜像" : "底图已还原方向");
+}
+function enterBaseCrop() {
+  if (!base) return;
+  draftCrop = { ...baseCrop };
+  cropRatio = 0;
+  for (const b of el("baseCropBar").querySelectorAll("[data-ratio]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.ratio === "free"));
+  }
+  baseCropMode = true;
+  draw();
+  flashBadge("拖动裁切框调整背景画面", true);
+}
+function applyAspectToDraft(ratio) {
+  cropRatio = ratio;
+  if (!ratio || !orientedBase) { drawGizmo(); return; }
+  const fw = orientedBase.width, fh = orientedBase.height;
+  const cx = (draftCrop.l + draftCrop.r) / 2, cy = (draftCrop.t + draftCrop.b) / 2;
+  let wPx = (draftCrop.r - draftCrop.l) * fw, hPx = (draftCrop.b - draftCrop.t) * fh;
+  if (wPx / hPx > ratio) wPx = hPx * ratio; else hPx = wPx / ratio;
+  const nw = clamp(wPx / fw, 0.12, 1), nh = clamp(hPx / fh, 0.12, 1);
+  let l = clamp(cx - nw / 2, 0, 1 - nw), t = clamp(cy - nh / 2, 0, 1 - nh);
+  draftCrop = { l, t, r: l + nw, b: t + nh };
+  drawGizmo();
+}
+for (const btn of el("baseCropBar").querySelectorAll("[data-ratio]")) {
+  btn.onclick = () => {
+    for (const b of el("baseCropBar").querySelectorAll("[data-ratio]")) b.setAttribute("aria-pressed", String(b === btn));
+    applyAspectToDraft(btn.dataset.ratio === "free" ? 0 : Number(btn.dataset.ratio));
+  };
+}
+el("baseCropCancel").onclick = () => { baseCropMode = false; flashBadge(""); draw(); };
+el("baseCropApply").onclick = () => { baseCrop = { ...draftCrop }; baseCropMode = false; flashBadge("已完成裁切"); draw(); };
+el("plainRotL").onclick = el("compRotL").onclick = () => rotateBase(-90);
+el("plainRotR").onclick = el("compRotR").onclick = () => rotateBase(90);
+el("plainFlip").onclick = el("compFlip").onclick = flipBase;
+el("plainCrop").onclick = el("compCrop").onclick = enterBaseCrop;
+el("plainReset").onclick = el("compResetBase").onclick = () => { resetBaseEdits(); draw(); flashBadge("已还原背景原图"); };
+
+// Mask Quick Tool Actions (Zero Sliders!)
+el("maskFlip").onclick = () => { maskFlipX = !maskFlipX; gizmoSelected = true; draw(); flashBadge(maskFlipX ? "人物已水平镜像" : "人物方向已还原"); };
+el("maskRotL").onclick = () => { maskAngle = normAngle(maskAngle - 15); gizmoSelected = true; draw(); flashBadge("旋转 " + Math.round(maskAngle) + "°"); };
+el("maskRotR").onclick = () => { maskAngle = normAngle(maskAngle + 15); gizmoSelected = true; draw(); flashBadge("旋转 " + Math.round(maskAngle) + "°"); };
+el("maskZoomOut").onclick = () => { maskScale = clamp(maskScale * 0.9, 0.08, 2.5); gizmoSelected = true; draw(); flashBadge("大小 " + Math.round(maskScale * 100) + "%"); };
+el("maskZoomIn").onclick = () => { maskScale = clamp(maskScale * 1.11, 0.08, 2.5); gizmoSelected = true; draw(); flashBadge("大小 " + Math.round(maskScale * 100) + "%"); };
+el("maskCropToggle").onclick = () => {
+  maskCropMode = !maskCropMode;
+  gizmoSelected = true;
+  draw();
+  flashBadge(maskCropMode ? "拖动琥珀色四边直接裁切遮挡" : "已切回移动缩放", maskCropMode);
+};
+el("maskTone").onclick = () => {
+  const idx = (TONES.findIndex(([k]) => k === maskTone) + 1) % TONES.length;
+  maskTone = TONES[idx][0];
+  draw();
+  flashBadge(TONES[idx][1]);
+};
+el("maskReset").onclick = () => { resetMaskTransform(); draw(); flashBadge("人物位置与形态已复位"); };
+
+// Bundled 34 Masks Gallery + Category Chips
+setDrawerTab("masks");
+const MASK_GROUPS = [
+  ["all", "全部"],
+  ["home", "居家日常", /居家|睡衣|桌畔|桌面|窗边|身侧/],
+  ["campus", "校园书房", /校服|校园|图书馆|书房/],
+  ["hobby", "园艺排练", /园艺|排练|运动|摄影/],
+  ["outing", "外出季节", /雨天|冬游|冬日|夏祭|常服|漫步|街角|散步/],
+  ["closeup", "互动近景", /探头|近前|俯身|给你|牵手|分你|为你|帮你|托腮|轻拍|轻递|轻点/],
+];
+const maskList = native
+  ? Promise.resolve().then(() => JSON.parse(native.presets()))
+  : fetch("/companion/art/masks").then(response => response.json());
+maskList.then(items => {
+  const gallery = el("presets"), filterBar = el("maskFilterBar");
+  let selection = 0;
+  el("tabMasks").textContent = "动作蒙版 (" + items.length + ")";
+  for (const item of items) {
+    const src = "/companion/art/masks/" + Number(item.id);
+    const button = document.createElement("button");
+    button.type = "button";
+    const thumbnail = document.createElement("img");
+    thumbnail.loading = "lazy";
+    thumbnail.src = native ? "thumbs/" + item.id + ".png" : src;
+    thumbnail.alt = "";
+    const badge = document.createElement("span");
+    badge.className = "mask-badge";
+    badge.textContent = item.id;
+    const label = document.createElement("span");
+    label.className = "mask-label";
+    const parts = String(item.name || "").split(" · ");
+    label.textContent = parts.length >= 3 ? parts.slice(1).join(" · ") : item.name;
+    button.dataset.name = item.name;
+    button.title = item.name;
+    button.append(thumbnail, badge, label);
+    button.setAttribute("aria-pressed", "false");
+    button.onclick = async () => {
+      const requested = ++selection;
+      try {
+        const image = native ? new Image() : thumbnail;
+        if (native) image.src = native.presetImage(item.id);
+        await image.decode();
+        if (requested !== selection) return;
+        mask = { image }; resetCrop(); maskCropMode = false; gizmoSelected = true;
+        for (const option of gallery.children) option.setAttribute("aria-pressed", String(option === button));
+        draw();
+        info("");
+      } catch { info("内置蒙版读取失败"); }
+    };
+    gallery.append(button);
+  }
+  for (const [key, label, pattern] of MASK_GROUPS) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.textContent = key === "all" ? `${label} (${items.length})` : label;
+    chip.setAttribute("aria-pressed", String(key === "all"));
+    chip.onclick = () => {
+      for (const c of filterBar.children) c.setAttribute("aria-pressed", String(c === chip));
+      for (const opt of gallery.children) opt.hidden = Boolean(pattern && !pattern.test(opt.dataset.name || ""));
+    };
+    filterBar.append(chip);
+  }
+  el("mask").addEventListener("change", () => {
+    ++selection;
+    for (const option of gallery.children) option.setAttribute("aria-pressed", "false");
+  });
+  draw();
+}).catch(() => {});
+
+// Direct On-Canvas Multi-Touch & Handle Gestures on #gizmo
+const pointers = new Map();
+let drag = null, pinch = null;
+
+function gizmoPoint(e) {
+  const rect = el("stageBox").getBoundingClientRect();
+  return { gx: e.clientX - rect.left, gy: e.clientY - rect.top };
+}
+function hitBaseCrop(gx, gy, m) {
+  const x0 = m.ox + draftCrop.l * m.pw, y0 = m.oy + draftCrop.t * m.ph;
+  const x1 = m.ox + draftCrop.r * m.pw, y1 = m.oy + draftCrop.b * m.ph;
+  const hit = 24;
+  for (const [kind, hx, hy] of [["nw", x0, y0], ["ne", x1, y0], ["sw", x0, y1], ["se", x1, y1]]) {
+    if (Math.hypot(gx - hx, gy - hy) <= hit) return kind;
+  }
+  if (Math.abs(gy - y0) <= hit && gx >= x0 && gx <= x1) return "n";
+  if (Math.abs(gy - y1) <= hit && gx >= x0 && gx <= x1) return "s";
+  if (Math.abs(gx - x0) <= hit && gy >= y0 && gy <= y1) return "w";
+  if (Math.abs(gx - x1) <= hit && gy >= y0 && gy <= y1) return "e";
+  if (gx >= x0 && gx <= x1 && gy >= y0 && gy <= y1) return "move";
+  return null;
+}
+function hitMaskGizmo(gx, gy, m) {
+  const mb = maskBox(), s = m.pw / m.cw;
+  const gcx = m.ox + mb.cx * s, gcy = m.oy + mb.cy * s;
+  const dx = gx - gcx, dy = gy - gcy;
+  const cos = Math.cos(-mb.rad), sin = Math.sin(-mb.rad);
+  const lx = dx * cos - dy * sin, ly = dx * sin + dy * cos;
+  const lx0 = mb.vx0 * s, lx1 = mb.vx1 * s, ly0 = mb.vy0 * s, ly1 = mb.vy1 * s;
+  const hit = 24;
+  if (maskCropMode) {
+    if (Math.abs(ly - ly0) <= hit && lx >= lx0 - hit && lx <= lx1 + hit) return "crop-t";
+    if (Math.abs(ly - ly1) <= hit && lx >= lx0 - hit && lx <= lx1 + hit) return "crop-b";
+    if (Math.abs(lx - lx0) <= hit && ly >= ly0 - hit && ly <= ly1 + hit) return "crop-l";
+    if (Math.abs(lx - lx1) <= hit && ly >= ly0 - hit && ly <= ly1 + hit) return "crop-r";
+    if (lx >= lx0 && lx <= lx1 && ly >= ly0 && ly <= ly1) return "move";
+    return null;
+  }
+  if (gizmoSelected) {
+    const rx = (lx0 + lx1) / 2, ry = ly0 - 26;
+    if (Math.hypot(lx - rx, ly - ry) <= 22) return "rotate";
+    for (const [cx, cy] of [[lx0, ly0], [lx1, ly0], [lx0, ly1], [lx1, ly1]]) {
+      if (Math.hypot(lx - cx, ly - cy) <= 22) return "scale";
+    }
+  }
+  if (lx >= lx0 - 8 && lx <= lx1 + 8 && ly >= ly0 - 8 && ly <= ly1 + 8) return "move";
+  return null;
+}
+function startPinch() {
+  const [p1, p2] = [...pointers.values()];
+  const m = stageMetrics();
+  pinch = {
+    dist: Math.max(12, Math.hypot(p2.gx - p1.gx, p2.gy - p1.gy)),
+    ang: Math.atan2(p2.gy - p1.gy, p2.gx - p1.gx),
+    mx: (p1.gx + p2.gx) / 2,
+    my: (p1.gy + p2.gy) / 2,
+    x, y, scale: maskScale, angle: maskAngle,
+    pw: m.pw, ph: m.ph,
+  };
+  drag = null;
+}
+gizmo.onpointerdown = e => {
+  if (!base) return;
+  const pt = gizmoPoint(e);
+  pointers.set(e.pointerId, pt);
+  gizmo.setPointerCapture(e.pointerId);
+  if (pointers.size === 2 && mode === "composite" && mask && !baseCropMode && !maskCropMode) {
+    gizmoSelected = true;
+    startPinch();
+    return;
+  }
+  if (pointers.size > 1) return;
+  const m = stageMetrics();
+  if (baseCropMode) {
+    const kind = hitBaseCrop(pt.gx, pt.gy, m);
+    if (kind) drag = { target: "base", kind, startGx: pt.gx, startGy: pt.gy, startCrop: { ...draftCrop }, m };
+    return;
+  }
+  if (mode === "composite" && mask) {
+    const kind = hitMaskGizmo(pt.gx, pt.gy, m);
+    if (!kind) {
+      if (gizmoSelected && !maskCropMode) { gizmoSelected = false; drawGizmo(); }
+      return;
+    }
+    gizmoSelected = true;
+    const mb = maskBox(), s = m.pw / m.cw;
+    const gcx = m.ox + mb.cx * s, gcy = m.oy + mb.cy * s;
+    drag = {
+      target: "mask", kind,
+      startGx: pt.gx, startGy: pt.gy,
+      gcx, gcy,
+      startDist: Math.max(16, Math.hypot(pt.gx - gcx, pt.gy - gcy)),
+      startAng: Math.atan2(pt.gy - gcy, pt.gx - gcx),
+      x, y, scale: maskScale, angle: maskAngle,
+      crop: { ...maskCrop },
+      wPx: mb.w * s, hPx: mb.h * s, rad: mb.rad, m,
+    };
+    drawGizmo();
+  }
+};
+gizmo.onpointermove = e => {
+  if (!pointers.has(e.pointerId)) return;
+  const pt = gizmoPoint(e);
+  pointers.set(e.pointerId, pt);
+  if (pinch && pointers.size === 2) {
+    const [p1, p2] = [...pointers.values()];
+    const dist = Math.max(12, Math.hypot(p2.gx - p1.gx, p2.gy - p1.gy));
+    const ang = Math.atan2(p2.gy - p1.gy, p2.gx - p1.gx);
+    const mx = (p1.gx + p2.gx) / 2, my = (p1.gy + p2.gy) / 2;
+    maskScale = clamp(pinch.scale * (dist / pinch.dist), 0.08, 2.5);
+    maskAngle = snapAngle(pinch.angle + (ang - pinch.ang) * 180 / Math.PI, 3);
+    x = pinch.x + (mx - pinch.mx) / pinch.pw;
+    y = pinch.y + (my - pinch.my) / pinch.ph;
+    draw();
+    flashBadge(Math.round(maskScale * 100) + "% · " + Math.round(maskAngle) + "°", true);
+    return;
+  }
+  if (!drag) return;
+  if (drag.target === "base") {
+    const { m, kind, startCrop } = drag;
+    const dx = (pt.gx - drag.startGx) / m.pw, dy = (pt.gy - drag.startGy) / m.ph;
+    const min = 0.12;
+    let { l, t, r, b } = startCrop;
+    if (kind === "move") {
+      const w = r - l, h = b - t;
+      l = clamp(l + dx, 0, 1 - w); t = clamp(t + dy, 0, 1 - h);
+      r = l + w; b = t + h;
+    } else {
+      if (kind.includes("w")) l = clamp(l + dx, 0, r - min);
+      if (kind.includes("e")) r = clamp(r + dx, l + min, 1);
+      if (kind.includes("n")) t = clamp(t + dy, 0, b - min);
+      if (kind.includes("s")) b = clamp(b + dy, t + min, 1);
+      if (cropRatio && orientedBase) {
+        const aspectNorm = cropRatio * orientedBase.height / orientedBase.width;
+        if (kind === "n" || kind === "s") {
+          const nw = clamp((b - t) * aspectNorm, min, 1);
+          const cx = clamp((l + r) / 2, nw / 2, 1 - nw / 2);
+          l = cx - nw / 2; r = cx + nw / 2;
+        } else {
+          const nh = clamp((r - l) / aspectNorm, min, 1);
+          if (kind.includes("n")) t = clamp(b - nh, 0, b - min);
+          else b = clamp(t + nh, t + min, 1);
+          const nw = clamp((b - t) * aspectNorm, min, 1);
+          if (kind.includes("w")) l = clamp(r - nw, 0, r - min);
+          else r = clamp(l + nw, l + min, 1);
+        }
+      }
+    }
+    draftCrop = { l, t, r, b };
+    drawGizmo();
+    return;
+  }
+  if (drag.target === "mask") {
+    const { kind, m } = drag;
+    if (kind === "move") {
+      x = drag.x + (pt.gx - drag.startGx) / m.pw;
+      y = drag.y + (pt.gy - drag.startGy) / m.ph;
+      draw();
+    } else if (kind === "scale") {
+      const dist = Math.max(16, Math.hypot(pt.gx - drag.gcx, pt.gy - drag.gcy));
+      maskScale = clamp(drag.scale * (dist / drag.startDist), 0.08, 2.5);
+      draw();
+      flashBadge("大小 " + Math.round(maskScale * 100) + "%", true);
+    } else if (kind === "rotate") {
+      const ang = Math.atan2(pt.gy - drag.gcy, pt.gx - drag.gcx);
+      maskAngle = snapAngle(drag.angle + (ang - drag.startAng) * 180 / Math.PI, 4);
+      draw();
+      flashBadge("旋转 " + Math.round(maskAngle) + "°", true);
+    } else if (kind.startsWith("crop-")) {
+      const dgx = pt.gx - drag.startGx, dgy = pt.gy - drag.startGy;
+      const cos = Math.cos(-drag.rad), sin = Math.sin(-drag.rad);
+      const dlx = (dgx * cos - dgy * sin) / Math.max(1, drag.wPx);
+      const dly = (dgx * sin + dgy * cos) / Math.max(1, drag.hPx);
+      const c = { ...drag.crop };
+      if (kind === "crop-l") c.l = clamp(c.l + dlx, 0, 0.94 - c.r);
+      if (kind === "crop-r") c.r = clamp(c.r - dlx, 0, 0.94 - c.l);
+      if (kind === "crop-t") c.t = clamp(c.t + dly, 0, 0.94 - c.b);
+      if (kind === "crop-b") c.b = clamp(c.b - dly, 0, 0.94 - c.t);
+      maskCrop = c;
+      draw();
+    }
+  }
+};
+gizmo.onpointerup = gizmo.onpointercancel = e => {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size === 0) {
+    drag = null;
+    if (!baseCropMode && !maskCropMode) flashBadge("");
+  }
+};
+gizmo.onwheel = e => {
+  if (mode !== "composite" || !mask || baseCropMode) return;
+  e.preventDefault();
+  maskScale = clamp(maskScale * (e.deltaY < 0 ? 1.06 : 0.94), 0.08, 2.5);
+  gizmoSelected = true;
+  draw();
+  flashBadge("大小 " + Math.round(maskScale * 100) + "%");
+};
+
+function output() {
+  const url = canvas.toDataURL("image/jpeg", 0.92);
+  if (url.length > 11184900) throw Error("成片超过 8 MiB，请选择较小的底图");
+  return url;
+}
+function parentMessage(payload) { window.parent.postMessage(payload, location.origin); }
+el("send").onclick = () => {
+  try {
+    busy = true; draw();
+    const data = (mode === "plain" && !hasBaseEdits()) ? base.data : output();
+    const value = {
+      type: "photo",
+      photo: data.split(",")[1],
+      mime: data.slice(5, data.indexOf(";")),
+      original: mode === "composite" ? base.data.split(",")[1] : "",
+      mode,
+    };
+    if (native) native.send(JSON.stringify(value));
+    else parentMessage(value);
+  } catch (e) { busy = false; draw(); info(e.message); }
+};
+el("cancel").onclick = () => native ? native.cancel() : parentMessage({ type: "cancel" });
+el("save").onclick = () => {
+  try {
+    const data = output();
+    if (native) native.save(data.split(",")[1]);
+    else { const a = document.createElement("a"); a.href = data; a.download = "合照.jpg"; a.click(); }
+  } catch (e) { info(e.message); }
+};
+window.photoFailure = s => { busy = false; draw(); info(s); };
+window.addEventListener("message", e => { if (e.source === parent && e.origin === location.origin && e.data?.error) window.photoFailure(e.data.error); });
+</script>
+</html>

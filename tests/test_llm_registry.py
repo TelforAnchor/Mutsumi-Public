@@ -1,0 +1,86 @@
+"""模型槽位：vision 复用 chat 的 Key。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, cast
+
+from app.config import Settings
+from app.llm.registry import ModelRegistry
+
+
+def _settings(tmp_path: Path, **overrides: Any) -> Settings:
+    base: dict[str, Any] = {
+        "_env_file": None,
+        "data_dir": tmp_path,
+        "llm_chat_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "llm_chat_api_key": "sk-chat-key",
+        "llm_chat_model": "qwen-plus-character",
+        "llm_vision_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "llm_vision_api_key": "",
+        "llm_vision_model": "qwen3.7-flash",
+    }
+    base.update(overrides)
+    return Settings(**base)  # type: ignore[arg-type]
+
+
+def _registry(settings: Settings) -> ModelRegistry:
+    return ModelRegistry(settings, cast(Any, None))
+
+
+class TestVisionKeyInheritance:
+    def test_same_provider_inherits_chat_key(self, tmp_path: Path) -> None:
+        """识图没单独填 Key 时沿用聊天的 Key（同一供应商，Key 是账号级的）。
+
+        早先 vision 必须单独配 Key：只配了聊天的人发图片永远只得到
+        「（发来一张图片）」这个占位符，界面上还看不出哪里没配。
+        """
+        registry = _registry(_settings(tmp_path))
+
+        slot = registry.slot("vision")
+
+        assert slot.api_key == "sk-chat-key"
+        assert registry.is_available("vision") is True
+
+    def test_own_key_wins(self, tmp_path: Path) -> None:
+        registry = _registry(_settings(tmp_path, llm_vision_api_key="sk-vision-key"))
+
+        assert registry.slot("vision").api_key == "sk-vision-key"
+
+    def test_different_provider_does_not_inherit(self, tmp_path: Path) -> None:
+        """不同供应商不继承，免得把 A 家的 Key 发到 B 家去。"""
+        registry = _registry(
+            _settings(tmp_path, llm_vision_base_url="https://api.deepseek.com/v1")
+        )
+
+        assert registry.slot("vision").api_key == ""
+        assert registry.is_available("vision") is False
+
+
+class TestInheritLogging:
+    def test_logs_only_once_per_process(self, tmp_path: Path, caplog: Any) -> None:
+        """继承提示只播报一次。
+
+        `slot("vision")` 会被状态轮询、`is_available()`、每次识图反复调用；
+        逐次打 INFO 会把控制台刷满，看着像在反复重试。
+        """
+        import logging
+
+        registry = _registry(_settings(tmp_path))
+
+        with caplog.at_level(logging.INFO, logger="mutsumi.llm.registry"):
+            for _ in range(5):
+                registry.slot("vision")
+
+        records = [item for item in caplog.records if "沿用 chat 槽位" in item.getMessage()]
+        assert len(records) == 1
+
+    def test_no_log_when_own_key_is_set(self, tmp_path: Path, caplog: Any) -> None:
+        import logging
+
+        registry = _registry(_settings(tmp_path, llm_vision_api_key="sk-vision"))
+
+        with caplog.at_level(logging.INFO, logger="mutsumi.llm.registry"):
+            registry.slot("vision")
+
+        assert not [item for item in caplog.records if "沿用 chat 槽位" in item.getMessage()]

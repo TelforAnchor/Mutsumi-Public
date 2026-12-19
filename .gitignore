@@ -1,0 +1,80 @@
+# --- secrets / local state ---
+.env
+.env.*
+!.env.example
+!deploy/cloud/.env.cloud.example
+data/
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.pem
+*.key
+*.jks
+*.keystore
+
+# --- multi-agent worktrees & local shortcuts ---
+.swarm-worktrees/
+*.lnk
+
+# --- android build artifacts ---
+*.apk
+clients/android/build/
+clients/android/.gradle/
+clients/android/local.properties
+
+# --- python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv-desktop/
+venv/
+.tmp/
+var/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# --- web build output ---
+app/admin/static/
+web/node_modules/
+web/dist/
+
+# --- misc ---
+*.log
+.DS_Store
+Thumbs.db
+
+# --- 素材 ---
+# assets/ 放参考图、语音样本、桌宠导出等大文件，默认不进 git（体积大、可再生成）；
+# 目录结构用 .gitkeep 保留，别人 clone 下来仍然看得到分类。
+assets/**
+!assets/README.md
+!assets/**/.gitkeep
+
+app/desktop/bin/
+*.p12
+*.pfx
+*.crt
+*.sqlite*
+*.db-*
+*.wav
+*.mp3
+*.ckpt
+*.pth
+*.onnx
+*.safetensors
+*.pt
+*.moc3
+*.zip
+*.bak
+*.tar.gz
+cloud-admin.json
+edge-worker.json
+signing/
+cloud-backups/
+recovery/
+deploy/cloud/persona/

@@ -1,0 +1,53 @@
+[project]
+name = "mutsumi-qq"
+version = "0.1.0"
+description = "若叶睦 QQ 角色扮演机器人 —— 长期记忆 / 拟人化 / 后台可管"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.115.12",
+    "uvicorn[standard]==0.34.3",
+    "httpx==0.28.1",
+    "pydantic==2.11.5",
+    "pydantic-settings==2.9.1",
+    "python-dotenv==1.1.0",
+    "websockets==14.2",
+    "numpy==2.2.6",
+    "PyAudioWPatch==0.2.12.9; sys_platform == 'win32'",
+    "cryptography==45.0.4",
+    "qrcode==8.2",
+    "python-multipart==0.0.20",
+    "Pillow>=10,<13",
+    "pypdf==7.1.1",
+    "olefile==0.47",
+    "tzdata>=2025.1",
+    "yt-dlp==2026.10.26",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.5",
+    "pytest-asyncio==0.26.0",
+    "ruff==0.11.13",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501", "B008"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]

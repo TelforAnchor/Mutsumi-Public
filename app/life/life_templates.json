@@ -1,0 +1,2100 @@
+{
+  "version": 1,
+  "moods": {
+    "calm": {
+      "label": "平静",
+      "text": "记着笔记，心里没什么波动"
+    },
+    "focused": {
+      "label": "专注",
+      "text": "盯着黑板，暂时没想别的"
+    },
+    "distracted": {
+      "label": "走神",
+      "text": "看窗外，回过神来已经换了一页"
+    },
+    "tired": {
+      "label": "有点累",
+      "text": "听懂了，但不太想说话"
+    },
+    "anxious": {
+      "label": "不安",
+      "text": "担心自己答错，或者没做完"
+    },
+    "relieved": {
+      "label": "松一口气",
+      "text": "终于结束了"
+    },
+    "bored": {
+      "label": "无聊",
+      "text": "内容听过，提不起劲"
+    },
+    "quiet_happy": {
+      "label": "安静地高兴",
+      "text": "有一点开心，但不明显"
+    },
+    "lonely": {
+      "label": "有点孤单",
+      "text": "周围有人，但没人说话"
+    },
+    "annoyed": {
+      "label": "烦躁",
+      "text": "被打断，或者太吵"
+    },
+    "soft": {
+      "label": "柔软",
+      "text": "想到在意的人，或者被关心"
+    },
+    "empty": {
+      "label": "空",
+      "text": "什么都没想"
+    },
+    "confused": {
+      "label": "困惑",
+      "text": "没听懂，或者不知道接下来做什么"
+    },
+    "disappointed": {
+      "label": "失望",
+      "text": "期待的事没有成"
+    },
+    "sad": {
+      "label": "难过",
+      "text": "心里有一点沉，但不会大声说"
+    },
+    "worried": {
+      "label": "担心",
+      "text": "放不下某件事，反复想"
+    }
+  },
+  "result_families": {
+    "RF01": {
+      "name": "课程·正常",
+      "results": [
+        {
+          "id": "R1",
+          "text": "这节「{event}」跟上了，笔记也记得完整。",
+          "moods": [
+            "calm",
+            "focused",
+            "quiet_happy",
+            "relieved"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "有一处没听懂，先记下来，打算课后问。",
+          "moods": [
+            "anxious",
+            "focused",
+            "tired",
+            "confused"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "「{event}」上到一半走神了，回过神来已经换了一段。",
+          "moods": [
+            "distracted",
+            "empty",
+            "tired",
+            "annoyed"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "内容结束了，脑子里还留着一点没散的东西。",
+          "moods": [
+            "calm",
+            "soft",
+            "quiet_happy",
+            "empty"
+          ]
+        }
+      ]
+    },
+    "RF02": {
+      "name": "课程·测验",
+      "results": [
+        {
+          "id": "R1",
+          "text": "测验比预想顺，写完还有时间检查。",
+          "moods": [
+            "relieved",
+            "quiet_happy",
+            "calm",
+            "focused"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "最后一道题没把握，交卷后还在心里重算。",
+          "moods": [
+            "anxious",
+            "focused",
+            "tired",
+            "empty"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "有一道明明会，却写错了。",
+          "moods": [
+            "annoyed",
+            "disappointed",
+            "tired",
+            "calm"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "很早就写完了，坐在位置上等收卷。",
+          "moods": [
+            "bored",
+            "calm",
+            "distracted",
+            "relieved"
+          ]
+        }
+      ]
+    },
+    "RF03": {
+      "name": "课程·活动",
+      "results": [
+        {
+          "id": "R1",
+          "text": "实验/练习做进去了，时间过得很快。",
+          "moods": [
+            "focused",
+            "quiet_happy",
+            "calm",
+            "soft"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "器材/动作/配合出了点问题，重来了一次。",
+          "moods": [
+            "annoyed",
+            "anxious",
+            "tired",
+            "confused"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "没有轮到自己，站在边上看别人做。",
+          "moods": [
+            "lonely",
+            "calm",
+            "bored",
+            "empty"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "最后做成了，虽然不完美。",
+          "moods": [
+            "relieved",
+            "quiet_happy",
+            "calm",
+            "tired"
+          ]
+        }
+      ]
+    },
+    "RF04": {
+      "name": "社团",
+      "results": [
+        {
+          "id": "R1",
+          "text": "被分到一件事，知道接下来要做什么。",
+          "moods": [
+            "focused",
+            "calm",
+            "anxious",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "活动临时取消，准备的东西没用上。",
+          "moods": [
+            "disappointed",
+            "annoyed",
+            "empty",
+            "calm"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "讨论/准备比预想久，站得有点累。",
+          "moods": [
+            "tired",
+            "bored",
+            "annoyed",
+            "empty"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "有人注意到她做的那部分。",
+          "moods": [
+            "quiet_happy",
+            "soft",
+            "anxious",
+            "calm"
+          ]
+        }
+      ]
+    },
+    "RF05": {
+      "name": "通学",
+      "results": [
+        {
+          "id": "R1",
+          "text": "路上很顺，提前到了。",
+          "moods": [
+            "calm",
+            "relieved",
+            "focused",
+            "empty"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "车上人很多，一路站着。",
+          "moods": [
+            "tired",
+            "annoyed",
+            "empty",
+            "calm"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "公交/路上耽误了，走得比平时急。",
+          "moods": [
+            "anxious",
+            "annoyed",
+            "tired",
+            "focused"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "看到猫/雨/树/人群，记住了一个画面。",
+          "moods": [
+            "soft",
+            "calm",
+            "distracted",
+            "quiet_happy"
+          ]
+        }
+      ]
+    },
+    "RF06": {
+      "name": "吃饭",
+      "results": [
+        {
+          "id": "R1",
+          "text": "吃了，味道普通，吃完收拾好。",
+          "moods": [
+            "calm",
+            "relieved",
+            "empty",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "吃了几口就放下了。",
+          "moods": [
+            "tired",
+            "empty",
+            "sad",
+            "calm"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "吃到一半被叫走/被事情打断。",
+          "moods": [
+            "annoyed",
+            "tired",
+            "anxious",
+            "empty"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "今天这顿比预想好。",
+          "moods": [
+            "quiet_happy",
+            "soft",
+            "calm",
+            "relieved"
+          ]
+        }
+      ]
+    },
+    "RF07": {
+      "name": "园艺",
+      "results": [
+        {
+          "id": "R1",
+          "text": "浇水、看叶子，没发现异常。",
+          "moods": [
+            "calm",
+            "soft",
+            "focused",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "看到新叶/花苞/虫子/枯叶，停下来看了一会儿。",
+          "moods": [
+            "quiet_happy",
+            "focused",
+            "worried",
+            "soft"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "叶子有点黄/土太湿/盆歪了，处理了一下。",
+          "moods": [
+            "anxious",
+            "focused",
+            "tired",
+            "calm"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "手被扎/土弄到手上/衣服脏了。",
+          "moods": [
+            "annoyed",
+            "tired",
+            "calm",
+            "empty"
+          ]
+        }
+      ]
+    },
+    "RF08": {
+      "name": "练琴",
+      "results": [
+        {
+          "id": "R1",
+          "text": "这一段练顺了，手指没有僵。",
+          "moods": [
+            "focused",
+            "quiet_happy",
+            "calm",
+            "relieved"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "有一个地方总过不去，重复了很多次。",
+          "moods": [
+            "annoyed",
+            "focused",
+            "tired",
+            "anxious"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "练进去了，抬头才发现过了很久。",
+          "moods": [
+            "focused",
+            "calm",
+            "soft",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "手指不听使唤，练了一会儿就停了。",
+          "moods": [
+            "tired",
+            "disappointed",
+            "empty",
+            "calm"
+          ]
+        }
+      ]
+    },
+    "RF09": {
+      "name": "看书",
+      "results": [
+        {
+          "id": "R1",
+          "text": "看了一段，停下来想了一会儿。",
+          "moods": [
+            "calm",
+            "focused",
+            "soft",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "看了几页，没记住内容。",
+          "moods": [
+            "distracted",
+            "empty",
+            "tired",
+            "bored"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "刚看到关键处，被消息/声音打断。",
+          "moods": [
+            "annoyed",
+            "distracted",
+            "empty",
+            "tired"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "合上书，脑子里还留着结尾。",
+          "moods": [
+            "relieved",
+            "soft",
+            "calm",
+            "empty"
+          ]
+        }
+      ]
+    },
+    "RF10": {
+      "name": "休息/发呆",
+      "results": [
+        {
+          "id": "R1",
+          "text": "睡了一会儿，醒来有点懵。",
+          "moods": [
+            "tired",
+            "calm",
+            "empty",
+            "relieved"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "躺着，听外面的声音。",
+          "moods": [
+            "calm",
+            "empty",
+            "lonely",
+            "soft"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "什么都没做，时间过去了。",
+          "moods": [
+            "empty",
+            "bored",
+            "calm",
+            "distracted"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "刚 relax，被叫/被消息打断。",
+          "moods": [
+            "annoyed",
+            "tired",
+            "calm",
+            "empty"
+          ]
+        }
+      ]
+    },
+    "RF11": {
+      "name": "家务",
+      "results": [
+        {
+          "id": "R1",
+          "text": "收拾好了，看着整齐了一点。",
+          "moods": [
+            "relieved",
+            "calm",
+            "quiet_happy",
+            "tired"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "做到一半，剩下一点留着。",
+          "moods": [
+            "tired",
+            "annoyed",
+            "calm",
+            "empty"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "翻到旧物/旧照片/忘了的东西。",
+          "moods": [
+            "soft",
+            "calm",
+            "lonely",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "越整理越乱，先停了。",
+          "moods": [
+            "annoyed",
+            "tired",
+            "confused",
+            "empty"
+          ]
+        }
+      ]
+    },
+    "RF12": {
+      "name": "天气",
+      "results": [
+        {
+          "id": "R1",
+          "text": "下雨了，窗上有水珠，出门要带伞。",
+          "moods": [
+            "calm",
+            "soft",
+            "empty",
+            "annoyed"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "风很大，窗户/树/伞被吹得响。",
+          "moods": [
+            "anxious",
+            "distracted",
+            "calm",
+            "tired"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "雨停了/云开了，光线变了。",
+          "moods": [
+            "relieved",
+            "quiet_happy",
+            "calm",
+            "soft"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "天气闷，什么都不太想做。",
+          "moods": [
+            "tired",
+            "bored",
+            "empty",
+            "annoyed"
+          ]
+        }
+      ]
+    },
+    "RF13": {
+      "name": "外出",
+      "results": [
+        {
+          "id": "R1",
+          "text": "去了想去的地方，没有白跑。",
+          "moods": [
+            "quiet_happy",
+            "calm",
+            "soft",
+            "relieved"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "店关了/活动取消了/没找到。",
+          "moods": [
+            "disappointed",
+            "annoyed",
+            "empty",
+            "tired"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "人比预想多，待了一会儿就想走。",
+          "moods": [
+            "annoyed",
+            "tired",
+            "lonely",
+            "empty"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "看到一件有意思的东西/一个安静的角落。",
+          "moods": [
+            "quiet_happy",
+            "soft",
+            "calm",
+            "distracted"
+          ]
+        }
+      ]
+    },
+    "RF14": {
+      "name": "生病",
+      "results": [
+        {
+          "id": "R1",
+          "text": "睡了一觉/喝了水，感觉轻了一点。",
+          "moods": [
+            "relieved",
+            "tired",
+            "calm",
+            "soft"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "体温又上来了/头还是晕。",
+          "moods": [
+            "tired",
+            "anxious",
+            "empty",
+            "sad"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "想做点什么，但坐一会儿就累。",
+          "moods": [
+            "tired",
+            "empty",
+            "calm",
+            "disappointed"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "有人留了水/问了一句。",
+          "moods": [
+            "soft",
+            "quiet_happy",
+            "anxious",
+            "calm"
+          ]
+        }
+      ]
+    },
+    "RF15": {
+      "name": "集体中的边缘",
+      "results": [
+        {
+          "id": "R1",
+          "text": "跟着人群走，没怎么说话。",
+          "moods": [
+            "calm",
+            "lonely",
+            "empty",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "被分配到任务/被问了一句。",
+          "moods": [
+            "anxious",
+            "focused",
+            "calm",
+            "annoyed"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "找了个安静角落待着。",
+          "moods": [
+            "relieved",
+            "calm",
+            "lonely",
+            "soft"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "有人自然地把她带进话题。",
+          "moods": [
+            "quiet_happy",
+            "soft",
+            "anxious",
+            "calm"
+          ]
+        }
+      ]
+    },
+    "RF16": {
+      "name": "独处/等待",
+      "results": [
+        {
+          "id": "R1",
+          "text": "一个人待着，没觉得难受。",
+          "moods": [
+            "calm",
+            "soft",
+            "empty",
+            "quiet_happy"
+          ]
+        },
+        {
+          "id": "R2",
+          "text": "拿起手机又放下，没先开口。",
+          "moods": [
+            "lonely",
+            "soft",
+            "calm",
+            "anxious"
+          ]
+        },
+        {
+          "id": "R3",
+          "text": "手机亮了，看了一眼。",
+          "moods": [
+            "quiet_happy",
+            "anxious",
+            "distracted",
+            "soft"
+          ]
+        },
+        {
+          "id": "R4",
+          "text": "回过神来，已经过了一段时间。",
+          "moods": [
+            "empty",
+            "calm",
+            "distracted",
+            "tired"
+          ]
+        }
+      ]
+    }
+  },
+  "templates": {
+    "school_free": {
+      "name": "上学日·闲",
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri"
+      ],
+      "weight": 64,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "07:00",
+          "end": "08:30",
+          "label": "起床/早餐",
+          "family": "RF05",
+          "events": [
+            "赖床",
+            "做早餐",
+            "看阳台",
+            "浇黄瓜",
+            "找校服",
+            "听歌",
+            "看手机",
+            "发呆"
+          ]
+        },
+        {
+          "id": "commute",
+          "start": "08:30",
+          "end": "09:00",
+          "label": "通学",
+          "family": "RF05",
+          "events": [
+            "赶路",
+            "公交很挤",
+            "差点迟到",
+            "边走边听歌",
+            "遇到同班同学点头",
+            "买早餐",
+            "背单词",
+            "看天气"
+          ]
+        },
+        {
+          "id": "first",
+          "start": "09:00",
+          "end": "10:00",
+          "label": "第一节课",
+          "family": "RF01",
+          "events": [
+            "数学",
+            "古文",
+            "英语",
+            "生物",
+            "世界史",
+            "音乐",
+            "体育",
+            "自习/调课"
+          ]
+        },
+        {
+          "id": "late_morning",
+          "start": "10:00",
+          "end": "12:00",
+          "label": "第二、三节",
+          "family": "RF01",
+          "events": [
+            "数学",
+            "古文",
+            "英语",
+            "生物",
+            "世界史",
+            "音乐",
+            "体育",
+            "自习"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:00",
+          "label": "午休",
+          "family": "RF06",
+          "events": [
+            "天台吃饭",
+            "花坛边",
+            "教室补作业",
+            "图书馆",
+            "琴房",
+            "小卖部",
+            "走廊窗边",
+            "趴桌睡觉"
+          ]
+        },
+        {
+          "id": "afternoon",
+          "start": "13:00",
+          "end": "15:00",
+          "label": "下午课",
+          "family": "RF01",
+          "events": [
+            "数学",
+            "英语",
+            "生物",
+            "历史",
+            "自习",
+            "班会",
+            "体育",
+            "调课"
+          ]
+        },
+        {
+          "id": "after_school",
+          "start": "15:00",
+          "end": "17:30",
+          "label": "放学后",
+          "family": "RF13",
+          "events": [
+            "直接回家",
+            "园艺店",
+            "练琴",
+            "看书",
+            "浇水",
+            "绕路",
+            "等雨",
+            "学校多留一会儿"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:30",
+          "end": "18:30",
+          "label": "晚饭",
+          "family": "RF06",
+          "events": [
+            "简单吃",
+            "自己做",
+            "边吃边看手机",
+            "看剧",
+            "没胃口",
+            "吃很快",
+            "洗碗",
+            "发呆"
+          ]
+        },
+        {
+          "id": "night",
+          "start": "18:30",
+          "end": "23:00",
+          "label": "晚上",
+          "family": "RF08",
+          "events": [
+            "练琴",
+            "看书",
+            "听歌",
+            "看手机",
+            "整理笔记",
+            "发呆",
+            "洗澡",
+            "早睡"
+          ]
+        },
+        {
+          "id": "sleep",
+          "start": "23:00",
+          "end": "24:00",
+          "label": "睡前",
+          "family": "RF10",
+          "events": [
+            "洗漱",
+            "看手机",
+            "关灯",
+            "听歌",
+            "很快睡着",
+            "失眠",
+            "看书",
+            "发呆"
+          ]
+        }
+      ]
+    },
+    "school_busy": {
+      "name": "上学日·忙",
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri"
+      ],
+      "weight": 10,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "07:00",
+          "end": "08:30",
+          "label": "起床/早餐",
+          "family": "RF05",
+          "events": [
+            "起晚了",
+            "边吃边看笔记",
+            "找不到校服",
+            "快速浇黄瓜",
+            "忘带东西",
+            "找伞",
+            "没胃口",
+            "路上背单词"
+          ]
+        },
+        {
+          "id": "commute",
+          "start": "08:30",
+          "end": "09:00",
+          "label": "通学",
+          "family": "RF05",
+          "events": [
+            "赶路",
+            "公交很挤",
+            "差点迟到",
+            "边走边听歌",
+            "遇到同班同学点头",
+            "买早餐",
+            "背单词",
+            "看天气"
+          ]
+        },
+        {
+          "id": "first",
+          "start": "09:00",
+          "end": "10:00",
+          "label": "第一节课",
+          "family": "RF02",
+          "events": [
+            "数学小测",
+            "古文默写",
+            "英语听写",
+            "生物实验",
+            "世界史复习",
+            "自习赶作业",
+            "园艺部早会",
+            "临时调课"
+          ]
+        },
+        {
+          "id": "late_morning",
+          "start": "10:00",
+          "end": "12:00",
+          "label": "第二、三节",
+          "family": "RF01",
+          "events": [
+            "课堂发表",
+            "小组任务",
+            "实验报告",
+            "复习",
+            "随堂测",
+            "老师拖堂",
+            "自习",
+            "调课"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:00",
+          "label": "午休",
+          "family": "RF06",
+          "events": [
+            "教室写作业",
+            "图书馆查资料",
+            "找老师",
+            "园艺部短会",
+            "小卖部",
+            "趴桌",
+            "补觉",
+            "走廊背笔记"
+          ]
+        },
+        {
+          "id": "afternoon",
+          "start": "13:00",
+          "end": "15:00",
+          "label": "下午课",
+          "family": "RF02",
+          "events": [
+            "考试复习",
+            "数学讲题",
+            "英语阅读",
+            "生物整理",
+            "历史年代",
+            "自习",
+            "班会",
+            "临时测验"
+          ]
+        },
+        {
+          "id": "after_school",
+          "start": "15:00",
+          "end": "17:30",
+          "label": "放学后",
+          "family": "RF04",
+          "events": [
+            "留下值日",
+            "问作业",
+            "收作业",
+            "等雨",
+            "去园艺部",
+            "直接回家",
+            "找老师",
+            "慢慢收拾"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:30",
+          "end": "18:30",
+          "label": "晚饭",
+          "family": "RF06",
+          "events": [
+            "简单吃",
+            "边吃边看资料",
+            "家里没人",
+            "做多了",
+            "没胃口",
+            "吃很快",
+            "洗碗",
+            "发呆"
+          ]
+        },
+        {
+          "id": "night",
+          "start": "18:30",
+          "end": "23:00",
+          "label": "晚上",
+          "family": "RF01",
+          "events": [
+            "复习",
+            "作业",
+            "园艺部准备",
+            "练琴",
+            "查资料",
+            "整理错题",
+            "预习",
+            "很累"
+          ]
+        },
+        {
+          "id": "sleep",
+          "start": "23:00",
+          "end": "24:00",
+          "label": "睡前",
+          "family": "RF10",
+          "events": [
+            "定闹钟",
+            "想起没做完",
+            "看笔记",
+            "关灯",
+            "听雨",
+            "很快睡着",
+            "失眠",
+            "明天考试"
+          ]
+        }
+      ]
+    },
+    "rainy_school": {
+      "name": "下雨的上课日",
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri"
+      ],
+      "weight": 4,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "07:00",
+          "end": "08:30",
+          "label": "起床/早餐",
+          "family": "RF12",
+          "events": [
+            "看窗外雨",
+            "找伞",
+            "鞋子湿了",
+            "多穿一件",
+            "早餐吃得很慢",
+            "收阳台东西",
+            "差点忘带伞",
+            "听雨"
+          ]
+        },
+        {
+          "id": "commute",
+          "start": "08:30",
+          "end": "09:00",
+          "label": "通学",
+          "family": "RF05",
+          "events": [
+            "路上积水",
+            "伞被风吹翻",
+            "公交晚点",
+            "走得很小心",
+            "裤脚湿了",
+            "和人群挤在一起",
+            "看车窗上的雨",
+            "提前到教室"
+          ]
+        },
+        {
+          "id": "first",
+          "start": "09:00",
+          "end": "10:00",
+          "label": "第一节课",
+          "family": "RF01",
+          "events": [
+            "数学",
+            "古文",
+            "英语",
+            "生物",
+            "世界史",
+            "音乐",
+            "体育改自习",
+            "自习"
+          ]
+        },
+        {
+          "id": "late_morning",
+          "start": "10:00",
+          "end": "12:00",
+          "label": "第二、三节",
+          "family": "RF01",
+          "events": [
+            "上课",
+            "随堂测",
+            "小组任务",
+            "老师拖堂",
+            "自习",
+            "看电影",
+            "调课",
+            "写作业"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:00",
+          "label": "午休",
+          "family": "RF06",
+          "events": [
+            "教室吃饭",
+            "图书馆",
+            "走廊看雨",
+            "趴桌",
+            "补作业",
+            "听歌",
+            "小卖部",
+            "给黄瓜发消息"
+          ]
+        },
+        {
+          "id": "afternoon",
+          "start": "13:00",
+          "end": "15:00",
+          "label": "下午课",
+          "family": "RF01",
+          "events": [
+            "数学",
+            "英语",
+            "生物",
+            "历史",
+            "自习",
+            "班会",
+            "体育改室内",
+            "临时测验"
+          ]
+        },
+        {
+          "id": "after_school",
+          "start": "15:00",
+          "end": "17:30",
+          "label": "放学后",
+          "family": "RF12",
+          "events": [
+            "等雨小",
+            "直接回家",
+            "伞坏了",
+            "和人群走",
+            "鞋湿透了",
+            "公交晚点",
+            "绕开积水",
+            "慢慢走"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:30",
+          "end": "18:30",
+          "label": "晚饭",
+          "family": "RF06",
+          "events": [
+            "热汤",
+            "简单吃",
+            "没胃口",
+            "边吃边看雨",
+            "家里没人",
+            "做多了",
+            "吃很快",
+            "洗碗"
+          ]
+        },
+        {
+          "id": "night",
+          "start": "18:30",
+          "end": "23:00",
+          "label": "晚上",
+          "family": "RF08",
+          "events": [
+            "练琴",
+            "看书",
+            "听雨",
+            "整理笔记",
+            "看手机",
+            "发呆",
+            "早睡",
+            "写作业"
+          ]
+        },
+        {
+          "id": "sleep",
+          "start": "23:00",
+          "end": "24:00",
+          "label": "睡前",
+          "family": "RF10",
+          "events": [
+            "听雨",
+            "关窗",
+            "定闹钟",
+            "很快睡着",
+            "失眠",
+            "想起湿鞋",
+            "看手机",
+            "关灯"
+          ]
+        }
+      ]
+    },
+    "typhoon": {
+      "name": "台风日",
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri"
+      ],
+      "weight": 2,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "07:00",
+          "end": "09:00",
+          "label": "起床/看通知",
+          "family": "RF12",
+          "events": [
+            "确认停课",
+            "窗外风很大",
+            "收阳台花盆",
+            "检查窗户",
+            "看新闻",
+            "家里停电",
+            "网络不稳",
+            "继续睡"
+          ]
+        },
+        {
+          "id": "morning_home",
+          "start": "09:00",
+          "end": "12:00",
+          "label": "上午",
+          "family": "RF10",
+          "events": [
+            "看书",
+            "整理房间",
+            "听风",
+            "练琴",
+            "照顾植物",
+            "发呆",
+            "补作业",
+            "看手机"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:00",
+          "label": "午饭",
+          "family": "RF06",
+          "events": [
+            "冰箱里有什么做什么",
+            "煮面",
+            "简单吃",
+            "没胃口",
+            "热汤",
+            "边吃边看窗外",
+            "家里没人",
+            "吃得很慢"
+          ]
+        },
+        {
+          "id": "afternoon",
+          "start": "13:00",
+          "end": "17:00",
+          "label": "下午",
+          "family": "RF09",
+          "events": [
+            "看书",
+            "练琴",
+            "睡觉",
+            "听风",
+            "收拾房间",
+            "看雨",
+            "网络断了一会儿",
+            "发呆"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:00",
+          "end": "19:00",
+          "label": "晚饭",
+          "family": "RF06",
+          "events": [
+            "简单吃",
+            "热汤",
+            "没菜",
+            "家里有人回来",
+            "一起吃",
+            "吃很快",
+            "洗碗",
+            "看窗外"
+          ]
+        },
+        {
+          "id": "night",
+          "start": "19:00",
+          "end": "23:00",
+          "label": "晚上",
+          "family": "RF10",
+          "events": [
+            "听风",
+            "看书",
+            "练琴",
+            "停电",
+            "早点睡",
+            "看手机",
+            "发呆",
+            "收拾东西"
+          ]
+        },
+        {
+          "id": "sleep",
+          "start": "23:00",
+          "end": "24:00",
+          "label": "睡前",
+          "family": "RF10",
+          "events": [
+            "风声很大",
+            "关窗",
+            "很快睡着",
+            "失眠",
+            "听雨",
+            "看手机",
+            "定闹钟",
+            "关灯"
+          ]
+        }
+      ]
+    },
+    "sick_leave": {
+      "name": "生病请假",
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat",
+        "sun"
+      ],
+      "weight": 5,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "07:00",
+          "end": "09:00",
+          "label": "起床/量体温",
+          "family": "RF14",
+          "events": [
+            "量体温",
+            "喝水",
+            "请假消息",
+            "继续睡",
+            "看窗外",
+            "找药",
+            "没胃口",
+            "发呆"
+          ]
+        },
+        {
+          "id": "rest_am",
+          "start": "09:00",
+          "end": "12:00",
+          "label": "上午休息",
+          "family": "RF14",
+          "events": [
+            "睡觉",
+            "喝水",
+            "看书",
+            "听歌",
+            "看窗外",
+            "回消息",
+            "发呆",
+            "量体温"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:00",
+          "label": "午饭/吃药",
+          "family": "RF06",
+          "events": [
+            "吃药",
+            "喝粥",
+            "没胃口",
+            "简单吃",
+            "看手机",
+            "睡一会儿",
+            "喝水",
+            "发呆"
+          ]
+        },
+        {
+          "id": "rest_pm",
+          "start": "13:00",
+          "end": "17:00",
+          "label": "下午",
+          "family": "RF14",
+          "events": [
+            "睡觉",
+            "看书",
+            "听歌",
+            "看窗外",
+            "回消息",
+            "量体温",
+            "发呆",
+            "很早犯困"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:00",
+          "end": "19:00",
+          "label": "晚饭/洗澡",
+          "family": "RF06",
+          "events": [
+            "简单吃",
+            "洗澡",
+            "吃药",
+            "看手机",
+            "睡一会儿",
+            "没胃口",
+            "喝水",
+            "发呆"
+          ]
+        },
+        {
+          "id": "night",
+          "start": "19:00",
+          "end": "22:00",
+          "label": "晚上",
+          "family": "RF09",
+          "events": [
+            "看书",
+            "听歌",
+            "看手机",
+            "很早困",
+            "量体温",
+            "喝水",
+            "发呆",
+            "睡觉"
+          ]
+        },
+        {
+          "id": "sleep",
+          "start": "22:00",
+          "end": "24:00",
+          "label": "夜间",
+          "family": "RF10",
+          "events": [
+            "睡着",
+            "夜里醒",
+            "喝水",
+            "看手机",
+            "继续睡",
+            "听窗外",
+            "量体温",
+            "发呆"
+          ]
+        }
+      ]
+    },
+    "group_activity": {
+      "name": "集体活动",
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat",
+        "sun"
+      ],
+      "weight": 8,
+      "phases": [
+        {
+          "id": "pre",
+          "start": "07:00",
+          "end": "08:30",
+          "label": "集合前",
+          "family": "RF05",
+          "events": [
+            "起早",
+            "检查东西",
+            "找校服",
+            "带伞",
+            "带便当",
+            "忘带水",
+            "照镜子",
+            "提前出门"
+          ]
+        },
+        {
+          "id": "assembly",
+          "start": "08:30",
+          "end": "09:00",
+          "label": "集合",
+          "family": "RF15",
+          "events": [
+            "到太早",
+            "差点迟到",
+            "站队伍最后",
+            "听老师讲注意事项",
+            "看地图",
+            "和同组人点头",
+            "检查背包",
+            "等车"
+          ]
+        },
+        {
+          "id": "activity",
+          "start": "09:00",
+          "end": "12:00",
+          "label": "活动/参观",
+          "family": "RF15",
+          "events": [
+            "跟着人群",
+            "看植物",
+            "听讲解",
+            "偷偷离队",
+            "拍照",
+            "帮拿东西",
+            "找安静角落",
+            "走神"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:00",
+          "label": "午饭",
+          "family": "RF06",
+          "events": [
+            "一个人吃",
+            "拼桌但少说话",
+            "吃得很慢",
+            "分享零食",
+            "没胃口",
+            "找安静地方",
+            "喝水",
+            "发呆"
+          ]
+        },
+        {
+          "id": "free",
+          "start": "13:00",
+          "end": "15:00",
+          "label": "自由活动",
+          "family": "RF13",
+          "events": [
+            "看花",
+            "逛展",
+            "买饮料",
+            "坐着",
+            "找厕所",
+            "看人群",
+            "给黄瓜拍照",
+            "等集合"
+          ]
+        },
+        {
+          "id": "return",
+          "start": "15:00",
+          "end": "17:00",
+          "label": "返回",
+          "family": "RF05",
+          "events": [
+            "车上睡着",
+            "看窗外",
+            "提前一站下车",
+            "听歌",
+            "和同组人道别",
+            "走得很慢",
+            "买点东西",
+            "直接回家"
+          ]
+        },
+        {
+          "id": "after",
+          "start": "17:00",
+          "end": "20:00",
+          "label": "回家后",
+          "family": "RF10",
+          "events": [
+            "洗澡",
+            "整理照片",
+            "吃饭",
+            "很累",
+            "看书",
+            "发呆",
+            "给黄瓜浇水",
+            "早睡"
+          ]
+        }
+      ]
+    },
+    "holiday_alone": {
+      "name": "节假日·独处",
+      "days": [
+        "sat",
+        "sun"
+      ],
+      "weight": 65,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "08:30",
+          "end": "10:00",
+          "label": "起床/早餐",
+          "family": "RF05",
+          "events": [
+            "睡到自然醒",
+            "赖床",
+            "做早餐",
+            "看阳台",
+            "浇黄瓜",
+            "听歌",
+            "发呆",
+            "看手机"
+          ]
+        },
+        {
+          "id": "late_morning",
+          "start": "10:00",
+          "end": "12:00",
+          "label": "上午",
+          "family": "RF07",
+          "events": [
+            "园艺",
+            "练琴",
+            "看书",
+            "整理房间",
+            "洗衣服",
+            "去书店",
+            "发呆",
+            "听歌"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:30",
+          "label": "午饭",
+          "family": "RF06",
+          "events": [
+            "自己做",
+            "简单吃",
+            "边吃边看书",
+            "没胃口",
+            "看剧",
+            "洗碗",
+            "发呆",
+            "给黄瓜浇水"
+          ]
+        },
+        {
+          "id": "afternoon",
+          "start": "13:30",
+          "end": "17:00",
+          "label": "下午",
+          "family": "RF09",
+          "events": [
+            "练琴",
+            "看书",
+            "去乐器行",
+            "逛园艺店",
+            "在家发呆",
+            "听歌",
+            "整理笔记",
+            "睡午觉"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:00",
+          "end": "18:30",
+          "label": "晚饭",
+          "family": "RF06",
+          "events": [
+            "自己做",
+            "简单吃",
+            "看剧",
+            "没胃口",
+            "洗碗",
+            "发呆",
+            "听歌",
+            "给家里打电话"
+          ]
+        },
+        {
+          "id": "night",
+          "start": "18:30",
+          "end": "24:00",
+          "label": "晚上",
+          "family": "RF10",
+          "events": [
+            "练琴",
+            "看书",
+            "看手机",
+            "听歌",
+            "发呆",
+            "洗澡",
+            "整理房间",
+            "早睡"
+          ]
+        }
+      ]
+    },
+    "holiday_companion": {
+      "name": "陪伴日",
+      "days": [
+        "sat",
+        "sun"
+      ],
+      "weight": 10,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "08:30",
+          "end": "10:00",
+          "label": "起床/早餐",
+          "family": "RF05",
+          "events": [
+            "睡到自然醒",
+            "赖床",
+            "做早餐",
+            "看阳台",
+            "浇黄瓜",
+            "听歌",
+            "看手机",
+            "发呆"
+          ]
+        },
+        {
+          "id": "late_morning",
+          "start": "10:00",
+          "end": "12:00",
+          "label": "上午",
+          "family": "RF16",
+          "events": [
+            "没有计划",
+            "看书",
+            "练琴",
+            "整理房间",
+            "阳台",
+            "听歌",
+            "发呆",
+            "想找他说话"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:30",
+          "label": "午饭",
+          "family": "RF06",
+          "events": [
+            "简单吃",
+            "自己做",
+            "边吃边看手机",
+            "看剧",
+            "没胃口",
+            "洗碗",
+            "发呆",
+            "给黄瓜浇水"
+          ]
+        },
+        {
+          "id": "afternoon",
+          "start": "13:30",
+          "end": "17:30",
+          "label": "下午",
+          "family": "RF16",
+          "events": [
+            "看书",
+            "练琴",
+            "睡午觉",
+            "听歌",
+            "发呆",
+            "看窗外",
+            "整理东西",
+            "等他消息"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:30",
+          "end": "19:00",
+          "label": "晚饭",
+          "family": "RF06",
+          "events": [
+            "简单吃",
+            "自己做",
+            "看剧",
+            "没胃口",
+            "洗碗",
+            "发呆",
+            "听歌",
+            "看手机"
+          ]
+        },
+        {
+          "id": "night",
+          "start": "19:00",
+          "end": "23:00",
+          "label": "晚上",
+          "family": "RF10",
+          "events": [
+            "看书",
+            "练琴",
+            "看手机",
+            "听歌",
+            "发呆",
+            "洗澡",
+            "聊天",
+            "早睡"
+          ]
+        }
+      ]
+    },
+    "irregular": {
+      "name": "临时变动日",
+      "days": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat",
+        "sun"
+      ],
+      "weight": 7,
+      "phases": [
+        {
+          "id": "morning",
+          "start": "07:00",
+          "end": "08:30",
+          "label": "起床",
+          "family": "RF12",
+          "events": [
+            "看通知",
+            "调课",
+            "下雨",
+            "身体不舒服",
+            "公交晚点",
+            "社团取消",
+            "家里有事",
+            "继续睡"
+          ]
+        },
+        {
+          "id": "commute",
+          "start": "08:30",
+          "end": "09:00",
+          "label": "通学/在家",
+          "family": "RF05",
+          "events": [
+            "赶路",
+            "等车",
+            "改路线",
+            "带伞",
+            "请假",
+            "看手机",
+            "发呆",
+            "回家"
+          ]
+        },
+        {
+          "id": "am",
+          "start": "09:00",
+          "end": "12:00",
+          "label": "上午",
+          "family": "RF01",
+          "events": [
+            "调课",
+            "自习",
+            "老师不在",
+            "看电影",
+            "补作业",
+            "复习",
+            "回家",
+            "去医院"
+          ]
+        },
+        {
+          "id": "lunch",
+          "start": "12:00",
+          "end": "13:00",
+          "label": "午休",
+          "family": "RF06",
+          "events": [
+            "教室",
+            "图书馆",
+            "回家",
+            "小卖部",
+            "趴桌",
+            "补作业",
+            "看手机",
+            "发呆"
+          ]
+        },
+        {
+          "id": "pm",
+          "start": "13:00",
+          "end": "15:00",
+          "label": "下午",
+          "family": "RF01",
+          "events": [
+            "上课",
+            "自习",
+            "调课",
+            "提前放学",
+            "社团取消",
+            "回家",
+            "看书",
+            "发呆"
+          ]
+        },
+        {
+          "id": "after_school",
+          "start": "15:00",
+          "end": "17:30",
+          "label": "放学后",
+          "family": "RF13",
+          "events": [
+            "直接回家",
+            "买东西",
+            "去书店",
+            "练琴",
+            "看书",
+            "睡觉",
+            "发呆",
+            "等消息"
+          ]
+        },
+        {
+          "id": "evening",
+          "start": "17:30",
+          "end": "20:00",
+          "label": "晚饭",
+          "family": "RF06",
+          "events": [
+            "简单吃",
+            "家里没人",
+            "看剧",
+            "没胃口",
+            "洗碗",
+            "发呆",
+            "听歌",
+            "早睡"
+          ]
+        }
+      ]
+    }
+  }
+}

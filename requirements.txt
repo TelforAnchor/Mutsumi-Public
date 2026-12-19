@@ -1,0 +1,28 @@
+# Runtime dependencies.
+#
+# Installed with `pip install -r requirements.txt` rather than
+# `pip install -e .` on purpose: PEP 517 build isolation spawns a nested pip
+# environment that hangs in restricted/sandboxed setups. The application is a
+# plain package at the repo root, so it runs straight from source -- no install
+# step needed.
+#
+# Versions match .venv used during development.
+
+fastapi==0.115.12
+uvicorn[standard]==0.34.3
+httpx==0.28.1
+pydantic==2.11.5
+pydantic-settings==2.9.1
+python-dotenv==1.1.0
+websockets==14.2
+numpy==2.2.6
+PyAudioWPatch==0.2.12.9; sys_platform == "win32"
+cryptography==45.0.4
+qrcode==8.2
+python-multipart==0.0.20
+yt-dlp==2026.10.26
+
+Pillow>=10,<13
+pypdf==7.1.1
+olefile==0.47
+tzdata>=2025.1

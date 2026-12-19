@@ -1,0 +1,358 @@
+"""主动消息与表情包的管理接口。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+from datetime import datetime, timedelta
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.admin.api import Ctx
+from app.companion import learning
+from app.companion.reading_records import ARTICLE_FILTER, normalize_reading_record, reading_display_fields
+from app.core.logging import get_logger
+from app.life.facts import aware
+from app.life.time import local_time
+from app.memory.stack import MemoryStack
+from app.proactive.topics import ACTIVITIES, hour_weight
+
+router = APIRouter(prefix="/api/proactive", tags=["proactive"])
+logger = get_logger("admin.proactive")
+
+def _fallback_peer(context: Ctx) -> int:
+    partner = context.access.owner()
+    return partner.peer_id if partner else 0
+
+
+def _stack_for(context: Ctx, conversation_id: str) -> MemoryStack:
+    partner = context.access.owner()
+    if not partner or conversation_id != partner.key:
+        raise HTTPException(status_code=400, detail="仅支持已设置的本人私聊")
+    return context.memory.for_world(partner.world_id)
+
+
+class TriggerIn(BaseModel):
+    conversationId: str = ""
+    send: bool = Field(default=False, description="true 会真的发出去；默认只预演")
+
+
+@router.get("/status")
+async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[str, Any]:
+    """主动消息运行快照。
+
+    `conversationId` 决定「今日已发 / 连续未回应」按哪个分区统计：不传时退回
+    默认私聊对象——早先固定读 `default` 分区，而线上真实数据都在联系人自己的
+    分区里，界面于是永远显示 0。
+    """
+    conversation_id = conversationId or (
+        f"private:{_fallback_peer(context)}" if _fallback_peer(context) else ""
+    )
+    stack = _stack_for(context, conversation_id) if conversation_id else None
+    payload = context.proactive.snapshot(stack=stack, conversation_id=conversation_id)
+    payload["conversationId"] = conversation_id
+    payload["timezone"] = context.settings.timezone
+    payload["scheduleEnabled"] = context.settings.proactive_schedule_enabled
+    from app.companion.initiative import report
+    payload["initiative"] = report(context, context.clock.now())
+    payload["scheduleTimes"] = context.settings.proactive_schedule_times
+    active = stack or context.memory
+    autonomy = json.loads(active.db.get_meta(f"autonomy:{active.world_id}") or "{}")
+    payload["autonomy"] = {key: autonomy.get(key) for key in
+                           ("at", "next", "action", "reason", "status", "execution_reason")}
+    chain = payload["chain"]
+    if coordinator := getattr(context, "coordinator", None):
+        payload["coordination"] = coordinator.status()
+        payload["events"] = coordinator.events.status()
+    now_at = context.clock.now()
+    targets = context.access.proactive_targets()
+    target = next((target for target in targets if target.key == conversation_id), None)
+    if target is not None:
+        payload["dailyMax"] = context.access.proactive_quota(target)
+    if chain and chain["next_at"] <= now_at.timestamp():
+        if not context.settings.proactive_enabled:
+            waiting = "主动联系已暂停"
+        elif context.clock.moment(now_at).is_sleeping:
+            waiting = "睡眠时段"
+        elif not context._can_deliver():
+            waiting = "等待可用渠道"
+        elif context.gateway.busy or context._dialog_lock.locked():
+            waiting = "正在处理对话"
+        elif payload.get("coordination", {}).get("waiting"):
+            waiting = payload["coordination"]["waiting"]
+        elif target is None:
+            waiting = "当前联系人未允许主动联系"
+        elif payload["cooldownRemainingSeconds"]:
+            waiting = "等待防连发冷却"
+        elif chain["lease_until"] > now_at.timestamp():
+            waiting = "正在判断是否联系"
+        elif chain["source"] != "manual" and (
+            active.store.proactive_sent_today(context.clock.day_start_epoch(now_at))
+            >= context.access.proactive_quota(target)
+        ):
+            waiting = "已达今日主动联系额度，等次日恢复"
+        elif chain["source"] != "manual" and (autonomy.get("lease_until") or 0) > now_at.timestamp():
+            waiting = "自主检定正在进行"
+        else:
+            waiting = "等待后台检定"
+        payload["contactWaiting"] = waiting
+    scope = " AND r.conversation_id=?" if conversation_id else ""
+    now = local_time(now_at, context.settings.timezone).isoformat(timespec="seconds")
+    rows = active.db.query(
+        "SELECT r.id,r.text,r.at,'pending' AS status FROM reminders r"
+        " LEFT JOIN plans p ON p.id=r.plan_id AND p.world_id=r.world_id"
+        " WHERE r.world_id=? AND r.sent=0 AND r.cancelled_at=''"
+        " AND (r.plan_id IS NULL OR (p.status='active' AND p.check_enabled=1))"
+        + scope + " ORDER BY r.at,r.id",
+        (active.world_id, *((conversation_id,) if conversation_id else ())),
+    )
+    from app.life.plans import wake_allowed
+    payload["reminders"] = []
+    for row in rows:
+        wake = wake_allowed(active.db, row["id"])
+        item = {**dict(row), "wake": wake}
+        if row["at"] <= now and not wake and context.clock.moment(now_at).is_sleeping:
+            item["status"] = "after_sleep"
+        payload["reminders"].append(item)
+    from app.proactive.routines import snapshot as routine_status
+
+    payload["routines"] = routine_status(context)
+    return payload
+
+
+class ContactTimeIn(BaseModel):
+    nextAt: datetime
+    conversationId: str = ""
+
+
+@router.put("/contact-time")
+async def set_contact_time(context: Ctx, payload: ContactTimeIn) -> dict[str, Any]:
+    from app.proactive.contact import schedule_manual
+
+    conversation = payload.conversationId or f"private:{_fallback_peer(context)}"
+    stack = _stack_for(context, conversation)
+    now = context.clock.now()
+    when = aware(payload.nextAt, context.settings.timezone)
+    if not now <= when <= now + timedelta(days=7):
+        raise HTTPException(status_code=422, detail="联系时间须在现在到未来七天之间")
+    schedule_manual(stack, conversation, now, when, 0)
+    return {"ok": True, "nextAt": when.isoformat(), "source": "manual"}
+
+
+class ReadingTriggerIn(BaseModel):
+    topic: str = Field(default="", max_length=180)
+
+
+@router.get("/reading/status")
+def reading_status(context: Ctx) -> dict[str, Any]:
+    stack, settings, clock = context.memory, context.settings, context.clock
+    now = clock.now()
+    count, last_read = learning.reading_activity(stack, now)
+    plan = learning.get_reading_plan(stack, now)
+    next_at, updated_at = plan["next_at"], plan["updated_at"]
+    daily_max = settings.schedule_reading_daily_max
+    soft_remaining = learning.cooldown_seconds(stack, now, last_read)
+    remaining = 0.0
+    if settings.schedule_reading_enabled and daily_max:
+        remaining = soft_remaining
+        if count >= daily_max:
+            tomorrow = clock.start_of_day(now) + timedelta(days=1)
+            remaining = max(remaining, tomorrow.timestamp() - now.timestamp())
+    rows = stack.db.query(
+        f"SELECT id,query,at,content FROM companion_readings WHERE world_id=? AND {ARTICLE_FILTER}"
+        " ORDER BY id DESC LIMIT 15", (stack.world_id,),
+    )
+    readings = []
+    for row in rows:
+        record = normalize_reading_record(row)
+        readings.append({key: record[key] for key in ("id", "query", "at", "source", "origin")} | reading_display_fields(record))
+    moments = stack.db.query(
+        "SELECT id,at,note,shareable,shared FROM life_events WHERE kind='personal_moment'"
+        " AND json_extract(details_json,'$.world_id')=? ORDER BY id DESC LIMIT 10", (stack.world_id,),
+    )
+    return {
+        "enabled": settings.schedule_reading_enabled,
+        "cooldownHours": settings.schedule_reading_cooldown_hours,
+        "dailyMax": daily_max,
+        "freeMomentEnabled": settings.schedule_free_moment_enabled,
+        "webResearchModel": settings.web_research_model,
+        "readToday": count,
+        "lastReadAt": datetime.fromtimestamp(last_read, clock.tz).isoformat() if last_read is not None else "",
+        "cooldownRemainingMinutes": math.ceil(remaining / 60),
+        "softCooldownMinutes": math.ceil(soft_remaining / 60),
+        "nextAt": datetime.fromtimestamp(next_at, clock.tz).isoformat() if next_at is not None else "",
+        "nextRemainingMinutes": max(0, math.ceil((next_at - now.timestamp()) / 60)) if next_at is not None else 0,
+        "plannedTopic": plan["planned_topic"],
+        "planReason": plan["reason"],
+        "phaseLabel": plan["phase_label"],
+        "planUpdatedAt": datetime.fromtimestamp(updated_at, clock.tz).isoformat() if updated_at is not None else "",
+        "recentReadings": readings,
+        "recentMoments": [dict(row) for row in moments],
+    }
+
+
+@router.post("/reading/replan")
+async def replan_reading(context: Ctx) -> dict[str, Any]:
+    await learning.plan_next_reading(context.memory, context.clock.now(), force_refresh=True)
+    return reading_status(context)
+
+
+@router.post("/reading/trigger")
+async def trigger_reading(context: Ctx, payload: ReadingTriggerIn | None = None) -> dict[str, Any]:
+    try:
+        async with asyncio.timeout(180):
+            return await learning.study(context.memory, context.clock.now(), force=True,
+                                        topic=payload.topic if payload else "")
+    except TimeoutError:
+        return learning.study_result("timeout", "自主阅读超时，请稍后再试")
+    except Exception:
+        logger.warning("手动触发阅读失败", exc_info=True)
+        return learning.study_result("failed", "自主阅读暂未完成，请检查模型与运行日志")
+
+
+@router.get("/hour-weights")
+async def hour_weights(context: Ctx) -> dict[str, Any]:
+    return {"items": [{"hour": hour, "weight": hour_weight(hour)} for hour in range(24)]}
+
+
+@router.get("/activities")
+async def activities(context: Ctx) -> dict[str, Any]:
+    return {
+        "items": [
+            {"text": item.text, "weight": item.weight, "periods": list(item.periods)} for item in ACTIVITIES
+        ],
+        "current": context.memory.state.get().activity,
+    }
+
+
+@router.get("/log")
+async def log(context: Ctx, limit: int = Query(default=50, ge=1, le=300), conversationId: str = Query(default="")) -> dict[str, Any]:
+    fallback = _fallback_peer(context)
+    if not conversationId and not fallback:
+        return {"items": []}
+    stack = _stack_for(context, conversationId or f"private:{fallback}")
+    return {"items": stack.store.recent_proactive(limit)}
+
+
+@router.post("/evaluate")
+async def evaluate(context: Ctx, conversationId: str = Query(default="")) -> dict[str, Any]:
+    """只跑决策，不调模型、不发消息。调参数时最常用。
+
+    `conversationId` 用来指定给谁判定——不传就退回「最近有对话的那个人」。
+    **判定必须读那个分区的数据**：`context.memory` 是 `default` 分区，
+    线上真实历史都不在那儿，读它等于永远在拿空数据做判定。
+    """
+    fallback = _fallback_peer(context)
+    conversation_id = conversationId or (f"private:{fallback}" if fallback else "")
+    if not conversation_id:
+        return {"should": False, "reason": "还没有可发送的会话"}
+
+    stack = _stack_for(context, conversation_id)
+    decision = context.proactive.evaluate(
+        conversation_id, stack.last_user_at(conversation_id), stack=stack
+    )
+    return {
+        "should": decision.should,
+        "reason": decision.reason,
+        "trigger": decision.trigger,
+        "intent": decision.intent,
+        "weight": decision.weight,
+        "conversationId": conversation_id,
+    }
+
+
+@router.post("/preview")
+async def preview(context: Ctx, conversationId: str = Query(default="")) -> dict[str, Any]:
+    """完整跑一次「要不要开口 + 说什么」，但**不发送**。"""
+    fallback = _fallback_peer(context)
+    conversation_id = conversationId or (f"private:{fallback}" if fallback else "")
+    if not conversation_id:
+        raise HTTPException(status_code=400, detail="还没有可发送的会话")
+
+    stack = _stack_for(context, conversation_id)
+    outcome = await context.proactive.run_once(
+        conversation_id=conversation_id,
+        last_user_at=stack.last_user_at(conversation_id),
+        send=False,
+        stack=stack,
+    )
+    return {
+        "should": outcome.decision.should,
+        "reason": outcome.decision.reason,
+        "intent": outcome.decision.intent,
+        "trigger": outcome.decision.trigger,
+        "text": outcome.text,
+        "blockedReason": outcome.blocked_reason,
+        "conversationId": conversation_id,
+        "details": outcome.details,
+    }
+
+
+@router.post("/send")
+async def send_now(context: Ctx, payload: TriggerIn) -> dict[str, Any]:
+    """手动触发一次主动消息。send=false 时只生成不发送。"""
+    if payload.send and context.gateway.busy:
+        return {"ok": False, "text": "", "blockedReason": "正在交谈，请稍后再考虑联系", "reason": "正在处理新输入"}
+    fallback = _fallback_peer(context)
+    conversation_id = payload.conversationId or (f"private:{fallback}" if fallback else "")
+    if not conversation_id:
+        raise HTTPException(status_code=400, detail="没有指定会话，也没有可发送的会话")
+
+    stack = _stack_for(context, conversation_id)
+    outcome = await context.proactive.run_once(
+        conversation_id=conversation_id,
+        last_user_at=stack.last_user_at(conversation_id),
+        send=payload.send,
+        stack=stack,
+        scheduled=True,
+    )
+    return {
+        "ok": outcome.sent,
+        "text": outcome.text,
+        "blockedReason": outcome.blocked_reason,
+        "reason": outcome.decision.reason,
+    }
+
+
+@router.post("/advance-life")
+async def advance_life(context: Ctx) -> dict[str, Any]:
+    """手动推进一次"正在做的事"。"""
+    report = context.life.tick()
+    return {"ok": True, "activity": report.activity}
+
+
+@router.post("/followups/{followup_id}/close")
+async def close_followup(context: Ctx, followup_id: int, conversationId: str = Query(default="")) -> dict[str, Any]:
+    conversation = conversationId or f"private:{_fallback_peer(context)}"
+    stack = _stack_for(context, conversation)
+    from app.proactive.contact import ensure_schema
+
+    ensure_schema(stack.db)
+    cursor = stack.db.execute("UPDATE contact_followups SET status='closed',closed_reason='用户在后台手动结束'"
+                               " WHERE id=? AND world_id=? AND conversation_id=? AND status='pending'",
+                               (followup_id, stack.world_id, conversation))
+    return {"ok": bool(cursor.rowcount)}
+
+
+# ------------------------------------------------------------------ 表情包
+
+
+@router.get("/stickers")
+async def stickers(context: Ctx) -> dict[str, Any]:
+    return context.stickers.snapshot()
+
+
+@router.post("/stickers/reload")
+async def reload_stickers(context: Ctx) -> dict[str, Any]:
+    total = context.stickers.reload()
+    return {"ok": True, "total": total, **context.stickers.snapshot()}
+
+
+@router.post("/stickers/test")
+async def test_sticker(context: Ctx, emotion: str = "calm") -> dict[str, Any]:
+    """试抽一张（不会发出去）。"""
+    path = context.stickers.pick(emotion, roll=0.0)
+    return {"emotion": emotion, "picked": str(path) if path else "", "found": bool(path)}

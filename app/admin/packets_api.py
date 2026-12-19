@@ -1,0 +1,240 @@
+"""记忆包图谱接口：列表、详情、链邻居、原始冷库、固定/取消固定。"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.admin.api import Ctx
+from app.memory.archive import verify_raw_archive
+
+router = APIRouter(prefix="/api/memory/packets", tags=["packets"])
+
+
+def _owned_packet(context: Any, packet_id: int, world: str):
+    stack = context.memory.for_world(world) if world else context.memory
+    row = stack.db.query_one(
+        "SELECT * FROM episodes WHERE id = ? AND world_id = ?", (packet_id, stack.world_id)
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="当前分区没有这条记忆包")
+    return stack, row
+
+
+class PinIn(BaseModel):
+    pinned: bool = True
+
+
+class PacketPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
+    summary: str | None = Field(default=None, max_length=2000)
+    thoughts: str | None = Field(default=None, max_length=1000)
+    tags: list[str] | None = None
+    importance: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+SortOrder = Literal["reference", "retrieved", "importance", "recent", "last_reference", "oldest"]
+ArchiveState = Literal["active", "archived", "all"]
+_SORT_SQL = {
+    "reference": "injected_count DESC, created_at DESC, id DESC",
+    "retrieved": "retrieved_count DESC, created_at DESC, id DESC",
+    "importance": "importance DESC, created_at DESC, id DESC",
+    "recent": "created_at DESC, id DESC", "oldest": "created_at, id",
+    "last_reference": "last_injected_at DESC, id DESC",
+}
+
+
+def _listing_filter(world: str, q: str, state: str, pinned: bool | None):
+    clauses, params = ["world_id = ?"], [world]
+    if state != "all":
+        clauses.append("archived = ?")
+        params.append(int(state == "archived"))
+    if pinned is not None:
+        clauses.append("pinned = ?")
+        params.append(int(pinned))
+    if q.strip():
+        clauses.append("(title LIKE ? OR summary LIKE ? OR thoughts LIKE ?)")
+        params.extend([f"%{q.strip()}%"] * 3)
+    return " AND ".join(clauses), params
+
+
+def _tags(raw: Any) -> list[str]:
+    try:
+        value = json.loads(str(raw or "[]"))
+    except (TypeError, ValueError):
+        return []
+    return [str(item) for item in value] if isinstance(value, list) else []
+
+
+def _ids(raw: Any) -> list[int]:
+    out: list[int] = []
+    for item in _tags(raw):
+        try:
+            out.append(int(item))
+        except ValueError:
+            continue
+    return out
+
+
+def _summary(row: Any) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "packetKey": str(row["packet_key"]),
+        "day": str(row["day"]),
+        "title": str(row["title"]),
+        "summary": str(row["summary"]),
+        "thoughts": str(row["thoughts"]),
+        "tags": _tags(row["tags_json"]),
+        "importance": float(row["importance"]),
+        "hitCount": int(row["hit_count"]),
+        "retrievedCount": int(row["retrieved_count"] or 0),
+        "injectedCount": int(row["injected_count"] or 0),
+        "usedCount": int(row["used_count"] or 0),
+        "lastInjectedAt": str(row["last_injected_at"] or ""),
+        "lastUsedAt": str(row["last_used_at"] or ""),
+        "lockReason": str(row["lock_reason"] or ""),
+        "lockedAt": str(row["locked_at"] or ""),
+        "pinned": bool(row["pinned"]),
+        "archived": bool(row["archived"]),
+        "compressionLevel": int(row["compression_level"]),
+        "createdAt": str(row["created_at"]),
+        "linkCount": len(_ids(row["content_link_ids"])),
+    }
+
+
+@router.get("")
+async def list_packets(
+    context: Ctx,
+    world: str = Query(default=""),
+    q: str = Query(default=""),
+    archived: bool = Query(default=False),
+    pinned: bool | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    sort_by: SortOrder = "recent", archive_state: ArchiveState | None = None,
+    ids: str = Query(default="", max_length=2400),
+) -> dict[str, Any]:
+    db = context.memory.db if not world else context.memory.for_world(world).db
+    world_id = world or context.memory.world_id
+    if ids:
+        try:
+            selected = list(dict.fromkeys(int(i) for i in ids.split(",")))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="记忆索引参数不正确") from exc
+        if len(selected) > 200 or any(i < 1 for i in selected):
+            raise HTTPException(status_code=422, detail="每页最多查看 200 个包")
+        found = db.query(
+            "SELECT * FROM episodes WHERE world_id=? AND id IN (" + ",".join("?" * len(selected)) + ")",
+            [world_id, *selected],
+        )
+        by_id = {row["id"]: row for row in found}
+        return {"world": world_id, "total": len(selected),
+                "items": [_summary(by_id[i]) for i in selected if i in by_id],
+                "missingIds": [i for i in selected if i not in by_id]}
+    where, params = _listing_filter(world_id, q, archive_state or ("archived" if archived else "active"), pinned)
+    total = int(db.scalar(f"SELECT COUNT(*) FROM episodes WHERE {where}", tuple(params), default=0) or 0)
+    rows = db.query(
+        f"SELECT * FROM episodes WHERE {where} ORDER BY {_SORT_SQL[sort_by]} LIMIT ? OFFSET ?",
+        (*params, limit, offset),
+    )
+    return {"total": total, "items": [_summary(row) for row in rows], "world": params[0]}
+
+
+@router.get("/index")
+async def packet_index(
+    context: Ctx, world: str = "", q: str = "", sort_by: SortOrder = "recent",
+    archive_state: ArchiveState = "active", pinned: bool | None = None,
+) -> dict[str, Any]:
+    world_id = world or context.memory.world_id
+    where, params = _listing_filter(world_id, q, archive_state, pinned)
+    rows = context.memory.db.query(
+        f"SELECT id FROM episodes WHERE {where} ORDER BY {_SORT_SQL[sort_by]} LIMIT 20001", params,
+    )
+    if len(rows) > 20000:
+        raise HTTPException(status_code=400, detail="结果较多，请输入关键词缩小查看范围")
+    return {"ids": [row["id"] for row in rows], "total": len(rows), "world": world_id,
+            "snapshotAt": datetime.now().isoformat(timespec="seconds")}
+
+
+@router.get("/{packet_id}")
+async def packet_detail(context: Ctx, packet_id: int, world: str = Query(default="")) -> dict[str, Any]:
+    stack, row = _owned_packet(context, packet_id, world)
+    db = stack.db
+    data = _summary(row)
+    data["eventElements"] = json.loads(row["event_elements"] or "{}")
+    data["quotes"] = _tags(row["quotes_json"])
+    data["unresolved"] = _tags(row["unresolved_json"])
+    data["sensory"] = str(row["sensory"])
+    data["location"] = str(row["location"])
+    data["people"] = _tags(row["people_json"])
+    data["rawArchiveRef"] = str(row["raw_archive_ref"])
+
+    neighbour_ids = {row["time_prev_id"], row["time_next_id"], *_ids(row["content_link_ids"])}
+    neighbours = [int(item) for item in neighbour_ids if item is not None]
+    data["neighbours"] = (
+        [
+            {"id": int(item["id"]), "title": str(item["title"]), "day": str(item["day"])}
+            for item in db.query(
+                "SELECT id, title, day FROM episodes WHERE id IN ("
+                + ",".join("?" * len(neighbours))
+                + ") AND world_id = ?",
+                [*neighbours, stack.world_id],
+            )
+        ]
+        if neighbours
+        else []
+    )
+    return data
+
+
+@router.get("/{packet_id}/archive")
+async def packet_archive(
+    context: Ctx, packet_id: int, limit: int = Query(default=100, ge=1, le=400),
+    offset: int = Query(default=0, ge=0), world: str = Query(default=""),
+) -> dict[str, Any]:
+    _, row = _owned_packet(context, packet_id, world)
+    ref = str(row["raw_archive_ref"] or "")
+    if not ref:
+        return {"ref": "", "items": [], "total": 0, "status": "legacy",
+                "reason": "这条记忆没有保存原文（旧记忆）"}
+    try:
+        items = verify_raw_archive(context.settings.data_dir, ref)
+    except (OSError, ValueError, EOFError, UnicodeError) as exc:
+        raise HTTPException(status_code=503, detail="原始对话暂时不可读，原记录已保留") from exc
+    return {"ref": ref, "items": items[offset:offset + limit], "total": len(items), "status": "ok"}
+
+
+@router.patch("/{packet_id}")
+async def patch_packet(
+    context: Ctx, packet_id: int, payload: PacketPatch, world: str = Query(default="")
+) -> dict[str, Any]:
+    stack, _ = _owned_packet(context, packet_id, world)
+    changes = payload.model_dump(exclude_none=True)
+    if not changes:
+        return {"ok": True, "changed": False}
+    stack.store.update_episode(packet_id, **changes)
+    return {"ok": True, "changed": True}
+
+
+@router.post("/{packet_id}/pin")
+async def pin_packet(
+    context: Ctx, packet_id: int, payload: PinIn, world: str = Query(default=""),
+) -> dict[str, Any]:
+    stack, _ = _owned_packet(context, packet_id, world)
+    result = stack.db.execute(
+        "UPDATE episodes SET pinned = ?, lock_reason = ?, locked_at = ? WHERE id = ? AND world_id = ?",
+        (
+            1 if payload.pinned else 0,
+            "手动固定" if payload.pinned else "",
+            datetime.now().isoformat(timespec="seconds") if payload.pinned else "",
+            packet_id,
+            stack.world_id,
+        ),
+    )
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="没有这条记忆包")
+    return {"ok": True, "pinned": payload.pinned}

@@ -1,0 +1,32 @@
+services:
+  mutsumi:
+    build:
+      context: ../..
+      dockerfile: deploy/cloud/Dockerfile
+    env_file:
+      - .env.cloud
+    environment:
+      MUTSUMI_DATA_DIR: /app/data
+      MUTSUMI_CLIENT_LINK_PORT: "19471"
+      MUTSUMI_CLOUD_BRAIN_MODE: "${CLOUD_BRAIN_MODE:-true}"
+      MUTSUMI_CLIENT_LINK_ENABLED: "${CLIENT_LINK_ENABLED:-true}"
+      MUTSUMI_CLIENT_CHANNEL_ENABLED: "${CLIENT_CHANNEL_ENABLED:-true}"
+      MUTSUMI_REMOTE_TTS_ENABLED: "${REMOTE_TTS_ENABLED:-true}"
+      MUTSUMI_TTS_ENABLED: "${TTS_ENABLED:-false}"
+      MUTSUMI_ASR_ENABLED: "${ASR_ENABLED:-false}"
+      MUTSUMI_NAPCAT_AUTOSTART: "${NAPCAT_AUTOSTART:-false}"
+      MUTSUMI_QQ_CHANNEL_ENABLED: "${QQ_CHANNEL_ENABLED:-false}"
+      MUTSUMI_ADMIN_TOKEN: "${ADMIN_TOKEN:?请在 .env.cloud 设置 ADMIN_TOKEN}"
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8000}:8000"
+      - "19471:19471"
+    volumes:
+      - ./data:/app/data
+      - ./persona/style.md:/app/app/persona/style.md:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 6

@@ -1,0 +1,117 @@
+<script setup>
+import { onMounted, reactive, ref } from 'vue'
+import { api } from '../api'
+import { useAsync } from '../useAsync'
+
+const { run, loading } = useAsync()
+const data = ref(null)
+const form = reactive({ scene: 'remote', location: '', revision: 0, minutes: 120 })
+const modes = [{ label: '隔着手机', value: 'remote' }, { label: '共同场景', value: 'together' },
+  { label: '待确认', value: 'uncertain' }]
+const states = { pending: '等待', ready: '到了想起的时候', done: '已考虑', cancelled: '已取消' }
+async function load() {
+  const result = await run(() => api.life.companion())
+  if (result) {
+    data.value = result
+    Object.assign(form, { scene: result.state.scene, location: result.state.location, revision: result.state.revision })
+  }
+}
+async function save() {
+  if (await run(() => api.life.scene({ ...form }), { success: '相处场景已更新' })) await load()
+}
+async function undo() {
+  if (await run(() => api.life.undoScene(form.revision), { success: '已恢复对话场景' })) await load()
+}
+async function cancel(id) {
+  if (await run(() => api.life.cancelIntention(id), { success: '已取消，记录保留' })) await load()
+}
+onMounted(load)
+</script>
+
+<template>
+  <n-card title="相处与自己的活动" size="small" style="margin-bottom: 16px">
+    <template #header-extra><n-button size="small" :loading="loading" @click="load">刷新</n-button></template>
+    <template v-if="data">
+      <div class="scene-toolbar">
+        <n-select v-model:value="form.scene" :options="modes" style="width: 150px" aria-label="相处方式" />
+        <n-input v-model:value="form.location" placeholder="已成立的场景地点" style="width: 220px" />
+        <n-input-number v-model:value="form.minutes" :min="5" :max="1440" style="width: 122px" aria-label="有效分钟">
+          <template #suffix>分钟</template>
+        </n-input-number>
+        <n-button size="small" type="primary" secondary :loading="loading" @click="save">纠正场景</n-button>
+        <n-button v-if="data.state.until" size="small" :loading="loading" @click="undo">撤销</n-button>
+      </div>
+      <div class="scene-facts">
+        <span v-if="data.state.until" class="fact-chip">有效至 {{ new Date(data.state.until).toLocaleString() }}</span>
+        <span v-if="data.schedule?.event" class="fact-chip">日程 · {{ data.schedule.event }}（{{ data.schedule.location }}）</span>
+        <span class="fact-chip">回忆方式 · {{ { legacy: '原有召回', ondemand: '按需查阅', hybrid: '按需查阅与自然联想' }[data.memory_mode] }}</span>
+        <span v-if="data.state.activity" class="fact-chip is-accent">{{ data.state.activity }} · {{ data.state.activity_location }}</span>
+      </div>
+      <div v-for="task in data.tasks" :key="task.id" class="task-row">
+        <span>{{ new Date(task.at * 1000).toLocaleString() }} · {{ task.reason }}</span>
+        <n-space align="center" size="small">
+          <n-tag size="small" :bordered="false">{{ states[task.status] || task.status }}</n-tag>
+          <n-button v-if="['pending', 'ready'].includes(task.status)" size="tiny" @click="cancel(task.id)">取消</n-button>
+        </n-space>
+      </div>
+      <n-collapse style="margin-top: 12px">
+        <n-collapse-item v-if="data.memory_mode === 'hybrid' || data.associations?.length"
+                         title="最近带入的自然联想" name="associations">
+          <div v-for="item in data.associations" :key="item.id" class="kv-line">
+            {{ new Date(item.iso).toLocaleString() }} · {{ item.title }}
+          </div>
+          <n-text v-if="!data.associations?.length" depth="3">暂时没有命中明确的往事</n-text>
+        </n-collapse-item>
+        <n-collapse-item title="最近的回忆与判断记录" name="runs">
+          <div v-for="item in data.runs" :key="item.id" class="log-entry">
+            <div class="log-head">{{ item.created_at }} · {{ item.status }} · 输入 {{ item.prompt_tokens }} / 输出 {{ item.completion_tokens }}</div>
+            <div v-for="(step, index) in item.steps" :key="index" class="kv-line">{{ step.tool }} · {{ step.transport || 'local' }} · {{ step.ok ? '成功' : step.code }} · {{ step.elapsed_ms }} ms</div>
+          </div>
+          <n-text v-if="!data.runs.length" depth="3">还没有运行记录</n-text>
+        </n-collapse-item>
+      </n-collapse>
+    </template>
+  </n-card>
+</template>
+
+<style scoped>
+.scene-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.scene-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.fact-chip {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 11px;
+}
+.fact-chip.is-accent {
+  background: var(--tint);
+  border-color: var(--accent-line);
+  color: var(--accent);
+  font-weight: 550;
+}
+.task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+</style>
