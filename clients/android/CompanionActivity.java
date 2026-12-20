@@ -552,6 +552,8 @@ public final class CompanionActivity extends Activity {
                 new LinearLayout.LayoutParams(docLp));
         toolStrip.addView(docBtn, docLp);
         toolStrip.addView(readingBtn, new LinearLayout.LayoutParams(-2, -2));
+        toolStrip.addView(makePillButton("事务", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk")), new LinearLayout.LayoutParams(chipLp));
+        toolStrip.addView(makePillButton("手机闹钟", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> dayClock.show(true)), new LinearLayout.LayoutParams(chipLp));
 
         quotePreview = composerPreview(composer);
         picturePreview = composerPreview(composer);
@@ -1289,6 +1291,8 @@ public final class CompanionActivity extends Activity {
                 quote.optString("snippet", ""), "移除引用", () -> stageQuote(null, false));
         if (focus) draft.requestFocus();
     }
+    private final DayClock dayClock = new DayClock(this);
+
     void openConsole(String hash) {
         if (!peer.pref.contains("token")) { notice("请先在「连接」中扫码配对"); return; }
         Intent intent = new Intent(this, ConsoleActivity.class);
@@ -2431,6 +2435,9 @@ public final class CompanionActivity extends Activity {
 
         updateDestination();
         renderAvatar();
+        for (int i=items.size()-1;i>=0;i--) {
+            if ("assistant".equals(items.get(i).optString("role"))) { dayClock.received(ids.get(i)); break; }
+        }
         // Trigger Live2D reaction when a new assistant message arrives in 主世界
         if ("together".equals(sendScene())) {
             for (int i = items.size() - 1; i >= 0; i--) {
@@ -3529,6 +3536,7 @@ public final class CompanionActivity extends Activity {
     @Override public void onResume() {
         super.onResume();
         foregroundVisible = true;
+        dayClock.show(false);
         nextFeedbackRefresh = 0;
         NotificationManager notifications = getSystemService(NotificationManager.class);
         notifications.cancel(2);

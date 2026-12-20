@@ -13,7 +13,7 @@ from app.llm.output import _extract_json_object
 
 ARTICLE_FILTER = "COALESCE(json_extract(content,'$.source'),'') <> 'shared_document'"
 # Old article rows predate origin tracking. Documents have always been private.
-AUTONOMOUS_FILTER = ARTICLE_FILTER + " AND COALESCE(json_extract(content,'$.origin'),'autonomous')='autonomous'"
+AUTONOMOUS_FILTER = ARTICLE_FILTER + " AND COALESCE(json_extract(content,'$.origin'),'autonomous') IN ('autonomous','chat_curiosity')"
 _PAGE_SEPARATOR = re.compile(r"={7,}")
 _BAILIAN_START = re.compile(r"(?:\A|={7,})\s*The useful information in\s+https?://", re.I)
 _BAILIAN_HEADER = re.compile(

@@ -113,6 +113,12 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
     if not TOOLS[name].allowed(read_only=read_only, has_input=bool(source_text.strip())):
         raise ValueError("当前场景不能调用此工具：只读或缺少本轮用户输入")
     value = TOOLS[name].model.model_validate(args)
+    from app.companion import desk
+    user_words = source_text if scene_evidence is None else scene_evidence
+    if name == "manage_day":
+        if not getattr(stack.settings, "day_assistant_enabled", True):
+            raise ValueError("事务助手已关闭")
+        return desk.apply(stack, conversation, value, now, text=user_words, source=source)
     if isinstance(value, TakePhoto):
         return await _take_photo(value, stack, now, image_gen or getattr(stack, "image_gen", None),
                                  weather or getattr(stack, "weather", None))
@@ -188,7 +194,13 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
 
         return notes(stack, value.query, conversation=conversation)
     origin = "user_request" if source_text.strip() else "contact_assist"
-    if name in {"research_web", "read_interest"} and origin == "contact_assist":
+    if source_text.strip() and (name == "read_interest" or getattr(value, "intent", "") == "curious"):
+        from app.companion import learning
+        origin = "chat_curiosity"
+        block = learning._browse_block(stack, now)
+        if block or getattr(value, "url", ""):
+            raise ValueError(block or "自主查询只用公开主题")
+    if name in {"research_web", "read_interest"} and origin != "user_request":
         from app.companion.initiative import safe_query
         if not safe_query(stack, value.query, now):
             raise ValueError("搜索词可能包含私人信息")
@@ -342,6 +354,9 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
         if at.tzinfo is None or at <= now:
             raise ValueError("时间需要时区且必须在未来；歧义请询问")
 
+        if getattr(getattr(stack, "settings", None), "day_assistant_enabled", False) and re.search(desk.WAKE, value.quote):
+            return desk.apply(stack, conversation, desk.Entry(action="add", kind="wake", title=value.text,
+                              at=value.at, quote=value.quote), now, text=user_words, source=source)
         operation = hashlib.sha256(f"{at.timestamp()}|{value.text}".encode()).hexdigest()
         key = f"companion:reminder:{stack.world_id}:{source}:{operation}"
         with stack.db.write():

@@ -1,6 +1,7 @@
 """Independent opportunities, serialized on the life heartbeat. All times are local."""
 from __future__ import annotations
 
+from app.companion import rhythm
 import hashlib
 import json
 import re
@@ -68,6 +69,8 @@ def _stamp(day, label, n):
 
 def schedule(ctx, now):
     """Stable jitter across restarts. A missed opportunity expires without catch-up bursts."""
+    if rhythm.active(ctx.settings):
+        return []
     settings, clock = ctx.settings, ctx.clock
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     wake, sleep = clock.live_sleep_end, clock.live_sleep_start
@@ -124,7 +127,7 @@ def report(ctx, now):
     slots = schedule(ctx, now) if enabled(ctx) else []
     done = {**state.get("effects", {}), **state.get("done", {})}
     future = [s for s in slots if s["end"] > now.timestamp() and s["key"] not in done]
-    return {"enabled": enabled(ctx), "readChecks": ctx.settings.initiative_read_checks,
+    return {"eventMode": rhythm.active(ctx.settings), "unlimited": rhythm.unlimited(ctx.settings), "enabled": enabled(ctx), "readChecks": ctx.settings.initiative_read_checks,
             "postChecks": ctx.settings.initiative_post_checks,
             "windows": [{"kind": kind, "label": title, "total": len([s for s in slots if s["kind"] == kind]),
                          "checked": len([s for s in slots if s["kind"] == kind and s["key"] in done]),
@@ -306,7 +309,7 @@ async def tick(ctx, now, role):
     if draft and free and not ctx.settings.resource_game_mode and not ctx.moments._posting_block(now):
         status, _ = await share(ctx, now, None)
         return TITLES["moment"] + " · " + status
-    if not enabled(ctx):
+    if not enabled(ctx) or rhythm.active(ctx.settings):
         return
     state = _load(stack)
     stamp = now.timestamp()

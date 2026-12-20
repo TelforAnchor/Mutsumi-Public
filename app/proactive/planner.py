@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from app.companion import rhythm
 import asyncio
 import json
 import random
@@ -156,7 +157,7 @@ class ProactivePlanner:
                 weight=1.0,
             )
 
-        limit = settings.proactive_daily_max if daily_max is None else daily_max
+        limit = rhythm.limit(settings, settings.proactive_daily_max if daily_max is None else daily_max)
         store = (stack or self.memory).store
         sent_today = store.proactive_sent_today(self.clock.day_start_epoch())
         if sent_today >= limit:

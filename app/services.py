@@ -509,6 +509,8 @@ class AppContext:
         partner = self.access.owner()
         if not partner:
             return "没有已绑定的私聊"
+        from app.companion import desk
+        desk.reconcile(self.memory, partner.key, self.clock.now())
         due = due_reminders(self.memory.db, now=self.clock.now(), owner=(partner.world_id, partner.key))
         if not due:
             return "没有到期提醒"
@@ -913,6 +915,8 @@ class AppContext:
                     "已执行后台设定的联系" if outcome.decision.should else outcome.decision.reason
                 )
         from app.companion.initiative import enabled
+        if getattr(self.settings, "event_autonomy_enabled", False):
+            return "联系随真实事件判断"
         if enabled(self):
             return "每日会话由生活主链按浮动机会判断"
         return await self._job_scheduled_proactive()

@@ -71,7 +71,7 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
     targets = context.access.proactive_targets()
     target = next((target for target in targets if target.key == conversation_id), None)
     if target is not None:
-        payload["dailyMax"] = context.access.proactive_quota(target)
+        payload["dailyMax"] = None if payload["initiative"]["unlimited"] else context.access.proactive_quota(target)
     if chain and chain["next_at"] <= now_at.timestamp():
         if not context.settings.proactive_enabled:
             waiting = "主动联系已暂停"
@@ -96,6 +96,8 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
             waiting = "已达今日主动联系额度，等次日恢复"
         elif chain["source"] != "manual" and (autonomy.get("lease_until") or 0) > now_at.timestamp():
             waiting = "自主检定正在进行"
+        elif payload["initiative"]["eventMode"] and chain["source"] != "manual":
+            waiting = "等待新经历、对话或挂念到期"
         else:
             waiting = "等待后台检定"
         payload["contactWaiting"] = waiting
@@ -151,14 +153,16 @@ def reading_status(context: Ctx) -> dict[str, Any]:
     stack, settings, clock = context.memory, context.settings, context.clock
     now = clock.now()
     count, last_read = learning.reading_activity(stack, now)
-    plan = learning.get_reading_plan(stack, now)
+    from app.companion import rhythm
+    plan = (dict(next_at=None, updated_at=None, planned_topic="", reason="随经历判断", phase_label="", status="event")
+            if rhythm.active(settings) else learning.get_reading_plan(stack, now))
     next_at, updated_at = plan["next_at"], plan["updated_at"]
     daily_max = settings.schedule_reading_daily_max
     soft_remaining = learning.cooldown_seconds(stack, now, last_read)
     remaining = 0.0
     if settings.schedule_reading_enabled and daily_max:
         remaining = soft_remaining
-        if count >= daily_max:
+        if count >= daily_max and not rhythm.unlimited(settings):
             tomorrow = clock.start_of_day(now) + timedelta(days=1)
             remaining = max(remaining, tomorrow.timestamp() - now.timestamp())
     rows = stack.db.query(

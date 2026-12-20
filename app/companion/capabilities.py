@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.life.semantic_review import Review
 
 
+from app.companion.desk import Entry
+
+
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -26,6 +29,7 @@ class Search(Arguments):
 
 
 class WebResearch(Arguments):
+    intent: Literal["requested", "curious"] = "requested"
     query: str = Field(min_length=2, max_length=180, description="仅提炼公开主题或待核实的实践问题，省略私人聊天和身份信息")
     url: str = Field(default="", max_length=1500, description="他指定的公开网页，可留空让搜索选择来源")
 
@@ -177,8 +181,12 @@ _CATALOG = (
     ),
     Capability("recall", Search, "read", "回想过去的经历或上一轮谈到的事；在查询中保留日期和具体线索。"),
     Capability("read_study", Search, "read", "按主题关键词翻阅已读网页、精读截图的图面依据和个人理解，以及日程实践记录。时段末的观察不能证明方法有效。聊起读过或试过的事时可核对来源。"),
+    Capability("manage_day", Entry, "write",
+               "个人事务。明确计划可记todo，按要求提取资料只draft；委托提醒reminder、闹钟alarm、叫起床wake、倒计时timer。"
+               "action=add/edit/done/cancel/list，编辑提供完整事项及id，必须引用本轮原话quote，时间含时区。"
+               "想留到以后查用thought。手机pending只是待他确认，不承诺闹钟已设置。", needs_input=True),
     Capability("research_web", WebResearch, "external",
-               "他请你查、给你网页、提起你不熟悉又好奇的事，或近期变化需要查证时，可以自己搜索公开主题。"
+               "他委托查用requested，自己因谈话好奇可立刻搜公开主题，用curious，或先问他、留念头、略过。"
                "只发脱离私人谈话也能理解的关键词。不必逢生词就查；若想告诉他，挑一个有意思的细节即可。"
                "以回执中的来源和时间为据，区分看过资料和亲身做过；查不到就如实说。"),
     Capability(

@@ -1,5 +1,6 @@
 """生活背景、关联回忆与后台自主检定。"""
 
+from app.companion import rhythm
 import asyncio
 import hashlib
 import json
@@ -272,10 +273,14 @@ def _contact_option(ctx, now, *, cooling):
     evaluated = chain["next_evaluation_at"] > now.timestamp()
     due = eligible and chain["source"] != "manual" and (
         ((time_due or caring) and not evaluated) or followups or (tasks and not cooling))
+    if rhythm.active(ctx.settings):
+        # A contact opportunity alone must not seed another periodic browse.
+        due = eligible and chain["source"] != "manual" and (
+            followups or (caring and not evaluated) or not cooling)
     return (target if due else None), {
         "due": bool(due), "low_mood": caring, "low_mood_care_count": chain["low_mood_care_count"], "next_at": datetime.fromtimestamp(chain["next_at"], now.tzinfo).isoformat(),
         "reason": chain["reason"], "last_sent": datetime.fromtimestamp(chain["last_sent"], now.tzinfo).isoformat() if chain["last_sent"] else None,
-        "daily_remaining": quota, "unanswered": chain["unanswered"],
+        "daily_remaining": None if rhythm.unlimited(ctx.settings) else quota, "unanswered": chain["unanswered"],
         "followups": followups[:8], "ready_intentions": tasks,
     }, chain, followups
 
@@ -323,7 +328,21 @@ async def check(ctx, *, now=None):
     )
     signature = [role.key, cursor, []]
     cooling = signature == last.get("signature") and max(last.get("next", 0), last.get("next_evaluation_at", 0)) > now.timestamp()
+    if rhythm.active(settings):
+        signature[-1] = rhythm.signals(stack, now)
+        if signature[-1][0] is None and len(last.get("signature", [])) == 3:
+            prior = last["signature"][-1]
+            if prior:
+                signature[-1][0] = prior[0]
+        retry = (last.get("status") == "deferred" or
+                 (last.get("status") in {"decision_failed", "execution_failed"} and last.get("idle_checks", 0) < 2))
+        cooling = signature == last.get("signature") and not (retry and last.get("next", 0) <= now.timestamp())
     target, contact, chain, followups = _contact_option(ctx, now, cooling=cooling)
+    if rhythm.active(settings) and not target and cooling and chain and last.get("contact_at"):
+        # A specific return chosen during contact can be considered once.
+        when = last["contact_at"]
+        if when == chain["next_at"] and when <= now.timestamp():
+            target, contact, chain, followups = _contact_option(ctx, now, cooling=False)
     if target and contact["low_mood"]:
         from app.proactive.contact import run
         outcome = await run(ctx.proactive, stack, target.key, send=True, expected_version=chain["version"],
@@ -377,14 +396,14 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         window, window_label, _ = learning._next_window(stack, now, earliest, free_only=True)
         recent, _ = history(stack, now)
         hooks = carryover_threads(recent)
-        if target and initiative.enabled(ctx):
+        if target and (initiative.enabled(ctx) or rhythm.active(settings)):
             contact["relationship"] = initiative.relationship(stack, target.key, now)
             contact["scene"] = (getattr(role, "scene", {}) or {}).get("scene")
             contact["mood"] = role.character.mood_text()
             contact["sent_today"] = stack.store.proactive_sent_today(ctx.clock.day_start_epoch(now))
         reading_block = learning._browse_block(stack, now) if settings.life_schedule_enabled else "生活作息已暂停"
         moment_block = ctx.moments._posting_block(now)
-        if initiative.enabled(ctx):
+        if initiative.enabled(ctx) and not rhythm.active(settings):
             if settings.initiative_read_checks:
                 reading_block = "由独立阅读窗口调度"
             if settings.initiative_post_checks:
@@ -403,6 +422,19 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 options.add("post_image")
         if target:
             options.update(("contact_brief", "contact_full"))
+        attention = {}
+        if rhythm.active(settings):
+            from app.companion import desk
+            ctx.moments._ensure_schema()
+            attention = rhythm.context(stack, now)
+            if any(t["kind"] == "thought" for t in attention["挂念和待办"]):
+                options.add("dismiss")
+            if not settings.resource_game_mode and not busy and settings.autonomy_album_enabled:
+                private_life = [e for e in ctx.moments.life_candidates(now)
+                                if e["id"] not in {p["id"] for p in desk.photos(stack)}]
+                if private_life:
+                    attention["可留影"] = private_life[:3]
+                    options.add("keep_photo")
         if options == {"pass", "defer"}:
             action, status, reason = "pass", "skipped", "当前没有可执行的自主动作"
             return action
@@ -422,15 +454,15 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             "上课和排练的打断成本高，普通念头多半 pass 或 defer 到休息窗口。"
             "有特别在意、容易忘或只来得及瞥一眼的细节，可以 capture_note、read_glance，极偶尔 post_brief。"
             "完整阅读、图文发布和长联系通常等有余裕再做。按关注程度、紧迫性与专注度权衡。"
-            "发动态要比较已经发生的生活瞬间和实读感想。以值得留下的具体生活为主，约七成以上是滚动目标，可以零条。"
+            "发动态要比较已经发生的生活瞬间和实读感想。生活和阅读都没有比例要求，可以零条。"
             "发图优先选已有 photo_cue 的 highlight 生活素材。只有文字也可以分享具体的生活瞬间，配图额度只影响 post_image。"
             "已经记入私人生活记录的瞬间，仍可以选择分享给对方。短动态引用素材编号，不预写台词。"
             "当前时段的 micro_hook 是可能惦记的问题，不是已发生事实。所有素材仅供参考。"
             '只输出 JSON：{"action":"pass","next_check_at":null,"next_minutes":null,"topic":"","reason":"","event_id":null,"reading_id":null}。'
             "next_check_at 填带时区的 ISO 时间，或用 next_minutes 填大于 0 且不超过 180 的分钟数。没有固定联系间隔，自行判断何时有话想说。"
             "reason 用一句短语说明取舍，尤其是 pass 或 defer 的原因。"
-            "topic 只填值得记下的念头、具体公开阅读问题或联系缘由，不写发给用户的话。" + (interests.DIRECTION if "interest" in options else ""),
-            {"personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
+            "topic 只填值得记下的念头、具体公开阅读问题或联系缘由，不写发给用户的话。" + (rhythm.DIRECTION if attention else "") + (interests.DIRECTION if "interest" in options else ""),
+            {"attention": attention, "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
              "location": role.character.location, "minutes_left": minutes_left,
              "next_break": {"time": window.isoformat(), "label": window_label},
              "micro_hook": phase.get("micro_hook"), "open_hooks": hooks,
@@ -463,7 +495,19 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         topic = decision.get("topic")
         topic = topic.strip()[:180] if isinstance(topic, str) else ""
         status = "completed"
-        if action == "interest":
+        if action == "keep_photo":
+            ref = decision.get("event_id")
+            if not topic or not initiative.safe_query(stack, topic, current) or not any(e["id"] == ref for e in attention["可留影"]):
+                status, execution_reason = "execution_skipped", "缺少有效的留影来源"
+            else:
+                picture = await ctx.moments._post_picture(current, None, {"image_idea": topic, "wants_image": True},
+                    role.character.mood_text(), role.character.activity, role.character.location)
+                desk.keep_photo(stack, ref, topic, picture, current)
+                execution_reason = "已存私人照片" if picture else "仅留私人构图，未生成照片"
+        elif action == "dismiss":
+            if not desk.close_thought(stack, decision.get("task_id"), current, "cancelled"):
+                status, execution_reason = "execution_skipped", "念头已失效"
+        elif action == "interest":
             if not interests.apply(stack, current, decision.get("goal"), offered=goals):
                 status, execution_reason = "execution_skipped", "目标状态已变、重复或没有相符的经历"
         elif action in {"capture_note", "close_note"}:
@@ -498,6 +542,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 status, execution_reason = "execution_skipped", "搜索词可能包含私人信息"
                 return action
             result = await learning.autonomous_read(stack, role, topic, glance=action == "read_glance", ticket=ticket)
+            if result["ok"] and attention:
+                desk.close_thought(stack, decision.get("task_id"), current, "done")
             if not result["ok"]:
                 status = "execution_skipped" if result["status"] == "skipped" else "execution_failed"
                 execution_reason = result["reason"]
@@ -572,7 +618,18 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 idle = last.get("idle_checks", 0) if signature == last.get("signature") else 0
                 idle = idle + 1 if status != "completed" or (target and not handled_contact) else 0
                 evaluation = ctx.clock.now().timestamp() + evaluation_delay(idle - 1) if idle else 0
-                db.set_meta(key, json.dumps({"signature": signature, "next": next_at.timestamp(), "action": action,
+                if rhythm.active(settings):
+                    # Consume changes caused by the action itself, never a new user event.
+                    if action in {"dismiss", "read_glance", "read_full"}:
+                        from app.companion import desk
+                        signature[-1][1] = desk.trigger(stack, now)
+                    if action in {"capture_note", "interest"}:
+                        signature[1] = db.scalar("SELECT COALESCE(MAX(id),0) FROM life_events WHERE kind IN "
+                            "('personal_moment','meal_detail','practice_finished') AND json_extract(details_json,'$.world_id')=?",
+                            (stack.world_id,))
+                contact_at = (outcome.details or {}).get("nextAt") if handled_contact else None
+                contact_at = datetime.fromisoformat(contact_at).timestamp() if isinstance(contact_at, str) else None
+                db.set_meta(key, json.dumps({"contact_at": contact_at, "signature": signature, "next": next_at.timestamp(), "action": action,
                                              "next_evaluation_at": evaluation, "idle_checks": idle,
                                              "at": now.isoformat(), "reason": reason, "status": status,
                                              "execution_reason": execution_reason}, ensure_ascii=False))

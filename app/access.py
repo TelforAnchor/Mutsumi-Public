@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from app.companion import rhythm
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -136,7 +137,7 @@ class AccessControl:
 
     def proactive_quota(self, contact: Contact) -> int:
         """这个对象每天最多被主动找几次。0 表示用全局值。"""
-        return contact.proactive_daily_max or self.settings.proactive_daily_max
+        return rhythm.limit(self.settings, contact.proactive_daily_max or self.settings.proactive_daily_max)
 
     def stack_for(self, world_id: str) -> MemoryStack:
         return self.memory.for_world(world_id)

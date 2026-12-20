@@ -113,6 +113,15 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("llm_embedding_model", "向量化 · 模型名", hint="不配也能跑，但记忆召回质量会下降。"),
             ConfigField("document_study_enabled", "收到文本文档时自动精读", type="bool"),
             ConfigField("screenshot_study_enabled", "明确请求时精读截图", type="bool", hint="普通图片按原方式回应。最近几张来图暂存供回看；精读后的原图、网页依据和个人理解可在阅读与实践查阅。"),
+            ConfigField("event_autonomy_enabled", "随经历自主决定阅读、动态和联系", type="bool"),
+            ConfigField("autonomy_limits_enabled", "启用应急日上限（沿用三项原上限）", type="bool"),
+            ConfigField("autonomy_album_enabled", "允许用已有配图预算留私人照片", type="bool"),
+            ConfigField("autonomy_curiosity", "好奇心", type="number", minimum=1, maximum=5),
+            ConfigField("autonomy_depth", "阅读深度", type="number", minimum=1, maximum=5),
+            ConfigField("autonomy_share", "公开分享倾向", type="number", minimum=1, maximum=5),
+            ConfigField("autonomy_care", "主动关心倾向", type="number", minimum=1, maximum=5),
+            ConfigField("day_assistant_enabled", "对话事务助手", type="bool"),
+            ConfigField("day_infer_enabled", "从明确计划自动记普通待办", type="bool"),
             ConfigField("initiative_enabled", "自然亲密与独立探索", type="bool",
                         hint="伴侣模式下，阅读、动态与联系分别判断。原定时会话改为浮动机会，仍可保持沉默。"),
             ConfigField("initiative_read_checks", "每日好奇心机会", type="number", minimum=0, maximum=16,
@@ -1094,6 +1103,15 @@ class Settings(BaseSettings):
     proactive_tick_minutes: int = 20
     proactive_schedule_enabled: bool = False
     proactive_schedule_times: str = ""
+    event_autonomy_enabled: bool = False
+    autonomy_limits_enabled: bool = False
+    autonomy_album_enabled: bool = True
+    autonomy_curiosity: int = Field(3, ge=1, le=5)
+    autonomy_depth: int = Field(3, ge=1, le=5)
+    autonomy_share: int = Field(2, ge=1, le=5)
+    autonomy_care: int = Field(4, ge=1, le=5)
+    day_assistant_enabled: bool = True
+    day_infer_enabled: bool = True
     initiative_enabled: bool = False
     initiative_read_checks: int = Field(8, ge=0, le=16)
     initiative_post_checks: int = Field(6, ge=0, le=10)

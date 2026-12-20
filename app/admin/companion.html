@@ -846,6 +846,7 @@ input[type="checkbox"] {
     <div class="controls">
       <button id="searchToggle" type="button" aria-controls="searchBar" aria-expanded="false">搜索</button>
       <button id="life">日程</button>
+      <button id="daybook">事务</button>
       <button id="tools">设备与渠道</button>
     </div>
     <div id="searchBar" class="search-bar" role="search" hidden>
@@ -3074,6 +3075,9 @@ if (["remote", "together"].includes(recoveredInput?.scene)) selectView(recovered
 resume();
 setInterval(refresh, 1000);
 setInterval(refreshStatus, 4000);
+</script>
+<script>
+document.getElementById('daybook').onclick = () => window.open('/#desk', '_blank', 'noopener');
 </script>
 </body>
 </html>

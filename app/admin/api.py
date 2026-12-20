@@ -82,6 +82,8 @@ def register_admin_routes(app: FastAPI) -> None:
     from app.admin.watch_api import router as watch_router
 
     app.include_router(router)
+    from app.admin.desk_api import router as desk_router
+    app.include_router(desk_router)
     app.include_router(watch_router)
     app.include_router(image_gen_router)
     app.include_router(moments_router)

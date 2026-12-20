@@ -702,12 +702,16 @@ class DialogPipeline:
             if phase_id and director_role.availability in {"free", "break"}:
                 current_detail = next((line for line in daily_context(stack, director_role).splitlines()
                                        if line.startswith(f"{phase_id} ") and "进行中" in line), "")
+            from app.companion import desk
+            card = compiler.director_view(stack.db, stack.world_id, self.clock.now())
+            if getattr(self.settings, "day_assistant_enabled", False):
+                card = {**(card or {}), "daybook": desk.brief(stack, self.clock.now())}
             raw_plan, habits = await asyncio.gather(
                 director.direct(
                     self.models, self.settings, turn, role=director_role, frame=frame, current_detail=current_detail,
                     entry=entry_hint, quote=quoted_hint, screen=self.screen if turn.screen_invited else None,
                     residence=_comp_state.residence_context(stack),
-                    working_card=compiler.director_view(stack.db, stack.world_id, self.clock.now()),
+                    working_card=card,
                 ),
                 _pick_habits(),
             )

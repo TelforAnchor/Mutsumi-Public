@@ -63,6 +63,8 @@ def moments_status(context: Ctx) -> dict:
     budget = images.usage_today(now) if images and settings.moments_auto_image else {}
     image_status = ("配图额度可用" if budget.get("canAutoGenerate") else budget.get("blockReason") or "未启用配图")
     return {
+        "eventMode": settings.event_autonomy_enabled,
+        "unlimited": settings.event_autonomy_enabled and not settings.autonomy_limits_enabled,
         "enabled": settings.moments_enabled,
         "dailyMax": settings.moments_daily_max,
         "cooldownHours": settings.moments_cooldown_hours,

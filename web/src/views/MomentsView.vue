@@ -320,13 +320,13 @@ onUnmounted(() => {
           </label>
         </div>
         <n-form class="number-grid" label-placement="top" size="small">
-          <n-form-item v-for="field in numbers" :key="field.key" :label="field.label">
+          <n-form-item v-for="field in numbers.filter(f => !status.eventMode || !['dailyMax', 'cooldownHours'].includes(f.property))" :key="field.key" :label="field.label">
             <n-input-number v-model:value="form[field.key]" :min="field.min" :max="field.max"
               :precision="0" :disabled="!!action" :aria-label="field.label" />
           </n-form-item>
         </n-form>
         <div class="action-row">
-          <span class="muted">小睦今日已发 {{ status.postedToday }} / {{ status.dailyMax }} 条</span>
+          <span class="muted">小睦今日已发 {{ status.postedToday }} / {{ status.unlimited ? '不限' : status.dailyMax }} 条</span>
           <n-button size="small" type="primary" :loading="action === 'config'"
             :disabled="!dirty || !!action" @click="saveConfig">
 保存设置
@@ -334,20 +334,21 @@ onUnmounted(() => {
         </div>
       </n-card>
       <n-card size="small" title="自主发布">
-        <p v-if="status.independent">空闲时会单独翻看近期经历，决定是否发布。可在「主动消息」调整选材机会并查看每次执行结果。</p>
+        <p v-if="status.eventMode">随经历决定是否分享，也可以留在 <a href="#desk">私人相册</a>。</p>
+        <p v-else-if="status.independent">空闲时会单独翻看近期经历，决定是否发布。可在「主动消息」调整选材机会并查看每次执行结果。</p>
         <p v-else>自主检定结合活动与素材决定是否发布。</p>
         <p class="muted">可用生活素材 {{ status.candidates ?? 0 }} 条 · {{ status.imageStatus }}</p>
         <n-space>
           <n-tag size="small">近 28 天 · 生活 {{ status.sourceStats28Days?.life ?? '—' }} 条</n-tag>
           <n-tag size="small">阅读 {{ status.sourceStats28Days?.reading ?? '—' }} 条</n-tag>
-          <n-tag size="small">软冷却剩余 {{ status.softCooldownMinutes ?? '—' }} 分钟</n-tag>
+          <n-tag v-if="!status.eventMode" size="small">软冷却剩余 {{ status.softCooldownMinutes ?? '—' }} 分钟</n-tag>
         </n-space>
         <p v-if="status.locationProjection?.mode === 'model_opt_in'" class="muted">定位投影 · 小睦选择公开定位时，系统填入发布当下的实时地点。</p>
         <div class="trigger-row">
           <n-select v-model:value="triggerKind" size="small" :options="triggerKinds" aria-label="发布类型" :disabled="!!action" />
           <n-input v-model:value="triggerTopic" size="small" placeholder="想法（选填）" maxlength="180" :disabled="!!action" />
           <n-button size="small" secondary type="primary" :loading="action === 'trigger'"
-            :disabled="!!action || !status.enabled || !status.dailyMax" @click="trigger">
+            :disabled="!!action || !status.enabled || (!status.unlimited && !status.dailyMax)" @click="trigger">
 让小睦现在发一条
 </n-button>
         </div>

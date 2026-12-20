@@ -1,0 +1,145 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { api } from '../api'
+
+let saved = {}
+const data = ref(null), prefs = ref({}), busy = ref(false), info = ref(''), filter = ref('open')
+const kinds = { todo: '待办', reminder: '睦提醒', alarm: '手机闹钟', wake: '叫起床 · 双提醒', timer: '倒计时', thought: '她的念头' }
+const owners = { me: '我的', her: '她的', shared: '一起', help: '托她帮忙' }
+const repeats = { once: '单次', daily: '每天', weekdays: '周一至周五', weekly: '每周' }
+const states = { draft: '待核对', active: '进行中', done: '已完成', cancelled: '已取消', elapsed: '时间已过', pending: '等待手机打开时钟', requested: '已请求时钟，待人工核实', confirmed: '已由你确认', failed: '未设置，可重试', expired: '已过期' }
+const levels = { curiosity: '好奇心', depth: '阅读深度', share: '分享动态', care: '主动关心' }
+const switches = { schedule_reading_enabled: '自主阅读', moments_enabled: '空间动态', proactive_enabled: '主动联系', autonomy_album_enabled: '私人留影', autonomy_limits_enabled: '启用应急日上限' }
+const blank = () => ({ title: '', kind: 'todo', owner: 'me', repeat: 'once', at: '', punctual: false })
+const form = ref(blank()), minutes = ref(10)
+const open = r => ['active','draft'].includes(r.status)
+const items = computed(() => (data.value?.items || []).filter(r => filter.value === 'all' ||
+  (filter.value === 'open' ? open(r) || r.check_clock : filter.value === 'phone' ? r.device || r.check_clock : r.kind === 'thought')))
+const date = s => s && new Date(s).toLocaleString('zh-CN', { hour12: false })
+const local = s => s && new Date(+new Date(s) - new Date(s).getTimezoneOffset()*60000).toISOString().slice(0,16)
+async function run(task, note = '') {
+  if (busy.value) return
+  busy.value = true
+  info.value = ''
+  try {
+    if (task) await task()
+    data.value = await api.desk.get()
+    saved = data.value.settings
+    prefs.value = { ...saved }
+    info.value = note
+  } catch (e) { info.value = e.message } finally { busy.value = false }
+}
+function edit(r) {
+  form.value = { ...Object.fromEntries(Object.keys(blank()).map(k => [k,r[k]])), id:r.id, revision:r.revision, at:local(r.at), draft:r.status==='draft' }
+  if (r.kind === 'timer') minutes.value = Math.max(1, Math.ceil((Date.parse(r.at)-Date.now())/60000))
+  document.querySelector('#deskTitle')?.focus()
+}
+function submit() {
+  const { draft, ...payload } = form.value
+  payload.action = draft ? 'activate' : payload.id ? 'edit' : 'add'
+  if (payload.kind === 'timer') {
+    payload.at = new Date(Date.now()+minutes.value*60000).toISOString()
+    payload.repeat = 'once'
+  } else if (payload.at) payload.at = new Date(payload.at).toISOString()
+  run(async () => { await api.desk.update(payload); form.value = blank() }, '已保存。手机响铃需在安卓「手机闹钟」核对。')
+}
+function mark(r, action) {
+  const body = { id:r.id, revision:r.revision }
+  run(() => ['done','cancel'].includes(action) ? api.desk.update({ ...body, action }) : api.desk.device({ ...body, state: action }))
+}
+async function photo(key) {
+  try {
+    const url = URL.createObjectURL(await api.imageGenAsset('/api/image-gen/picture/'+encodeURIComponent(key)))
+    const a = document.createElement('a')
+    a.href = url
+    a.target = '_blank'
+    a.rel = 'noopener'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  } catch (e) { info.value = e.message }
+}
+onMounted(() => run())
+</script>
+
+<template>
+  <main class="daybook">
+    <header><h2>事务与自主生活</h2><button :disabled="busy" @click="run()">刷新</button></header>
+    <p v-if="info" role="status">{{ info }}</p>
+    <div v-if="data" class="columns">
+      <section>
+        <h3>{{ form.draft ? '核对并启用' : form.id ? '修改事项' : '记下一件事' }}</h3>
+        <form @submit.prevent="submit">
+          <input id="deskTitle" v-model.trim="form.title" placeholder="例如，周末一起选花盆" required maxlength="160">
+          <select v-model="form.kind" aria-label="方式"><option v-for="(label,k) in kinds" :key="k" :value="k">{{ label }}</option></select>
+          <select v-model="form.owner" aria-label="归属"><option v-for="(label,k) in owners" :key="k" :value="k">{{ label }}</option></select>
+          <template v-if="form.kind !== 'timer'">
+            <input v-model="form.at" type="datetime-local" aria-label="本机时间" :required="!['thought','todo'].includes(form.kind) || form.repeat !== 'once'">
+            <select v-model="form.repeat" aria-label="重复"><option v-for="(label,k) in repeats" :key="k" :value="k">{{ label }}</option></select>
+          </template>
+          <label v-else><input v-model.number="minutes" type="number" min="1" max="1440" required> 分钟</label>
+          <label v-if="form.kind === 'reminder'"><input v-model="form.punctual" type="checkbox">准时打断睡眠</label>
+          <button class="primary" :disabled="busy">{{ form.draft ? '确认启用' : '保存' }}</button>
+          <button v-if="form.id" type="button" @click="form=blank()">放弃修改</button>
+        </form>
+        <p>使用本机时间。普通提醒等她醒来，叫起床会准时提醒。手机响铃需在 App 打开系统时钟并保存。修改或取消后，请核对旧闹钟。</p>
+        <nav><button v-for="(label,k) in {open:'当前',phone:'手机',thought:'念头',all:'全部'}" :key="k" :class="{primary:filter===k}" @click="filter=k">{{ label }}</button></nav>
+        <p v-if="!items.length">这里还没有事项。</p>
+        <article v-for="r in items" :key="r.id">
+          <strong>{{ r.title }}</strong>
+          <p>{{ owners[r.owner] }} · {{ kinds[r.kind] }} · {{ states[r.status] }} {{ date(r.at) }} {{ repeats[r.repeat] }}</p>
+          <small v-if="r.quote">依据 · {{ r.quote }}</small>
+          <p v-if="r.device && open(r)">{{ states[r.device] }}</p>
+          <nav v-if="open(r)">
+            <button @click="edit(r)">{{ r.status==='draft'?'核对':'编辑 / 改期' }}</button>
+            <button v-if="r.status==='active'" @click="mark(r,'done')">完成</button>
+            <button @click="mark(r,'cancel')">取消</button>
+            <template v-if="r.device==='requested'">
+              <button @click="mark(r,'confirmed')">我已核实保存</button><button @click="mark(r,'failed')">没有设置</button>
+            </template>
+          </nav>
+          <p v-if="r.check_clock">旧闹钟请在系统时钟手动检查 <button @click="mark(r,'checked')">已处理</button></p>
+        </article>
+      </section>
+      <aside>
+        <section>
+          <h3>相处节奏</h3>
+          <label><input v-model="prefs.event_autonomy_enabled" type="checkbox">随经历自主决定</label>
+          <p>{{ prefs.event_autonomy_enabled ? '对话结束、生活变化或挂念到期时才考虑。可以只读不说，不追补次数。' : '沿用原来的独立窗口与每日限制。' }}</p>
+          <template v-if="prefs.event_autonomy_enabled">
+            <label v-for="(v,k) in levels" :key="k" class="level">{{ v }} <input v-model.number="prefs['autonomy_'+k]" type="range" min="1" max="5"> {{ prefs['autonomy_'+k] }}</label>
+            <label v-for="(v,k) in switches" :key="k"><input v-model="prefs[k]" type="checkbox">{{ v }}</label>
+            <p>倾向从弱到强，不要求凑数。私人留影沿用动态配图开关和生图预算。关闭应急上限后仍可能产生联网及模型费用。</p>
+            <div v-if="prefs.autonomy_limits_enabled">
+              <label>阅读 <input v-model.number="prefs.schedule_reading_daily_max" type="number" min="0" max="10"></label>
+              <label>动态 <input v-model.number="prefs.moments_daily_max" type="number" min="0" max="8"></label>
+              <label>联系 <input v-model.number="prefs.proactive_daily_max" type="number" min="0"></label>
+            </div>
+          </template>
+          <label><input v-model="prefs.day_assistant_enabled" type="checkbox">对话事务助手</label>
+          <label><input v-model="prefs.day_infer_enabled" type="checkbox">从明确计划自动记普通待办</label>
+          <button class="primary" :disabled="busy" @click="run(()=>api.config.save(Object.fromEntries(Object.entries(prefs).filter(([k,v]) => saved[k] !== v))),'偏好已保存')">保存偏好</button>
+          <article v-if="data.last.at"><small>最近一次判断 · {{ date(data.last.at) }}</small><p>{{ data.last.reason }} {{ data.last.execution_reason }}</p></article>
+        </section>
+        <section>
+          <h3>私人相册</h3><p v-if="!data.photos.length">她选择私下留下的构图与照片会出现在这里。</p>
+          <article v-for="p in data.photos" :key="p.id">{{ p.idea }}<p>{{ date(p.at) }} <button v-if="p.picture" @click="photo(p.picture)">查看照片</button><span v-else>仅构图</span></p></article>
+        </section>
+      </aside>
+    </div>
+  </main>
+</template>
+
+<style scoped>
+.daybook{max-width:1200px;margin:auto;line-height:1.65;overflow-wrap:anywhere}
+header,form,nav,.level{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.level{justify-content:space-between}
+.columns{display:grid;grid-template-columns:1.55fr 1fr;align-items:start;gap:16px}
+section{min-width:0;padding:20px;border:1px solid #829b8b44;background:#fffefa;border-radius:16px;margin-bottom:14px}
+h3{margin:0 0 14px}p,small{color:#586e62;font-size:14px;margin:8px 0}
+button,input,select{font:inherit;color:inherit;border:1px solid #829b8b66;background:white;border-radius:9px;padding:5px 10px;max-width:100%;box-sizing:border-box;accent-color:#38604e}
+button{cursor:pointer}button:hover,.primary{background:#345747;color:white}
+label{display:inline-flex;align-items:center;gap:5px;margin:5px 10px 8px 0}
+.level{display:flex}input[type=number]{width:80px}
+#deskTitle{width:100%}article{border-top:1px solid #829b8b44;margin-top:16px;padding-top:12px}
+@media(max-width:850px){.columns{grid-template-columns:1fr}section{padding:14px}}
+</style>

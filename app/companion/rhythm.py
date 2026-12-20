@@ -1,0 +1,50 @@
+"""Event-driven attention. No daily targets, make-up rounds or automatic shares."""
+import json
+
+
+def active(settings):
+    return bool(getattr(settings, "event_autonomy_enabled", False))
+
+
+def unlimited(settings):
+    return active(settings) and not getattr(settings, "autonomy_limits_enabled", False)
+
+
+def limit(settings, configured):
+    return 2**31 - 1 if unlimited(settings) else configured
+
+
+def signals(stack, now):
+    from app.companion import desk
+    row = stack.db.query_one(
+        "SELECT id,epoch FROM messages WHERE world_id=? AND role='user' ORDER BY id DESC LIMIT 1",
+        (stack.world_id,))
+    # A conversation is one event once it quiets down, not one per bubble.
+    settled = row["id"] if row and now.timestamp() - row["epoch"] >= 300 else None
+    return [settled, desk.trigger(stack, now)]
+
+
+def context(stack, now):
+    from app.companion import desk
+    settings = stack.settings
+    posts = [dict(row) for row in stack.db.query(
+        "SELECT substr(text,1,100) AS text,source_kind,created_at FROM moments_posts "
+        "WHERE world_id=? AND author='assistant' AND deleted=0 ORDER BY id DESC LIMIT 4", (stack.world_id,))]
+    for row in posts:
+        row["minutes_ago"] = int((now.timestamp() - row.pop("created_at")) / 60)
+    last = json.loads(stack.db.get_meta(f"autonomy:{stack.world_id}") or "{}")
+    return {"倾向1到5": {k: getattr(settings, "autonomy_" + k) for k in ("curiosity","depth","share","care")},
+            "近几条动态": posts, "上次选择": [last.get("action"), last.get("reason")],
+            "挂念和待办": desk.brief(stack, now), "私人留影": desk.photos(stack)[:3]}
+
+
+DIRECTION = (
+    "倾向是偏好，没有数量、比例、打卡或补发目标。先问这次有什么变化，没变化可以安静。"
+    "好奇和想告诉他是两件事。可以浅看后放下，有具体疑问再深读，读过不必分享。"
+    "有能接住他近况、今天在意的事或想陪他的理由，可主动多走一步，记得重要事情过后轻声问问。"
+    "不要把待办说成已发生，不催进度或接连追问。看最近动态和未回复，刚说过就给他留些空间。"
+    "只想告诉他就选联系，同处用眼前的动作和话。只有自己也想公开留下才发动态，换渠道复述没有意义。"
+    "想私下留个画面可用 keep_photo，引用生活 event_id 并在 topic 给出不含他的构图。"
+    "挂念中的 thought 可在 read_glance/read_full 附 task_id，或 dismiss 想通放下。"
+    "没有具体原因就 pass，确实想稍后再看才 defer。"
+)

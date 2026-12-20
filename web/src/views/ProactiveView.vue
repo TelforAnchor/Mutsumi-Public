@@ -277,7 +277,7 @@ onUnmounted(() => {
                     aria-label="主动联系" @update:value="toggleContact" />
           主动联系
         </label>
-        <span class="kv-line">今日已发 {{ status?.sentToday ?? 0 }} 次 · 每日上限 {{ status?.dailyMax ?? '—' }} 次</span>
+        <span class="kv-line">今日已发 {{ status?.sentToday ?? 0 }} 次 · {{ status?.initiative?.unlimited ? '不设日上限' : '每日上限 ' + (status?.dailyMax ?? '—') + ' 次' }}</span>
       </div>
       <n-space class="contact-actions">
         <n-button size="small" type="primary" :disabled="!status?.conversationId" :loading="loading" @click="sendNow">现在考虑联系</n-button>
@@ -288,14 +288,15 @@ onUnmounted(() => {
       <section v-if="status && (status.mode === 'contact_chain' || chain?.next_at)" class="proactive-section">
         <h3>下次联系 <small v-if="chain?.source === 'manual'" class="muted">后台设定</small></h3>
         <dl class="summary-grid">
-          <div><dt>下次联系时间</dt><dd>{{ chain?.next_at ? entryTime(status.nextAt || chain.next_at) : '等待建立主链' }}</dd></div>
+          <div v-if="status.initiative?.eventMode && chain?.source !== 'manual'"><dt>下次判断</dt><dd>随新经历或挂念</dd></div>
+          <div v-else><dt>下次联系时间</dt><dd>{{ chain?.next_at ? entryTime(status.nextAt || chain.next_at) : '等待建立主链' }}</dd></div>
           <div><dt>理由</dt><dd>{{ chain?.reason || status.nextReason || '—' }}</dd></div>
           <div><dt>上次主动发出时间</dt><dd>{{ entryTime(chain?.last_sent) }}</dd></div>
           <div><dt>连续未回</dt><dd>{{ chain?.unanswered ?? status.unanswered ?? 0 }} 次</dd></div>
         </dl>
         <p v-if="status.contactWaiting" class="entry-text muted">已到点 · {{ status.contactWaiting }}</p>
         <p v-if="chain?.last_decision" class="entry-text muted">最近判断 · {{ chain.last_decision }}</p>
-        <p v-if="status.mode === 'contact_chain'" class="entry-text muted">联系间隔由她自行决定。睡眠和每日额度仍生效。</p>
+        <p v-if="status.mode === 'contact_chain'" class="entry-text muted">联系由她自行决定，仍会顾及睡眠和未回复的消息。</p>
         <p v-else-if="status.minimumIntervalMinutes" class="entry-text muted">两次联系至少间隔 {{ status.minimumIntervalMinutes }} 分钟，未回复会逐渐放缓。</p>
       </section>
 
@@ -333,7 +334,11 @@ onUnmounted(() => {
         </form>
         <p class="page-hint entry-text">使用 {{ status.timezone }} 时区。到点直接进入联系判断，仍会检查睡眠、对话状态和渠道。</p>
       </section>
-      <section v-if="initiativeDraft && status?.initiative" class="proactive-section">
+      <section class="proactive-section">
+        <h3><a href="#desk">事务与自主生活 →</a></h3>
+        <p v-if="status?.initiative?.eventMode">随对话、日程和挂念判断，取消每日机会与补检。{{ status.initiative.unlimited ? '不设日上限' : '应急上限已开启' }}。定期约定照常执行。</p>
+      </section>
+      <section v-if="initiativeDraft && status?.initiative && !status.initiative.eventMode" class="proactive-section">
         <h3>自然亲密与独立探索</h3>
         <form class="contact-form" @submit.prevent="saveInitiative">
           <n-switch v-model:value="initiativeDraft.initiative_enabled" aria-label="自然亲密与独立探索" />
@@ -359,7 +364,7 @@ onUnmounted(() => {
           </details>
         </template>
       </section>
-      <section v-if="scheduleDraft" class="proactive-section">
+      <section v-if="scheduleDraft && !status?.initiative?.eventMode" class="proactive-section">
         <h3>{{ status?.initiative?.enabled ? '每日联系机会' : '每日定时会话' }}</h3>
         <form class="contact-form" @submit.prevent="saveSchedule">
           <n-switch v-model:value="scheduleDraft.enabled" aria-label="启用每日定时会话" />
@@ -437,10 +442,10 @@ onUnmounted(() => {
         <dl class="summary-grid">
           <div>
             <dt>今日已自主阅读</dt>
-            <dd>{{ readingStatus.readToday }} / {{ readingStatus.dailyMax }} 次</dd>
-            <small v-if="readingStatus.dailyMax === 0">已暂停自动阅读</small>
+            <dd>{{ readingStatus.readToday }} / {{ status?.initiative?.unlimited ? '不限' : readingStatus.dailyMax }} 次</dd>
+            <small v-if="!status?.initiative?.unlimited && readingStatus.dailyMax === 0">已暂停自动阅读</small>
           </div>
-          <div>
+          <div v-if="!status?.initiative?.eventMode">
             <dt>阅读软冷却剩余</dt>
             <dd>{{ readingStatus.softCooldownMinutes ?? readingStatus.cooldownRemainingMinutes }} 分钟</dd>
             <small v-if="!readingStatus.enabled">总开关已关闭</small>
@@ -465,11 +470,11 @@ onUnmounted(() => {
               <n-form-item label="自由时段小事开关">
                 <n-switch v-model:value="readingSettings.schedule_free_moment_enabled" aria-label="自由时段小事开关" :disabled="loading" />
               </n-form-item>
-              <n-form-item label="自主阅读软冷却下限（小时，0=无下限）">
+              <n-form-item v-if="!status?.initiative?.eventMode" label="自主阅读软冷却下限（小时，0=无下限）">
                 <n-input-number v-model:value="readingSettings.schedule_reading_cooldown_hours" :min="0" :max="168" :precision="0"
                                 :input-props="{ 'aria-label': '自主阅读软冷却下限（小时，0=无下限）' }" :disabled="loading" />
               </n-form-item>
-              <n-form-item label="每日阅读上限">
+              <n-form-item v-if="!status?.initiative?.eventMode" label="每日阅读上限">
                 <n-input-number v-model:value="readingSettings.schedule_reading_daily_max" :min="0" :max="10" :precision="0"
                                 :input-props="{ 'aria-label': '每日阅读上限' }" :disabled="loading" />
               </n-form-item>

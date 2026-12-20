@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.companion import rhythm
 import asyncio
 import json
 import random
@@ -417,7 +418,7 @@ class MomentsService:
         return {**normalize_reading_record(row), "location": row["location"] or ""} if row else None
 
     def _enabled(self) -> bool:
-        return self.settings.moments_enabled and self.settings.moments_daily_max > 0
+        return self.settings.moments_enabled and rhythm.limit(self.settings, self.settings.moments_daily_max) > 0
 
     def life_candidates(self, now: datetime) -> list[dict]:
         return [{**dict(row), "highlight": bool(row["highlight"])} for row in self.db.query(
@@ -471,6 +472,8 @@ class MomentsService:
                     and images.usage_today(now)["canAutoGenerate"])}
 
     def _cooldown_end(self, latest: float | None) -> float:
+        if rhythm.active(self.settings):
+            return 0
         return latest + self.settings.moments_cooldown_hours * 3600 if latest is not None else 0
 
     def cooldown_minutes(self, now: datetime) -> int:
@@ -488,7 +491,7 @@ class MomentsService:
         with self.db.write():
             count, latest = self._activity(now)
             earliest = max(now, datetime.fromtimestamp(self._cooldown_end(latest), now.tzinfo))
-            quota_hit = count >= self.settings.moments_daily_max
+            quota_hit = count >= rhythm.limit(self.settings, self.settings.moments_daily_max)
             if quota_hit:
                 earliest = max(earliest, self.clock.start_of_day(now) + timedelta(days=1))
 
@@ -576,7 +579,7 @@ class MomentsService:
         if self.clock.moment(now).is_sleeping:
             return "小睦正在睡觉"
         count, latest = self._activity(now)
-        if count >= self.settings.moments_daily_max:
+        if count >= rhythm.limit(self.settings, self.settings.moments_daily_max):
             return "已达到今日动态上限"
         if now.timestamp() < self._cooldown_end(latest):
             return "还在发动态的冷却时间内"

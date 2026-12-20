@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.companion import rhythm
 import asyncio
 import json
 import math
@@ -142,6 +143,8 @@ def reading_activity(stack, now) -> tuple[int, float | None]:
 
 
 def cooldown_seconds(stack, now, last_read_at: float | None) -> float:
+    if rhythm.active(stack.settings):
+        return 0
     settings = stack.settings
     cooldown_hours = max(0, int(getattr(settings, "schedule_reading_cooldown_hours", 0)))
     interval = cooldown_hours * 3600
@@ -172,7 +175,7 @@ def study_result(status: str, reason: str = "", reading: dict | None = None) -> 
 
 def _browse_block(stack, now) -> str:
     settings = stack.settings
-    daily_max = int(getattr(settings, "schedule_reading_daily_max", 4))
+    daily_max = rhythm.limit(settings, int(getattr(settings, "schedule_reading_daily_max", 4)))
     if not settings.schedule_reading_enabled or daily_max <= 0:
         return "自动阅读已暂停"
     count, last_read = reading_activity(stack, now)
@@ -258,7 +261,7 @@ def repeated_topic(stack, query, now):
 
 def ensure_reading_plan(stack, now, *, force_refresh: bool = False) -> dict:
     settings = stack.settings
-    daily_max = int(getattr(settings, "schedule_reading_daily_max", 4))
+    daily_max = rhythm.limit(settings, int(getattr(settings, "schedule_reading_daily_max", 4)))
     if not settings.schedule_reading_enabled or daily_max <= 0:
         return {"status": "paused", "next_at": None, "planned_topic": "", "reason": "",
                 "phase_label": "", "updated_at": None}
@@ -389,7 +392,7 @@ async def study(stack, now, *, force: bool = False, topic: str = "") -> dict:
     moment_key = ""
     if not force:
         blocked = _browse_block(stack, now)
-        if getattr(settings, "initiative_enabled", False) and settings.initiative_read_checks:
+        if getattr(settings, "initiative_enabled", False) and settings.initiative_read_checks and not rhythm.active(settings):
             blocked = "由独立阅读窗口调度"
         if plan["next_at"] is not None:
             remaining = math.ceil((plan["next_at"] - now.timestamp()) / 60)
@@ -504,7 +507,7 @@ async def autonomous_read(stack, role, topic: str, *, glance: bool, ticket=None)
     if blocked := _browse_block(stack, now):
         return study_result("skipped", blocked)
     topic = topic.strip()
-    if not 2 <= len(topic) <= 180 or repeated_topic(stack, topic, now):
+    if not 2 <= len(topic) <= 180 or (not rhythm.active(stack.settings) and repeated_topic(stack, topic, now)):
         return study_result("skipped", "缺少未查过的具体问题")
     from app.companion.initiative import safe_query
     if not safe_query(stack, topic, now):

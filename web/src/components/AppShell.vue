@@ -25,6 +25,7 @@ import MainArcsView from '../views/MainArcsView.vue'
 import AdaptationView from '../views/AdaptationView.vue'
 import PersonaView from '../views/PersonaView.vue'
 import RecallView from '../views/RecallView.vue'
+import DeskView from '../views/DeskView.vue'
 import ProactiveView from '../views/ProactiveView.vue'
 import ModelsView from '../views/ModelsView.vue'
 import BackupsView from '../views/BackupsView.vue'
@@ -55,6 +56,7 @@ const VIEWS = {
   'watch': { label: '陪伴模式', comp: WatchView },
   'main-arcs': { label: '主线与世界底账', comp: MainArcsView },
   adaptation: { label: '相处习惯', comp: AdaptationView },
+  desk: { label: '事务与自主生活', comp: DeskView },
   proactive: { label: '主动消息', comp: ProactiveView },
   stickers: { label: '表情包', comp: StickerView },
   pinned: { label: '固定记忆', comp: PinnedView },
@@ -94,13 +96,13 @@ const tabLabels = { backups: '备份迁移', setup: '初始化', logs: '透视�
 const companionLabels = { dashboard: '首页总览', life: '日程与生活', packets: '私人记忆', media: '影音与阅读', desktop: '桌宠与表达', adaptation: '人设与习惯' }
 const dailyGroups = [
   { key: 'now', label: '对话与陪伴', items: ['dashboard', 'watch', 'conversation', 'state'] },
-  { key: 'story', label: '生活与关系', items: ['life', 'proactive', 'adaptation', 'moments'] },
+  { key: 'story', label: '生活与关系', items: ['life', 'desk', 'proactive', 'adaptation', 'moments'] },
   { key: 'create', label: '记忆与内容', items: ['packets', 'media'] },
   { key: 'expression', label: '外观与表达', items: ['desktop', 'image-gen'] },
 ]
 const GROUPS = [
   { key: 'overview', label: '工作台', items: ['dashboard', 'state', 'conversation'] },
-  { key: 'life', label: '日常与互动', items: ['moments', 'life', 'life_templates', 'main-arcs', 'plans', 'proactive', 'adaptation', 'persona'] },
+  { key: 'life', label: '日常与互动', items: ['moments', 'life', 'life_templates', 'main-arcs', 'plans', 'desk', 'proactive', 'adaptation', 'persona'] },
   { key: 'memory', label: '私人记忆', items: memoryPages },
   { key: 'senses', label: '感知与表达', items: ['watch', 'media', 'reading', 'image-gen', 'desktop', 'voice', 'stickers'] },
   { key: 'system', label: '系统与运维', items: systemPages },
@@ -153,7 +155,7 @@ const catalog = ref([])
 const searchBusy = ref(false)
 const searchError = ref('')
 const selectedResult = ref(0)
-const aliases = { watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', proactive: '主动联系' }
+const aliases = { desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', proactive: '主动联系' }
 const results = computed(() => {
   const q = searchText.value.trim().toLowerCase()
   const pages = GROUPS.flatMap(group => group.items

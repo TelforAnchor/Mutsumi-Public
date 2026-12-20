@@ -75,6 +75,11 @@ async function request(path, { method = 'GET', body, query, blob = false, signal
 const q = (params) => ({ query: params })
 
 export const api = {
+  desk: {
+    get: () => request('/api/desk'),
+    update: body => request('/api/desk', { method: 'POST', body }),
+    device: body => request('/api/desk/device', { method: 'POST', body }),
+  },
   watch: {
     status: () => request('/api/watch/status'),
     update: (body) => request('/api/watch/config', { method: 'PUT', body }),
