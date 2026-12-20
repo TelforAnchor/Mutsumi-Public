@@ -96,6 +96,13 @@ class CharacterReply:
     delivery_channel: str = "auto"
     intentional_silence: bool = False
     state_update: StateUpdate | None = None
+    sticker_intent: str = ""
+    sticker_as_message: bool = False
+    scene_image: str = ""
+
+    @property
+    def wants_sticker(self) -> bool:
+        return bool(self.send_sticker.strip() or self.sticker_intent.strip())
 
     @property
     def is_pass(self) -> bool:
@@ -104,7 +111,7 @@ class CharacterReply:
     @property
     def silent(self) -> bool:
         """既没有说话，也没有动作 —— 那就是真的不出声。"""
-        return not self.text.strip() and not self.action.strip() and not self.bubbles
+        return not self.text.strip() and not self.action.strip() and not self.bubbles and not self.wants_sticker
 
     def spoken_bubbles(self) -> list[str]:
         """台词始终优先使用模型分段。text 只兼容未提供台词气泡的旧回复。"""
@@ -328,6 +335,9 @@ def _from_dict(data: dict[str, object], raw: str) -> CharacterReply:
     reply.action = _coerce_str(data.get("action") or "").strip()
     reply.memory_note = _coerce_str(data.get("memory_note") or "").strip()
     reply.send_sticker = _coerce_str(data.get("send_sticker") or data.get("sticker") or "").strip()
+    reply.sticker_intent = _coerce_str(data.get("sticker_intent") or "").strip()[:60]
+    reply.sticker_as_message = data.get("sticker_as_message") is True
+    reply.scene_image = data.get("scene_image", "").strip()[:350] if isinstance(data.get("scene_image"), str) else ""
     reply.inner_thought = _coerce_str(data.get("inner_thought") or "").strip()
     ids = data.get("material_ids")
     if isinstance(ids, list):

@@ -28,7 +28,7 @@ final class MobileRecollection {
     boolean wantsOriginal(String text) { return matches("check_original", text); }
 
     boolean asksAboutPast(String text) {
-        return matches("date", text) || matches("past", text) || matches("follow", text);
+        return matches("date", text) || matches("past", text) || matches("follow", text) || matches("named_follow", text) || feelingFollowup(text);
     }
 
     private Pattern pattern(String key) {
@@ -129,7 +129,32 @@ final class MobileRecollection {
         return summary.size() >= 5;
     }
 
-    private JSONObject impression(Episode episode, String query, boolean detailed) throws Exception {
+    private boolean feelingFollowup(String input) {
+        if (policy == null || !policy.has("experience_feel") || input.length() > 42
+                || !(matches("experience_feel", input) || matches("experience_now", input))) return false;
+        String rest = pattern("experience_feel").matcher(input).replaceAll("");
+        return pattern("experience_bridge").matcher(rest).replaceAll("").isEmpty();
+    }
+
+    String feeling(long id, String query, boolean detailed) {
+        if (policy == null || !policy.has("experience_feel") || matches("experience_fact", query)) return "";
+        boolean now = matches("experience_now", query);
+        boolean wants = now || matches("experience_feel", query);
+        try (Cursor row = agent.memory.db.rawQuery(
+                "SELECT thoughts,compression_level,importance FROM episodes WHERE world_id=? AND id=? AND archived=0",
+                new String[]{agent.memory.world, Long.toString(id)})) {
+            if (!row.moveToFirst() || row.isNull(0) || (!wants && row.getDouble(2) < .70)) return "";
+            boolean compressed = row.getInt(1) > 0;
+            if (compressed && !now) return "";
+            String note = pattern("money").matcher(row.getString(0).trim()).replaceAll("〔金额未展开〕");
+            if (note.isEmpty()) return "";
+            int limit = wants ? (detailed ? 500 : 220) : 70;
+            return " · " + (compressed ? "合并时的回想" : "当时的我") + "（主观感受，未必说过）："
+                + (note.length() > limit ? note.substring(0, limit - 1) + "…" : note);
+        }
+    }
+
+    private JSONObject impression(Episode episode, String query, boolean detailed, boolean primary) throws Exception {
         String text = episode.summary;
         if (!detailed) text = pattern("money").matcher(text).replaceAll("〔金额未展开〕");
         text = text.substring(0, Math.min(detailed ? 450 : 240, text.length()));
@@ -146,6 +171,7 @@ final class MobileRecollection {
             String detail = pattern("money").matcher(episode.sensory).replaceAll("〔金额未展开〕");
             text += " · 留下的细节 " + detail.substring(0, Math.min(110, detail.length()));
         }
+        if (primary) text += feeling(episode.id, query, detailed);
         String title = detailed ? episode.title : pattern("money").matcher(episode.title).replaceAll("〔金额未展开〕");
         return Peer.obj("kind", "episode", "id", episode.id, "date", episode.day, "text", title + " · " + text);
     }
@@ -174,20 +200,26 @@ final class MobileRecollection {
         LocalDate[] range = days(input);
         if (range == null) range = days(query);
         if (range == null && (matches("date", input) || matches("date", query))) return hits;
-        boolean follow = range == null && matches("follow", input)
-            && (input.length() <= 16 || matches("amount", input) || matches("check_original", input));
+        Matcher named = pattern("named_follow").matcher(input);
+        String subject = named.matches() ? named.group(1) : null;
+        boolean follow = range == null && (subject != null || feelingFollowup(input) || matches("follow", input)
+            && (input.length() <= 16 || matches("amount", input) || matches("check_original", input)));
         if (follow) {
             JSONArray ids = agent.anchorIds.length() == 0 ? lastAnchors() : agent.anchorIds;
+            JSONArray matched = new JSONArray();
             for (int i = 0; ids != null && i < Math.min(3, ids.length()); i++) {
                 try (Cursor row = agent.memory.db.rawQuery(
                     "SELECT id,day,title,summary,raw_archive_ref,sensory,importance FROM episodes WHERE world_id=? AND id=?",
                     new String[]{agent.memory.world, ids.optString(i)})) {
-                    if (row.moveToFirst()) hits.put(impression(new Episode(row.getLong(0), row.getString(1), row.getString(2),
-                        row.getString(3), row.getString(4), row.getString(5), 0, row.getDouble(6)), input, detailed));
+                    if (!row.moveToFirst()) continue;
+                    if (subject != null && !row.getString(2).contains(subject) && !row.getString(3).contains(subject)) continue;
+                    matched.put(row.getLong(0));
+                    hits.put(impression(new Episode(row.getLong(0), row.getString(1), row.getString(2),
+                        row.getString(3), row.getString(4), row.getString(5), 0, row.getDouble(6)), input, detailed, hits.length() == 0));
                 }
             }
             if (hits.length() > 0) {
-                agent.anchorIds = ids;
+                agent.anchorIds = matched;
                 return hits;
             }
         }
@@ -260,7 +292,7 @@ final class MobileRecollection {
             if (first.id != item.id && (!related(first, item) || first.score - item.score > .13)) continue;
             if (!seen.add(item.summary.trim())) continue;
             ids.put(item.id);
-            hits.put(impression(item, input, detailed));
+            hits.put(impression(item, input, detailed, hits.length() == 0));
         }
         if (!close) agent.anchorIds = ids;
         return addFacts(hits, topic, vector, detailed && range == null);

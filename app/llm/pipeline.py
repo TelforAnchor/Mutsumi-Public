@@ -53,6 +53,7 @@ from app.llm.recover import (
 from app.llm.registry import ModelRegistry
 from app.llm.temporal import activity_prompt_line, current_activity, record_user_activity
 from app.memory import compiler
+from app.memory.experience import delivered_metadata
 from app.memory.inbox import Inbox
 from app.memory.nouns import prompt_block as nouns_prompt_block
 from app.memory.nouns import record_mentions as record_noun_mentions
@@ -845,9 +846,12 @@ class DialogPipeline:
             current, _ = settle(stack, now)
             refresh(stack, now)
             resolved = contact_scene(current, message.conversation_id)
+            if delivery_scene is None:
+                delivery_scene = contact_scene(base, message.conversation_id)
             if delivery_scene != resolved:
                 delivery_scene = resolved
                 reply.action = ""
+                reply.scene_image = ""
 
         if reply.is_pass:
             if turn.trace:
@@ -914,6 +918,9 @@ class DialogPipeline:
                 monitor.bump(stack.db, "voice_sent")
             elif delivery.fallback_reason in {"synthesis_failed", "synthesis_error", "voice_send_failed"}:
                 monitor.bump(stack.db, "voice_failed")
+        if delivery.status == "cancelled" and delivery.choice and not turn.delivered:
+            self.stats["silent"] += 1
+            return
         sent = delivery.status == "confirmed"
         outgoing = "\n".join(delivery.delivered)
         if outgoing and isinstance(stack, MemoryStack):
@@ -945,8 +952,8 @@ class DialogPipeline:
 
                 commit_reply(stack, stack.role_snapshot(), None, self.clock.now(),
                              conversation=message.conversation_id, user_text=turn.scene_evidence, reply_text=outgoing)
-            if not picture_key:
-                await self._maybe_sticker(recipient, reply)
+            if getattr(delivery, "visual", None):
+                self.stats["stickers"] += 1
             if boundary is not None and boundary.breakthrough and stack is not None:
                 # 突破底线后的正反馈：她嘴上不情愿，但心里是高兴的
                 try:
@@ -1071,20 +1078,6 @@ class DialogPipeline:
             )
         except Exception:  # noqa: BLE001 - 效能记录是附加信息
             log.debug("记录检索效能失败", exc_info=True)
-
-    async def _maybe_sticker(self, recipient: Recipient, reply: CharacterReply) -> None:
-        """低概率附一张表情包。取不到就安静跳过——它绝不该影响正常回复。"""
-        if self.stickers is None:
-            return
-        try:
-            emotion = reply.send_sticker or reply.emotion
-            path = self.stickers.pick(emotion)
-            if path is None:
-                return
-            await self.sender.send_segments(recipient, [self.stickers.to_segment(path)], typing=False)
-            self.stats["stickers"] += 1
-        except Exception:
-            log.debug("发表情包失败", exc_info=True)
 
     async def _set_typing(self, typing: bool, user_id: int) -> bool:
         client = getattr(self.sender, "client", None)
@@ -1379,7 +1372,7 @@ class DialogPipeline:
                 "assistant",
                 outgoing,
                 name=self.settings.bot_nickname,
-                meta={**turn.delivery_meta, "delivered_bubbles": list(turn.delivered),
+                meta={**delivered_metadata(turn.delivery_meta, turn.reply), "delivered_bubbles": list(turn.delivered),
                       **({"memory_anchor_ids": turn.memory_anchor_ids} if turn.memory_anchor_ids else {}),
                       **({"association_id": turn.association_id} if turn.association_id else {})},
             )
@@ -1670,22 +1663,21 @@ class DialogPipeline:
             return build_compiled_prompt(
                 dynamic=dynamic,
                 policy=policy,
-                extra_rules=self._settings_rules(stack),
+                extra_rules=self._settings_rules(stack, message),
                 persona=persona,
             )
         return build_system_prompt(
             persona,
             dynamic=dynamic,
-            extra_rules=self._settings_rules(stack),
+            extra_rules=self._settings_rules(stack, message),
         )
 
-    def _settings_rules(self, stack: MemoryStack | None = None) -> str:
+    def _settings_rules(self, stack: MemoryStack | None = None, message=None) -> str:
         """把开关状态翻译成她必须遵守的规则。
 
         这些规则放在 prompt 最靠近生成的位置，优先级高于人设文件里的背景叙述——
         免得「人设里提过 Mortis」被模型读成「可以切换人格」。
         """
-        del stack  # 目前规则与分区无关；留着参数是为了以后能按分区差异化
         rules: list[str] = [_ANTI_OOC]
         if self.settings.mortis_enabled:
             rules.append(
@@ -1699,15 +1691,11 @@ class DialogPipeline:
                 "也不会换一种腔调说话。有人提起 Mortis 时，就当他在说你的舞台代号。"
             )
 
-        # 把表情包名字告诉她——不列出来她没法点名要
-        if self.stickers is not None and self.settings.sticker_enabled:
-            tags = self.stickers.tags()
-            if tags:
-                rules.append(
-                    "【可用的表情包】" + "、".join(tags[:40])
-                    + "。想把某张发出去就把它**完整的名字**填进 send_sticker；"
-                    "不确定名字就别填。"
-                )
+        from app.companion.state import contact_scene
+        from app.companion.visual import guidance
+        scene = contact_scene(stack.role_snapshot(), message.conversation_id) if isinstance(stack, MemoryStack) and message else "remote"
+        if visual := guidance(self.sender, scene, query=message.text if message else ""):
+            rules.append(visual)
         return "\n".join(rules)
 
     def _activity_age_minutes(self, stack: MemoryStack | None) -> float | None:

@@ -88,6 +88,8 @@ export const api = {
   },
   voiceInput: (pcm) => request('/api/clients/voice-input', { method: 'POST', body: { pcm } }),
   clientInput: (body) => request('/api/clients/input', { method: 'POST', body }),
+  sceneJobs: () => request('/api/image-gen/scenes'),
+  cancelScene: (event) => request('/api/image-gen/scenes/' + encodeURIComponent(event) + '/cancel', { method: 'POST' }),
   imageGenStatus: () => request('/api/image-gen/status'),
   translateImageIdea: (payload) => request('/api/image-gen/translate', { method: 'POST', body: payload }),
   testImageGen: (payload) => request('/api/image-gen/test', { method: 'POST', body: payload }),
@@ -194,7 +196,9 @@ export const api = {
     rename: (name, tag) =>
       request('/api/stickers/rename', { method: 'POST', body: { name, tag, optional_new_file: '' } }),
     remove: (name) => request('/api/stickers/delete', { method: 'POST', body: { name } }),
-    test: (tag) => request('/api/stickers/test', { method: 'POST', body: { tag } }),
+    test: (tag, options = {}) => request('/api/stickers/test', { method: 'POST', body: { tag, ...options } }),
+    options: (body) => request('/api/stickers/options', { method: 'PUT', body }),
+    edit: (body) => request('/api/stickers/entry', { method: 'PUT', body }),
     reload: () => request('/api/proactive/stickers/reload', { method: 'POST' }),
     openFolder: () => request('/api/stickers/open-folder', { method: 'POST' }),
     // 上传是 multipart，不能走 JSON 那条路

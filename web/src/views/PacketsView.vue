@@ -55,6 +55,7 @@ const archive = ref([])
 const bench = ref(null)
 const showEditor = ref(false)
 const editForm = ref({})
+const editReflection = ref(false)
 const editBaseline = ref('')
 useUnsavedChanges(() => showEditor.value && JSON.stringify(editForm.value) !== editBaseline.value)
 
@@ -134,6 +135,7 @@ async function loadBenchmark(event) {
 
 function openEdit(item) {
   editId = item.id
+  editReflection.value = !!item.compressionLevel
   editForm.value = {
     title: item.title,
     summary: item.summary,
@@ -151,6 +153,10 @@ async function saveEdit() {
     tags: editForm.value.tags
       ? editForm.value.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean)
       : [],
+  }
+  const baseline = JSON.parse(editBaseline.value)
+  for (const field of Object.keys(payload)) {
+    if (editForm.value[field] === baseline[field]) delete payload[field]
   }
   const ok = await run(() => api.packets.update(editId, payload), { success: '已保存' })
   if (ok !== undefined) {
@@ -185,7 +191,7 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
     <div class="page-head">
       <h2>记忆索引</h2>
       <n-space align="center">
-        <n-input v-model:value="keyword" size="small" placeholder="搜索标题/摘要/内心独白" clearable style="width: 240px" @keyup.enter="load" />
+        <n-input v-model:value="keyword" size="small" placeholder="搜索标题、经过或感受" clearable style="width: 240px" @keyup.enter="load" />
         <n-checkbox v-model:checked="showPinned" @update:checked="load">只看固定</n-checkbox>
         <n-select v-model:value="sortBy" :options="sortOptions" size="small" style="width:200px" @update:value="load" />
         <n-select v-model:value="archiveState" :options="archiveOptions" size="small" style="width:110px" @update:value="load" />
@@ -264,6 +270,7 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
                 </n-space>
               </n-space>
               <div class="memory-excerpt muted">{{ item.summary }}</div>
+              <div v-if="item.thoughts" class="experience-preview">{{ item.compressionLevel ? '回想' : '当时' }} · {{ item.thoughts }}</div>
             </div>
           </n-space>
           <template #action>
@@ -288,12 +295,21 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
             <n-space v-if="detail.tags.length" size="small">
               <n-tag v-for="tag in detail.tags" :key="tag" size="tiny" :bordered="false">{{ tag }}</n-tag>
             </n-space>
-            <n-text style="white-space:pre-wrap;line-height:1.9">{{ detail.summary }}</n-text>
-            <n-text v-if="detail.thoughts" depth="3">内心：{{ detail.thoughts }}</n-text>
+            <section class="episode-section">
+              <n-text strong>{{ detail.compressionLevel ? '往事概括' : '事情经过' }}</n-text>
+              <p>{{ detail.summary }}</p>
+            </section>
+            <section v-if="detail.thoughts" class="episode-section episode-experience">
+              <n-text strong>{{ detail.compressionLevel ? '合并时的回想' : '当时的我' }}</n-text>
+              <p>{{ detail.thoughts }}</p>
+            </section>
+            <details class="packet-diagnostics">
+              <summary>召回记录</summary>
             <n-text depth="3" style="font-size: 12.5px">
               检索命中 {{ detail.retrievedCount || 0 }} · 进入上下文 {{ detail.injectedCount || 0 }} · 实际回复引用尚未测量
               <template v-if="detail.lockReason"> · 锁定：{{ detail.lockReason }}</template>
             </n-text>
+            </details>
             <div v-if="detailNotes.length" class="packet-detail-notes">
               <n-text v-for="note in detailNotes" :key="note.label" depth="3">{{ note.label }}：{{ note.text }}</n-text>
             </div>
@@ -326,11 +342,11 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
         <n-form-item label="标题">
           <n-input v-model:value="editForm.title" />
         </n-form-item>
-        <n-form-item label="内容摘要">
+        <n-form-item label="事情经过">
           <n-input v-model:value="editForm.summary" type="textarea" :autosize="{ minRows: 4, maxRows: 12 }" />
         </n-form-item>
-        <n-form-item label="当时小睦的想法">
-          <n-input v-model:value="editForm.thoughts" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" />
+        <n-form-item :label="editReflection ? '合并时的回想' : '当时的我 · 感受和想法'">
+          <n-input v-model:value="editForm.thoughts" type="textarea" placeholder="没有留下感受时可以留空" :autosize="{ minRows: 2, maxRows: 6 }" />
         </n-form-item>
         <n-form-item label="标签（逗号分隔）">
           <n-input v-model:value="editForm.tags" />
@@ -406,4 +422,8 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
   background: var(--tint);
   box-shadow: inset 3px 0 0 var(--amber);
 }
+.experience-preview { color: var(--n-text-color-3, currentColor); opacity: .76; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: .92em; margin-top: 5px; }
+.episode-section p { margin: 5px 0 0; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
+.episode-experience { border-inline-start: 3px solid #86a98d; background: rgba(118, 159, 125, .09); padding: 12px 16px; border-radius: 3px 10px 10px 3px; }
+.packet-diagnostics summary { cursor: pointer; font-size: 13px; opacity: .75; }
 </style>

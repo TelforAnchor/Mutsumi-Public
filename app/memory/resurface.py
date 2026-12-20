@@ -37,7 +37,10 @@ class ResurfacePick:
     importance: float
 
     def prompt_line(self) -> str:
+        from app.memory.experience import feeling_line
+
         line = f"（{self.day}）{self.title}：{self.summary[:80]}"
+        line += feeling_line(self.thoughts, "", important=self.importance >= .70)
         if self.unresolved:
             line += f"；当时还没说完：{self.unresolved[0][:40]}"
         return line

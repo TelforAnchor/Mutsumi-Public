@@ -597,16 +597,15 @@ onUnmounted(() => {
                     :open="expandedPanels.includes('stickers')" scroll @toggle="togglePanel('stickers')">
       <n-button size="small" @click="reloadStickers">重新扫描</n-button>
       <p class="page-hint" style="margin: 0 0 10px">
-        按情绪分目录放：<span class="mono">data/stickers/&lt;情绪&gt;/*.png</span>。目录名就是情绪标签
-        （calm / shy / happy / sad / worried / surprised / tired / annoyed / silent）。
-        没有素材时会安静跳过，不影响正常回复。
+        睦可以直接点名，也可以选择一种表达意图。前往 <a href="#/stickers">表情包</a> 管理主动消息配图、单独发图和近期避让。
+        同处时的现场画面可在 <a href="#/image-gen">生图工坊</a> 单独设置。
       </p>
       <n-space align="center">
         <n-tag size="small" :type="stickers?.enabled ? 'success' : 'default'">
           {{ stickers?.enabled ? '已启用' : '已关闭' }}
         </n-tag>
         <n-tag size="small" :bordered="false">共 {{ stickers?.total ?? 0 }} 张</n-tag>
-        <n-tag size="small" :bordered="false">附带概率 {{ stickers?.probability ?? 0 }}</n-tag>
+        <n-tag size="small" :bordered="false">{{ stickers?.allow_proactive ? '由睦自主选择' : '主动消息配图已关闭' }}</n-tag>
       </n-space>
       <n-space v-if="stickers && Object.keys(stickers.emotions || {}).length" size="small" style="margin-top: 10px">
         <n-tag v-for="(count, name) in stickers.emotions" :key="name" size="tiny" :bordered="false">
@@ -614,8 +613,8 @@ onUnmounted(() => {
         </n-tag>
       </n-space>
       <n-empty
-        v-else
-        description="还没有表情包。往 data/stickers/<情绪>/ 里放几张图就会自动收录。"
+        v-else-if="!stickers?.total"
+        description="可在表情包页上传图片并设置意图。"
         style="padding: 20px 0"
       />
     </ProactivePanel>

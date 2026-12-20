@@ -137,6 +137,7 @@ async function saveConfig() {
     const errors = Object.entries(result.rejected)
     if (errors.length) notify(errors.map(([key, reason]) => `${key}：${reason}`).join('；'), 'error')
     else notify('已保存生图配置')
+    await loadScenes()
     await loadStatus(result.applied)
   } finally {
     saving.value = false
@@ -252,7 +253,36 @@ watch(assetPaths, async (paths) => {
     }
   }))
 })
-onMounted(loadStatus)
+const scenes = ref(null)
+const sceneSaving = ref(false)
+const states = { waiting: '排队中', running: '绘制中', ready: '等待补图', done: '已附原消息', cancelled: '已取消', failed: '未完成', unknown: '需核对' }
+let refreshScenes
+async function loadScenes() {
+  try {
+    scenes.value = await api.sceneJobs()
+  } catch (error) {
+    if (!scenes.value) notify(error.message, 'error')
+  }
+}
+async function updateScene(changes) {
+  sceneSaving.value = true
+  try {
+    await api.stickers.options(changes)
+    await loadScenes()
+    notify('现场画面设置已保存')
+  } catch (error) { notify(error.message, 'error') }
+  finally { sceneSaving.value = false }
+}
+async function cancelJob(event) {
+  await run(() => api.cancelScene(event))
+  await loadScenes()
+}
+onMounted(() => {
+  loadStatus()
+  loadScenes()
+  refreshScenes = setInterval(() => { if (!document.hidden && !sceneSaving.value) loadScenes() }, 15000)
+})
+onUnmounted(() => clearInterval(refreshScenes))
 onUnmounted(() => {
   for (const controller of requests.values()) controller.abort()
   for (const url of Object.values(assets)) URL.revokeObjectURL(url)
@@ -283,6 +313,33 @@ onUnmounted(() => {
     </div>
     <p v-if="usage?.blockReason" class="muted">{{ usage.blockReason }}。手动试画计入今日用量。</p>
 
+    <n-card v-if="scenes" size="small" title="主世界现场画面" style="margin-bottom:16px">
+      <template #header-extra>
+        <n-switch :value="scenes.options.scene_enabled" :disabled="sceneSaving" @update:value="v => updateScene({ scene_enabled: v })" />
+      </template>
+      <n-space align="center">
+        <n-select style="width:190px" :value="scenes.options.scene_style" :options="styles.slice(2)" :disabled="sceneSaving"
+          @update:value="v => updateScene({ scene_style: v })" />
+        <n-tag size="small">{{ !scenes.enabled ? '自动生图总开关已关闭' : !scenes.connected ? '伴侣服务未连接' : scenes.options.scene_enabled ? '由睦决定' : '现场画面已关闭' }}</n-tag>
+        <n-button size="small" @click="loadScenes">刷新任务</n-button>
+      </n-space>
+      <p class="muted">先送达动作和对白，再把画面补到原消息。手机独立接管时暂停新建付费画面。与自动生图共用下方的次数、预算和参考图设置。请求中断后不会自动再次付费。</p>
+      <details :open="scenes.items.some(x => x.state === 'running')" style="max-height:360px;overflow:auto;overscroll-behavior:contain">
+        <summary style="cursor:pointer">最近任务 · {{ scenes.items.length }}</summary>
+        <article v-for="job in scenes.items" :key="job.event" style="padding:12px 0;border-bottom:1px solid var(--line)">
+          <n-space align="center">
+            <n-tag size="small">{{ states[job.state] }}</n-tag>
+            <small>{{ new Date(job.at * 1000).toLocaleString() }} · {{ job.snapshot.location }} · 估算 {{ money(job.cost) }}</small>
+            <n-popconfirm v-if="['running','waiting','ready'].includes(job.state)" @positive-click="cancelJob(job.event)">
+              <template #trigger><n-button size="tiny">停止补图</n-button></template>
+              已发出的生图请求仍可能计费。停止更新原消息吗？
+            </n-popconfirm>
+          </n-space>
+          <div>{{ job.snapshot.text }}</div>
+          <small class="muted">{{ job.snapshot.idea }} · {{ job.event }} {{ job.record_id ? '作品 #' + job.record_id : '' }} {{ job.reason }}</small>
+        </article>
+      </details>
+    </n-card>
     <div v-if="status" class="studio-panels">
       <n-card title="模型与预算">
         <n-form label-placement="top" :disabled="saving">
@@ -447,7 +504,7 @@ onUnmounted(() => {
           </div>
           <p class="gallery-idea">{{ record.idea }}</p>
           <div class="gallery-footer">
-            <small class="muted">{{ timeLabel(record) }}</small>
+            <small class="muted">{{ timeLabel(record) }} · #{{ record.id }} {{ record.source === 'scene' ? '现场画面' : '' }}</small>
             <n-popconfirm @positive-click="deleteRecord(record)">
               <template #trigger>
                 <n-button

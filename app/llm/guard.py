@@ -155,7 +155,7 @@ def fallback_reply(reply: CharacterReply) -> CharacterReply:
     reply.action = ""
     reply.emotion = "silent"
     reply.text_ja = ""
-    reply.send_sticker = ""
+    reply.send_sticker = reply.sticker_intent = reply.scene_image = ""
     reply.bubbles = []
     reply.inner_thought = ""
     reply.memory_note = ""

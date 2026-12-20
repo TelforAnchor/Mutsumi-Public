@@ -305,6 +305,17 @@ class Retriever:
                 result.episodes, budget=remaining
             )
 
+        if result.episodes and not relevant:
+            from app.memory.experience import feeling_line
+
+            top = result.episodes[0]
+            episode = self.store.get_episode(top.id)
+            if episode:
+                note = feeling_line(episode.thoughts, query, compressed=episode.compression_level,
+                                    important=episode.importance >= .70)
+                available = episode_budget - sum(e.estimated_tokens() for e in result.episodes)
+                if note and int(len(note) / CHARS_PER_TOKEN) + 1 <= available:
+                    top.text += note
 
         # 命中计数：既参与后续的「命中历史」权重，也告诉后台哪些记忆真的在用
         if track_usage:
@@ -383,7 +394,7 @@ class Retriever:
     # ------------------------------------------------------------------ 候选池
     _POOL_COLUMNS = "id, importance, tags_json, created_at, hit_count, pinned, source"
     _FACT_COLUMNS = f"{_POOL_COLUMNS}, text, source_episode_id, event_at,valid_from,valid_until,expires_at,retracted_at,superseded_by, coalesce(date(event_at,'unixepoch','+8 hours'),(select nullif(day,'') from episodes e where e.id=facts.source_episode_id and e.world_id=facts.world_id),substr(created_at,1,10)) AS event_day"
-    _EPISODE_COLUMNS = f"{_POOL_COLUMNS}, day, time_of_day, title, summary, user_state, thoughts"
+    _EPISODE_COLUMNS = f"{_POOL_COLUMNS}, day, time_of_day, title, summary, user_state"
 
     def _fact_pool(
         self, lexical: dict[int, float], *, now=None, days: tuple[date, date] | None = None
@@ -664,7 +675,5 @@ def _episode_item(row: Any) -> RetrievedItem:
     parts = [row["title"], row["summary"]]
     if row["user_state"]:
         parts.append(f"（他当时：{row['user_state']}）")
-    if row["thoughts"]:
-        parts.append(f"（当时她心里：{row['thoughts']}）")
     text = " ".join(part for part in parts if part)
     return RetrievedItem(kind="episode", text=text, day=row["day"], time_of_day=row["time_of_day"], **_common(row))

@@ -27,6 +27,9 @@ def clone_db(source, destination):
             raise ValueError("记忆快照校验失败")
 
 def project_mobile_snapshot(conn):
+    if "meta_json" in {row[1] for row in conn.execute("PRAGMA table_info(messages)")}:
+        conn.execute("""UPDATE messages SET meta_json=json_remove(meta_json,'$.character_impression')
+                        WHERE meta_json LIKE '%"character_impression"%' AND json_valid(meta_json)""")
     for table, projection in (("facts", "archived=1"), ("claims", "status='superseded'")):
         cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
         if "expires_at" not in cols:
@@ -144,13 +147,41 @@ def import_phone_history(data, events):
             cue = b.get("cue")
             action = cue.get("action") if isinstance(cue, dict) else None
             action_meta = {"action": action} if isinstance(action, str) and b["role"] == "assistant" else {}
+            if b["role"] == "assistant" and (proactive or e["id"].startswith("reply-")) and "character_impression" in e:
+                from app.memory.experience import clean
+
+                note = clean(e["character_impression"])
+                if note and len(note) <= 500:
+                    action_meta.update(character_impression=note, delivery_status="confirmed")
+            text = b["text"]
+            v = b.get("visual")
+            if b["role"] == "assistant" and isinstance(v, dict) and v.get("key") == b.get("picture") and b.get("picture"):
+                kind = "gesture" if recorded == "together" and v.get("kind") == "gesture" else "sticker"
+                visual = {"key": b["picture"], "kind": kind, "mode": "intent" if v.get("mode") == "intent" else "exact",
+                          "tag": str(v.get("tag", ""))[:120], "description": " ".join(str(v.get("description", "")).split())[:100]}
+                label = "同处动作神态示意" if kind == "gesture" else "发送表情包"
+                text = (text + f"\n〔{label}：{visual['description']}〕").strip()
+                action_meta.update(visual=visual, actual_channel="sticker", event_id=e["id"], delivery_status="confirmed")
+                prefix = "visual44:" + pin["world_id"] + ":"
+                def read_visual(name, default, prefix=prefix):
+                    row = conn.execute("SELECT value FROM meta WHERE key=?", (prefix + name,)).fetchone()
+                    return json.loads(row[0]) if row else default
+                counts = read_visual("counts", {})
+                for name in ("confirmed", visual["mode"] + "_confirmed"):
+                    counts[name] = counts.get(name, 0) + 1
+                history = [{"event":e["id"], "key":visual["key"], "mode":visual["mode"], "tag":visual["tag"],
+                            "status":"confirmed", "scene":recorded, "at":at, "query":str(v.get("query",""))[:120],
+                            "reason":"手机接管期间发送"}, *read_visual("history", [])][:120]
+                for name, value in (("counts",counts),("history",history)):
+                    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+                                 (prefix+name, json.dumps(value, ensure_ascii=False)))
             association = b.get("association_id")
             association_meta = {"association_id": association} if b["role"] == "assistant" and type(association) is int and association > 0 else {}
             anchors = b.get("memory_anchor_ids")
             if b["role"] == "assistant" and isinstance(anchors, list):
                 association_meta["memory_anchor_ids"] = [i for i in anchors[:3] if type(i) is int and i > 0]
             conn.execute("INSERT INTO messages(world_id,conversation_id,role,content,iso,epoch,is_proactive,meta_json) VALUES(?,?,?,?,?,?,?,?)",
-                         (pin["world_id"],f"private:{pin['peer_id']}",b["role"],b["text"],
+                         (pin["world_id"],f"private:{pin['peer_id']}",b["role"],text,
                           datetime.fromtimestamp(at).astimezone().isoformat(),at,int(proactive or routine),
                           json.dumps({"client_id":e["id"],"scene":recorded,"source":"android",**association_meta,**routine_meta,**action_meta,
                                       **{k:b[k] for k in ("picture","original") if k in b}})))

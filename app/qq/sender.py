@@ -207,6 +207,7 @@ class Sender:
         于是「关掉表情包 / 每日上限」都拦不住它——配额是防风控的硬上限，
         从这条路出去的一条消息同样会被腾讯计数。
         """
+        self._delivery_status.set("failed")
         if not segments:
             return False
         async with self._lock:

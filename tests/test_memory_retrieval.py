@@ -550,5 +550,7 @@ class TestEpisodeThoughts:
         result = await retriever.retrieve("吃饭", episode_limit=1)
 
         assert result.episodes
-        assert "当时她心里" in result.episodes[0].text
+        assert "没说出来" not in result.episodes[0].text
+        result = await retriever.retrieve("一起吃饭时你心里怎么想的？", episode_limit=1)
+        assert "当时的我" in result.episodes[0].text
         assert "没说出来" in result.episodes[0].text

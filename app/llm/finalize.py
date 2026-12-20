@@ -38,7 +38,7 @@ def finalize_reply(reply: CharacterReply, recent: list[str], *, limit: int) -> F
         if (len(spoken) <= 3 or brief) and has_spoken_content(spoken):
             filtered = [rendered[0]]
     deduped = len(filtered) != len(rendered)
-    fallback = not filtered
+    fallback = not filtered and not candidate.wants_sticker
     if fallback:
         candidate = fallback_reply(candidate)
         return FinalReply(candidate, candidate.outgoing_bubbles(), deduped, fallback)

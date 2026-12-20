@@ -41,6 +41,7 @@ from app.llm.registry import ModelRegistry
 from app.media_listen import MediaListener
 from app.memory.contacts import ContactStore
 from app.memory.db import Database
+from app.memory.experience import delivered_metadata
 from app.memory.stack import MemoryStack
 from app.memory.stack import build as build_memory
 from app.persona.loader import PersonaLoader
@@ -121,6 +122,8 @@ class AppContext:
             self.memory.db, self.settings, self.models, self.clock, world_id=self.memory.world_id,
         )
         self.pipeline.image_gen = self.image_gen
+        from app.companion.visual import Visuals
+        self.visuals = self.sender.visuals = Visuals(self)
         from app.companion.coordination import Coordinator
         self.coordinator = self.proactive.coordinator = Coordinator(self)
         self.moments = MomentsService(self)
@@ -210,6 +213,7 @@ class AppContext:
         self._started = True
         self._stopping = False
         self.moments.bind_loop()
+        self.visuals.scenes.recover()
         Inbox(self.memory.db).interrupt_unfinished()
         self.memory.db.execute("UPDATE companion_runs SET status='interrupted' WHERE status='running'")
         self.gateway.install()
@@ -282,6 +286,7 @@ class AppContext:
             return
         self._stopping = True
         self.gateway.quiesce()
+        await self.visuals.scenes.shutdown()
         await self.moments.shutdown()
         if self.desktop is not None:
             await self.desktop.stop()
@@ -544,13 +549,16 @@ class AppContext:
                                 and ticket.valid())
 
                     try:
+                        from app.companion.visual import guidance
                         reply = await express(persona=self.persona, stack=stack, commit=False,
                             conversation=item.conversation_id, now=role.now,
                             material=f"你答应在{item.at}提醒他：{item.text}。按当前时间和场景说，已经迟了就不假装准时。"
-                                     + ("这是他明确要求的准时提醒。" if wake else ""))
+                                     + ("这是他明确要求的准时提醒。" if wake else "")
+                                     + "\n" + guidance(self.sender, scene, proactive=True)
+                                     + "\n这次约定须用文字或语音说清提醒内容，不能只发表情。")
                         if not still_due():
                             continue
-                        if reply.is_pass:
+                        if reply.is_pass or not reply.outgoing_bubbles():
                             stack.db.set_meta(retry_key, str(self.clock.now().timestamp() + 300))
                             continue
                         text = "\n".join(reply.outgoing_bubbles())
@@ -580,7 +588,7 @@ class AppContext:
                         commit_reply(stack, role, reply.state_update, self.clock.now(), conversation=item.conversation_id)
                         text = "\n".join(delivery.delivered)
                         stack.record_message(item.conversation_id, "assistant", text,
-                                             meta={"source": "reminder", "reminder_id": item.id, **delivery.metadata()})
+                                             meta={"source": "reminder", "reminder_id": item.id, **delivered_metadata(delivery.metadata(), reply)})
                         if self.desktop_bridge:
                             self.desktop_bridge.reply(reply, item.conversation_id, item.world_id, text)
                         monitor.bump(self.memory.db, "reminder_sent")
@@ -733,6 +741,8 @@ class AppContext:
                   "开口时 reply_bubbles 只放一句实际台词，跳过单独的应声词、动作和引用编号。"
                   "保持沉默时 reply_bubbles 填空数组，text 始终留空。\n"
                   + CONTACT_SCENE_GUIDANCE[scene] + "\n" + stack.render_block(recalled))
+        from app.companion.visual import guidance
+        prompt += "\n" + guidance(self.sender, scene, proactive=True)
         result = await self.models.chat("chat", [
             {"role": "system", "content": prompt}, *recent,
             {"role": "user", "content": "【刚看到的画面】" + json.dumps(observation, ensure_ascii=False)},
@@ -742,7 +752,7 @@ class AppContext:
         reply = parse_game_comment(result.text)
         if reply is None:
             return "本次没有可发送的台词"
-        if not filter_repeated_bubbles(
+        if reply.text and not filter_repeated_bubbles(
             [reply.text], [message["content"] for message in recent if message["role"] == "assistant"]
         ):
             return "台词与刚说过的内容重复，本次跳过"
@@ -756,7 +766,7 @@ class AppContext:
         if delivery.delivered:
             text = "\n".join(delivery.delivered)
             stack.record_message(owner.key, "assistant", text, is_proactive=True,
-                                 meta={"source": "game_screen", "observed_at": observation["at"], **delivery.metadata()})
+                                 meta={"source": "game_screen", "observed_at": observation["at"], **delivered_metadata(delivery.metadata(), reply)})
             if self.desktop_bridge:
                 self.desktop_bridge.reply(reply, owner.key, owner.world_id, text)
         return "游戏观察发言：" + delivery.status

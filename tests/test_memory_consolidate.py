@@ -465,9 +465,12 @@ class TestPacketArchive:
             },
             ensure_ascii=False,
         )
-        consolidator, _models = _consolidator(store, profile, state, [payload])
-        _seed(store, 8)
-
+        _seed(store, 7)
+        store.add_message("private:1", "assistant", "嗯。", meta={
+            "delivery_status": "confirmed", "character_impression": "想让他看看，又怕显得太当回事。",
+        })
+        reflection = json.dumps({"sources": [1]})
+        consolidator, _models = _consolidator(store, profile, state, [payload, reflection])
         await consolidator.consolidate_pending(force=True)
 
         episode = store.recent_episodes(1)[0]

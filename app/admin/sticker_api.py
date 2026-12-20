@@ -4,7 +4,7 @@
 模型可以直接在回复里点名要哪一张。这比按情绪目录分类更自然、也更省心——
 用户往 `data/stickers/` 里丢一张图，改个名字就完事。
 
-同时**兼容**旧的「目录名 = 情绪标签」结构：子目录里的图仍然按情绪被抽中。
+同时兼容旧的「目录名 = 情绪标签」结构，目录参与意图匹配，情绪本身不触发发送。
 两者共存，不强迫用户迁移。
 """
 
@@ -14,12 +14,14 @@ import base64
 import re
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.admin.api import Ctx
+from app.companion.visual import LABELS, clean_tags
 from app.core.logging import get_logger
 from app.qq.media import EMOTION_TAGS, IMAGE_SUFFIXES
 
@@ -66,7 +68,19 @@ async def list_stickers(context: Ctx) -> dict[str, Any]:
             if files:
                 by_emotion[path.name] = [_entry(item, tag=path.name, scope="emotion") for item in files]
 
+    visuals = context.visuals
+    catalog = visuals.catalog()
+    catalog_by_file = {x["file"]: x for x in catalog}
+    for item in flat:
+        item.update(catalog_by_file.get(item["name"], {}))
+    for group, items in by_emotion.items():
+        for item in items:
+            item.update(catalog_by_file.get(group + "/" + item["name"], {}))
     return {
+        "options": visuals.options,
+        "labels": LABELS,
+        "history": visuals.history[:40],
+        "counts": visuals.counts,
         "directory": str(root),
         "flat": flat,
         "byEmotion": by_emotion,
@@ -85,17 +99,53 @@ async def list_stickers(context: Ctx) -> dict[str, Any]:
         # 用户一眼就知道「为什么她从不发惊讶的表情」——是库里没有对得上的图，
         # 而不是概率太低。
         "emotionTags": {key: list(value) for key, value in EMOTION_TAGS.items()},
-        "resolvable": _resolvable_emotions(context),
+        "resolvable": {k: next((x["file"] for x in catalog if x["enabled"] and not x["exact_only"]
+                                 and v in x["intents"]), "") for k, v in LABELS.items()},
     }
 
 
-def _resolvable_emotions(context: Ctx) -> dict[str, str]:
-    """每种情绪现在会抽到哪张图；对不上的给空串。"""
-    out: dict[str, str] = {}
-    for emotion in EMOTION_TAGS:
-        picked = context.stickers.pick(emotion, roll=0.0)
-        out[emotion] = picked.name if picked else ""
-    return out
+class Options(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allow_solo: bool | None = None
+    allow_intent: bool | None = None
+    allow_together: bool | None = None
+    allow_proactive: bool | None = None
+    avoid_recent: int | None = Field(default=None, ge=0, le=20)
+    scene_enabled: bool | None = None
+    scene_style: Literal["anime_2d", "photo_2_5d"] | None = None
+
+
+@router.put("/options")
+async def save_options(context: Ctx, payload: Options):
+    visuals = context.visuals
+    visuals.save("options", {**visuals.options, **payload.model_dump(exclude_none=True)})
+    return visuals.options
+
+
+class StickerFields(BaseModel):
+    key: str = Field(pattern="^[0-9a-f]{64}$")
+    description: str = Field(min_length=1, max_length=100)
+    intents: list[str] = Field(max_length=24)
+    aliases: list[str] = Field(max_length=24)
+    scene: Literal["remote", "together", "both"]
+    exact_only: bool
+    enabled: bool
+    reset: bool = False
+
+
+@router.put("/entry")
+async def edit_entry(context: Ctx, payload: StickerFields):
+    fields = payload.model_dump(exclude={"key", "reset"})
+    fields["description"] = " ".join(payload.description.split())
+    if not fields["description"]:
+        raise HTTPException(400, "请填写画面描述")
+    for key in ("aliases", "intents"):
+        fields[key] = clean_tags(fields[key])
+    try:
+        context.visuals.edit(payload.key, None if payload.reset else fields)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
 
 
 def _entry(path: Path, *, tag: str, scope: str) -> dict[str, Any]:
@@ -116,7 +166,7 @@ async def get_file(context: Ctx, name: str) -> Any:
 
     root = context.settings.stickers_dir.resolve()
     target = (root / name).resolve()
-    if not str(target).startswith(str(root)) or not target.is_file():
+    if not target.is_relative_to(root) or not target.is_file():
         raise HTTPException(status_code=404, detail="文件不存在")
     return FileResponse(target)
 
@@ -135,7 +185,7 @@ async def rename(context: Ctx, payload: RenameIn) -> dict[str, Any]:
     """改表情包的语义标签 = 改文件名（扩展名不动）。"""
     root = context.settings.stickers_dir
     source = (root / payload.name).resolve()
-    if not str(source).startswith(str(root.resolve())) or not source.is_file():
+    if not source.is_relative_to(root.resolve()) or not source.is_file():
         raise HTTPException(status_code=404, detail="文件不存在")
 
     new_stem = _safe_name(payload.tag)
@@ -143,7 +193,9 @@ async def rename(context: Ctx, payload: RenameIn) -> dict[str, Any]:
     if target.exists() and target != source:
         raise HTTPException(status_code=409, detail=f"已经有叫「{new_stem}」的表情包了")
 
+    old = context.visuals.remember_name(payload.name)
     source.rename(target)
+    context.visuals.renamed(old, new_stem)
     context.stickers.reload()
     log.info("表情包改名: %s -> %s", source.name, target.name)
     return {"ok": True, "name": target.name, "tag": new_stem}
@@ -193,7 +245,7 @@ class DeleteIn(BaseModel):
 async def delete(context: Ctx, payload: DeleteIn) -> dict[str, Any]:
     root = context.settings.stickers_dir.resolve()
     target = (root / payload.name).resolve()
-    if not str(target).startswith(str(root)) or not target.is_file():
+    if not target.is_relative_to(root) or not target.is_file():
         raise HTTPException(status_code=404, detail="文件不存在")
     target.unlink()
     context.stickers.reload()
@@ -220,11 +272,17 @@ async def create_emotion_dir(context: Ctx, payload: CreateEmotionDirIn) -> dict[
 @router.post("/test")
 async def test_pick(context: Ctx, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """按标签试抽一张，看看到底会发什么出去。"""
-    tag = str((payload or {}).get("tag") or "calm")
-    path = context.stickers.pick(tag, roll=0.0)
-    if path is None:
-        return {"ok": False, "tag": tag, "note": "没有匹配的表情包（或表情包功能已关闭）"}
-    return {"ok": True, "tag": tag, "name": path.name, "url": f"/api/stickers/file/{path.name}"}
+    tag = str((payload or {}).get("tag") or ("calm" if not payload else ""))
+    opts = payload or {}
+    intent = opts.get("mode") == "intent" or ("mode" not in opts and tag in EMOTION_TAGS)
+    selection = context.visuals.select(tag="" if intent else tag, intent=tag if intent else "",
+                                       scene="together" if opts.get("scene") == "together" else "remote",
+                                       solo=bool(opts.get("solo")), proactive=bool(opts.get("proactive")))
+    item = selection.item
+    result = {"ok": bool(item), "tag": tag, "note": selection.reason, "size": selection.size}
+    if item:
+        result.update(name=item["file"], url="/api/stickers/file/" + quote(item["file"]))
+    return result
 
 
 class ImportIn(BaseModel):

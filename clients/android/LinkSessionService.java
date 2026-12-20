@@ -205,17 +205,19 @@ public final class LinkSessionService extends Service {
             JSONObject generated=MobileAgent.parseReply(agent.answer(user,fallback));
             answer=generated.getString("text");
             String action=generated.getString("action");
+            JSONObject visual=MobileVisuals.choose(peer,memory,generated,CompanionActivity.recordedScene(user),false);
             if(!hasControl(epoch))return;
             peer.db.beginTransaction();
             try{
                 peer.db.execSQL("UPDATE journal SET state='done',local=1 WHERE id=?",new Object[]{id});
-                if(!answer.isEmpty()||!action.isEmpty()){
+                if(visual!=null||!answer.isEmpty()||!action.isEmpty()){
                     JSONObject reply=Peer.obj("role","assistant","text",answer,"scene",CompanionActivity.recordedScene(user),"at",System.currentTimeMillis()/1000);
                     if(!action.isEmpty())reply.put("cue",Peer.obj("action",action));
+                    if(visual!=null)reply.put("visual",visual).put("picture",visual.getString("key"));
                     if(agent.associationId>0)reply.put("association_id",agent.associationId);
                     if(agent.anchorIds.length()>0)reply.put("memory_anchor_ids",agent.anchorIds);
-                    peer.db.execSQL("INSERT INTO journal(id,body,state,local,role) VALUES(?,?,'done',1,'assistant')",
-                        new Object[]{"reply-"+id,reply.toString()});
+                    peer.db.execSQL("INSERT INTO journal(id,body,state,local,role,impression) VALUES(?,?,'done',1,'assistant',?)",
+                        new Object[]{"reply-"+id,reply.toString(),generated.optString("character_impression","")});
                 }
                 peer.db.setTransactionSuccessful();
             }finally{peer.db.endTransaction();}
@@ -261,12 +263,14 @@ public final class LinkSessionService extends Service {
         if(asleep(clock,java.time.LocalTime.parse(memory.params.optString("sleep_start","00:30")),
                 java.time.LocalTime.parse(memory.params.optString("sleep_end","07:30"))))return;
         String answer=generated.getString("text"), action=generated.getString("action");
-        if(!answer.isEmpty()||!action.isEmpty()){
+        JSONObject visual=MobileVisuals.choose(peer,memory,generated,scene,true);
+        if(visual!=null||!answer.isEmpty()||!action.isEmpty()){
             JSONObject body=Peer.obj("role","assistant","text",answer,"scene",scene,"at",System.currentTimeMillis()/1000,
                                     "source","mobile_contact");
             if(!action.isEmpty())body.put("cue",Peer.obj("action",action));
-            peer.db.execSQL("INSERT OR IGNORE INTO journal(id,body,state,local,role) VALUES(?,?,'done',1,'assistant')",
-                new Object[]{id,body.toString()});
+            if(visual!=null)body.put("visual",visual).put("picture",visual.getString("key"));
+            peer.db.execSQL("INSERT OR IGNORE INTO journal(id,body,state,local,role,impression) VALUES(?,?,'done',1,'assistant',?)",
+                new Object[]{id,body.toString(),generated.optString("character_impression","")});
         }
         peer.pref.edit().putString("lastContactOpportunity",ident).putString("contactChain",chain)
             // A missing or invalid scheduling field must not stall this takeover forever.

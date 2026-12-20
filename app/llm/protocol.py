@@ -26,9 +26,9 @@ REPLY_PROTOCOL = (
     "无台词时用空 reply_bubbles；全无表达时填空台词和动作，emotion 用 silent。"
 )
 
-_FIELD = re.compile(r'^\s*[#*`"\s]*(delivery_channel|affection_signal|memory_note|inner_thought|state_update|emotion|情绪|亲近信号|记忆候选)'
+_FIELD = re.compile(r'^\s*[#*`"\s]*(delivery_channel|affection_signal|memory_note|sticker_intent|sticker_as_message|scene_image|send_sticker|inner_thought|state_update|emotion|情绪|亲近信号|记忆候选)'
                     r'["`\s]*[:：]\s*(.*)$', re.I)
-_INLINE_FIELD = re.compile(r'\b(?:affection_signal|memory_note|inner_thought|state_update)\b["\s]*[:：]', re.I)
+_INLINE_FIELD = re.compile(r'\b(?:affection_signal|memory_note|sticker_intent|sticker_as_message|scene_image|send_sticker|inner_thought|state_update)\b["\s]*[:：]', re.I)
 _RECORDING_ACTION = re.compile(r'(?:按|点|松开|摁).{0,8}(?:录音|语音)(?:键|按钮)?|(?:录好|录完|发送|发出).{0,6}语音|语音.{0,6}(?:发出|发送成功)')
 RECORDING_ACTION = re.compile(_RECORDING_ACTION.pattern + r'|(?:手机|麦克风).{0,12}(?:嘴边|唇边|嘴旁)')
 _NUMBER_REFERENCE = re.compile(r'\[\[\s*\d+\s*\]\]')
@@ -44,13 +44,19 @@ def clean_game_text(text: str) -> str:
 
 
 def parse_game_comment(raw: str) -> CharacterReply | None:
-    """定时游戏发言只接受明确的台词字段。格式不完整时保持沉默。"""
+    """定时游戏发言只接受明确台词或表情选择。格式不完整时保持沉默。"""
     try:
         result = json.loads(raw)
     except (ValueError, TypeError):
         return None
     if not isinstance(result, dict):
         return None
+    if result.get("should_speak", True) is not True:
+        return None
+    visual = {k: result[k].strip()[:limit] for k, limit in
+              (("send_sticker", 120), ("sticker_intent", 60), ("scene_image", 350))
+              if isinstance(result.get(k), str)}
+    visual["sticker_as_message"] = result.get("sticker_as_message") is True
     bubbles = result.get("reply_bubbles")
     candidates = bubbles if isinstance(bubbles, list) else [result.get("text")]
     emotion = result.get("emotion")
@@ -60,10 +66,12 @@ def parse_game_comment(raw: str) -> CharacterReply | None:
         spoken = clean_reply(CharacterReply(text=clean_game_text(candidate))).spoken_bubbles()
         if spoken and any(char.isalnum() for char in spoken[0]):
             return CharacterReply(
-                text=spoken[0],
+                text=spoken[0], **visual,
                 emotion=emotion if isinstance(emotion, str) and emotion in VALID_EMOTIONS else "calm",
                 delivery_channel="text",
             )
+    if visual.get("send_sticker") or visual.get("sticker_intent"):
+        return CharacterReply(text="", delivery_channel="text", **visual)
     return None
 
 

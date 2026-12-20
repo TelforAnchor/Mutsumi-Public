@@ -5,7 +5,7 @@
  * 核心约定：**文件名就是它的意思**。`递黄瓜.png` 的标签就是「递黄瓜」，
  * 模型可以直接在回复里点名要它。所以要改语义 = 直接改名，所见即所得。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
 import { useAsync } from '../useAsync'
 const { loading, run, notify } = useAsync()
@@ -16,149 +16,70 @@ const uploadTag = ref('')
 const fileInput = ref(null)
 const filter = ref('')
 const saving = ref(false)
-// 精调滑块的本地值：拖动时只改它，停手 400ms 才写库一次。
-// 直接绑 @update:value 等于每动一格发一个 PUT（拖一次能写 25 次）。
-const tuning = ref(null)
-let tuneTimer = null
-
-/**
- * 使用频率的档位。
- *
- * 直接给一个 0~1 的小数没人有感觉——「0.15」到底是多还是少？所以做成档位，
- * 并且把「平均每几条回复附一张」直接写出来。底下那个数字仍然可以精调。
- */
-const FREQUENCY = [
-  { key: 'off', label: '关闭', probability: 0, enabled: false, hint: '完全不发表情包' },
-  { key: 'rare', label: '很少', probability: 0.01, enabled: true, hint: '偶尔一张，几乎注意不到' },
-  { key: 'mild', label: '偶尔', probability: 0.04, enabled: true, hint: '一天下来能见到几次' },
-  { key: 'normal', label: '正常', probability: 0.1, enabled: true, hint: '差不多每十条一次' },
-  { key: 'often', label: '经常', probability: 0.25, enabled: true, hint: '聊几句就来一张' },
+const editor = ref(null)
+const preview = ref(null)
+const trial = reactive({ tag: '', mode: 'intent', scene: 'remote', solo: false, proactive: false })
+const scenes = [{ value: 'remote', label: '线上' }, { value: 'together', label: '主世界' }]
+const scope = [{ value: 'both', label: '两种场景' }, ...scenes]
+const options = [
+  ['allow_solo', '可以只发一张图'], ['allow_intent', '按表达意图选图'],
+  ['allow_together', '主世界动作图示'], ['allow_proactive', '主动消息配图'],
 ]
-
-const currentFrequency = computed(() => {
-  if (!library.value?.enabled) return FREQUENCY[0]
-  const probability = library.value?.probability ?? 0
-  // 找最接近的档位（用户可能直接改过底下的数字）
-  return [...FREQUENCY]
-    .filter((item) => item.key !== 'off')
-    .reduce((best, item) =>
-      Math.abs(item.probability - probability) < Math.abs(best.probability - probability) ? item : best,
-    )
-})
-
-const effectiveProbability = computed(() =>
-  library.value?.enabled ? (library.value?.probability ?? 0) : 0,
-)
-
-/** 「平均每 N 条回复附一张」——比百分比直观得多。 */
-const everyN = computed(() => {
-  const probability = effectiveProbability.value
-  if (probability <= 0) return '不会发'
-  if (probability >= 1) return '每条都发'
-  return `大约每 ${Math.round(1 / probability)} 条回复附一张`
-})
-
-/** 本次运行真实发生的比例，用来判断「感觉太频繁」到底是设定问题还是运气。 */
-const observed = computed(() => {
-  const turns = library.value?.observed?.turns ?? 0
-  const stickers = library.value?.observed?.stickers ?? 0
-  if (!turns) return ''
-  const rate = ((stickers / turns) * 100).toFixed(0)
-  return `本次运行：${turns} 条回复里附了 ${stickers} 张（${rate}%）`
-})
-
-/** 哪些情绪现在抽得出图——空的就是「库里没有对得上的图」。 */
-const unresolved = computed(() => {
-  const resolvable = library.value?.resolvable ?? {}
-  return Object.entries(resolvable)
-    .filter(([, name]) => !name)
-    .map(([emotion]) => emotion)
-})
-
-const EMOTION_LABEL = {
-  happy: '开心',
-  shy: '害羞',
-  sad: '难过',
-  worried: '担心',
-  surprised: '惊讶',
-  tired: '疲惫',
-  annoyed: '无奈',
-  calm: '平静',
-  silent: '沉默',
-}
-
-async function setFrequency(item) {
+const statusName = { confirmed: '已送达', skipped: '未选择', failed: '未送达', cancelled: '已取消', unknown: '待核对' }
+const items = computed(() => [...(library.value?.flat || []), ...Object.values(library.value?.byEmotion || {}).flat()])
+const emotionDirs = computed(() => Object.entries(library.value?.byEmotion || {}))
+const visible = computed(() => items.value.filter(item =>
+  [item.tag, item.description, ...(item.intents || []), ...(item.aliases || [])].join(' ').includes(filter.value.trim())))
+const intentOptions = computed(() => Array.from(new Set(items.value.flatMap(x => x.intents || []))).map(value => ({ value, label: value })))
+async function setOption(key, value) {
+  if (saving.value || value == null) return
   saving.value = true
   try {
-    await api.config.save({ sticker_enabled: item.enabled, sticker_probability: item.probability })
-    notify(
-      item.enabled ? `表情包频率已设为「${item.label}」` : '已关闭表情包',
-    )
+    if (key === 'enabled') await api.config.save({ sticker_enabled: value })
+    else await api.stickers.options({ [key]: value })
     await load()
-  } catch (error) {
-    notify(error.message || '保存失败', 'error')
-  } finally {
-    saving.value = false
-  }
+    notify('已保存')
+  } catch (err) { notify(err.message, 'error') }
+  finally { saving.value = false }
 }
-
-function onTuneInput(value) {
-  tuning.value = value
-  if (tuneTimer) clearTimeout(tuneTimer)
-  tuneTimer = setTimeout(() => commitTune(value), 400)
+function edit(item) {
+  editor.value = { ...item, aliases: item.aliases.join('，'), intents: [...item.intents] }
 }
-
-async function commitTune(value) {
-  if (tuneTimer) {
-    clearTimeout(tuneTimer)
-    tuneTimer = null
-  }
-  saving.value = true
-  try {
-    await api.config.save({ sticker_probability: value, sticker_enabled: value > 0 })
-    tuning.value = null
+async function save(reset = false) {
+  const item = editor.value
+  const result = await run(() => api.stickers.edit({
+    key: item.key, description: item.description, scene: item.scene, exact_only: item.exact_only, enabled: item.enabled,
+    aliases: item.aliases.split(/[，,、]/).map(x => x.trim()).filter(Boolean), intents: item.intents, reset,
+  }), { success: '已保存素材设置' })
+  if (result) {
+    editor.value = null
     await load()
-  } catch (error) {
-    notify(error.message || '保存失败', 'error')
-  } finally {
-    saving.value = false
   }
 }
-
-onUnmounted(() => {
-  if (tuneTimer) clearTimeout(tuneTimer)
-})
-
-const items = computed(() => library.value?.flat ?? [])
-const emotionDirs = computed(() => Object.entries(library.value?.byEmotion ?? {}))
-
-const visible = computed(() => {
-  const keyword = filter.value.trim()
-  if (!keyword) return items.value
-  return items.value.filter((item) => item.tag.includes(keyword))
-})
 
 async function load() {
   await run(async () => {
     library.value = await api.stickers.list()
+    preview.value = null
   })
 }
 
 function startRename(item) {
-  editing.value = item.name
-  editValue.value = item.tag
+  editing.value = item.file || item.name
+  editValue.value = item.tag.split('/').pop()
 }
 
 async function commitRename(item) {
   const tag = editValue.value.trim()
+  if (!editing.value) return
   editing.value = ''
-  if (!tag || tag === item.tag) return
-  const result = await run(() => api.stickers.rename(item.name, tag), { success: '已改名' })
+  if (!tag || tag === item.tag.split('/').pop()) return
+  const result = await run(() => api.stickers.rename(item.file || item.name, tag), { success: '已改名' })
   if (result) await load()
 }
 
 async function remove(item) {
-  const ok = await run(() => api.stickers.remove(item.name), { success: '已删除' })
+  const ok = await run(() => api.stickers.remove(item.file || item.name), { success: '已删除' })
   if (ok !== undefined) await load()
 }
 
@@ -190,11 +111,11 @@ async function onFileChosen(event) {
   await load()
 }
 
-async function testTag(tag) {
-  const result = await run(() => api.stickers.test(tag))
-  if (!result) return
-  if (result.ok) notify(`「${tag}」会发：${result.name}`)
-  else notify(result.note || '没有匹配的表情包', 'warning')
+async function testTag(tag, mode = 'exact') {
+  if (!tag?.trim()) return
+  trial.tag = tag
+  trial.mode = mode
+  preview.value = await run(() => api.stickers.test(tag, { ...trial, mode, tag }))
 }
 
 async function openFolder() {
@@ -223,69 +144,65 @@ onMounted(load)
       </n-space>
     </div>
 
-    <n-alert type="info" :bordered="false" style="margin-bottom: 16px">
-      <b>文件名就是它的意思。</b>把图片放进 <span class="mono">data/stickers/</span> 后，
-      文件名去掉扩展名就是它的标签——例如 <span class="mono">递黄瓜.png</span> 的标签是「递黄瓜」。
-      她会知道自己有哪些表情包，并可能在回复里点名要某一张。
-      <br />
-      想让某张的意思变一点？直接在下面<b>点名字改</b>就行。
-    </n-alert>
-
-    <!-- ============================================ 使用频率 -->
-    <n-card size="small" title="什么时候会发表情包" style="margin-bottom: 16px">
-      <n-space align="center" wrap style="margin-bottom: 12px">
-        <n-button
-          v-for="item in FREQUENCY"
-          :key="item.key"
-          size="small"
-          :type="currentFrequency.key === item.key ? 'primary' : 'default'"
-          :loading="saving"
-          @click="setFrequency(item)"
-        >
-          {{ item.label }}
-        </n-button>
-        <n-divider vertical />
-        <n-text depth="3" style="font-size: 13px">{{ currentFrequency.hint }}</n-text>
-      </n-space>
-
-      <n-alert :type="effectiveProbability > 0 ? 'success' : 'default'" :bordered="false">
-        <b>{{ everyN }}</b>
-        <span v-if="effectiveProbability > 0" class="muted">
-          （{{ (effectiveProbability * 100).toFixed(0) }}%）
-        </span>
-        <br />
-        <span class="muted" style="font-size: 12.5px">{{ observed || '还没有数据——聊几句这里就会显示实际发生的比例。' }}</span>
-      </n-alert>
-
-      <n-collapse style="margin-top: 12px">
-        <n-collapse-item title="精调 / 为什么有时候不发" name="detail">
-          <div class="muted" style="font-size: 12.5px; margin-bottom: 10px">
-            上面是概率上限。<b>实际还要看有没有对得上的图</b>：她按当下情绪（
-            {{ Object.values(EMOTION_LABEL).join(' / ') }}）去库里找对应的表情包，
-            找不到就<b>不发</b>——一张不对味的表情包比不发表情包更糟。
-            想让她发得出来，把文件名起成情绪词就行（<span class="mono">开心.jpg</span>）。
-          </div>
-          <div v-if="unresolved.length" class="muted" style="font-size: 12.5px; margin-bottom: 10px">
-            现在<b>发不出来</b>的情绪：
-            <n-tag v-for="item in unresolved" :key="item" size="tiny" :bordered="false" style="margin: 0 4px">
-              {{ EMOTION_LABEL[item] ?? item }}
-            </n-tag>
-          </div>
-          <n-space align="center">
-            <span class="muted" style="font-size: 12.5px">精确概率</span>
-            <n-slider
-              :value="tuning ?? effectiveProbability"
-              :min="0"
-              :max="0.5"
-              :step="0.01"
-              style="width: 260px"
-              :format-tooltip="(v) => `${(v * 100).toFixed(0)}%`"
-              @update:value="onTuneInput"
-            />
-            <span class="mono" style="font-size: 12.5px">{{ (effectiveProbability * 100).toFixed(0) }}%</span>
+    <div v-if="library?.options" class="sticker-tools">
+      <n-card size="small" title="表达方式">
+        <template #header-extra>
+          <n-switch :value="library.enabled" :disabled="saving" @update:value="setOption('enabled', $event)" />
+        </template>
+        <p class="muted">由睦决定发不发图。点名可以重复，没选图就不附图。</p>
+        <div v-for="[key, label] in options" :key="key" class="option-row">
+          {{ label }}
+          <n-switch size="small" :disabled="saving || !library.enabled" :value="library.options[key]" @update:value="setOption(key, $event)" />
+        </div>
+        <div class="option-row">
+          按意图选图时避开最近几张
+          <n-input-number style="width:110px" size="small" :value="library.options.avoid_recent" :min="0" :max="20"
+            :disabled="saving || !library.options.allow_intent" @update:value="setOption('avoid_recent', $event)" />
+        </div>
+      </n-card>
+      <n-card size="small" title="选图预览">
+        <template #header-extra><n-tag :bordered="false" size="small">不会发送或计入历史</n-tag></template>
+        <n-space vertical>
+          <n-space>
+            <n-radio-group v-model:value="trial.mode" size="small">
+              <n-radio-button value="intent">按意图</n-radio-button>
+              <n-radio-button value="exact">点名</n-radio-button>
+            </n-radio-group>
+            <n-select v-model:value="trial.scene" size="small" style="width:106px" :options="scenes" />
           </n-space>
-        </n-collapse-item>
-      </n-collapse>
+          <n-space>
+            <n-checkbox v-model:checked="trial.solo">单独发图</n-checkbox>
+            <n-checkbox v-model:checked="trial.proactive">主动消息</n-checkbox>
+          </n-space>
+          <div class="option-row">
+            <n-select v-model:value="trial.tag" filterable tag :options="trial.mode === 'intent' ? intentOptions : items.map(x => ({ label: x.tag, value: x.tag }))"
+              placeholder="输入意图或标签" />
+            <n-button :disabled="!trial.tag" @click="testTag(trial.tag, trial.mode)">预览</n-button>
+          </div>
+          <div v-if="preview" class="preview">
+            <img v-if="preview.ok" :src="preview.url" :alt="preview.name" />
+            <div>{{ preview.name || '不会附图' }}<br /><small class="muted">{{ preview.note }}</small></div>
+          </div>
+          <n-space v-else size="small">
+            <n-button v-for="(label, key) in library.labels" :key="key" size="tiny" secondary
+              @click="trial.mode = 'intent'; trial.tag = label; testTag(label, 'intent')">
+              {{ label }} · {{ new Set(items.filter(x => x.enabled && !x.exact_only && x.intents?.includes(label)).map(x => x.key)).size }}
+            </n-button>
+          </n-space>
+        </n-space>
+      </n-card>
+    </div>
+    <n-card v-if="library?.counts" size="small" class="history">
+      <details>
+        <summary>近期选图 · 已送达 {{ library.counts.confirmed || 0 }} 张 · 点名 {{ library.counts.exact_confirmed || 0 }} · 按意图 {{ library.counts.intent_confirmed || 0 }} · 未送达 {{ library.counts.failed || 0 }} · 待核对 {{ library.counts.unknown || 0 }}</summary>
+        <p v-if="!library.history.length" class="muted">暂时没有实际选图记录。</p>
+        <div v-for="(row, i) in library.history" :key="i" class="record">
+          <small>{{ new Date(row.at * 1000).toLocaleString() }}</small>
+          <span>{{ row.scene === 'together' ? '同处' : '线上' }} · {{ row.mode === 'exact' ? '点名' : '意图' }} · {{ row.query }}</span>
+          <span>{{ row.tag || '—' }} · {{ statusName[row.status] || row.status }}</span>
+          <small class="muted">{{ row.reason }} {{ row.event }}</small>
+        </div>
+      </details>
     </n-card>
 
     <!-- 上传 -->
@@ -307,7 +224,7 @@ onMounted(load)
         <n-divider vertical />
         <n-input
           v-model:value="filter"
-          placeholder="搜索标签"
+          placeholder="搜索名称、意图、别名"
           clearable
           size="small"
           style="width: 200px"
@@ -326,7 +243,7 @@ onMounted(load)
         v-else
         style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px"
       >
-        <n-card v-for="item in visible" :key="item.name" size="small" :bordered="true">
+        <n-card v-for="item in visible" :key="item.file || item.name" size="small" :bordered="true">
           <div
             style="height: 132px; display: flex; align-items: center; justify-content: center; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 10px"
           >
@@ -337,7 +254,7 @@ onMounted(load)
             />
           </div>
 
-          <div v-if="editing === item.name">
+          <div v-if="editing === (item.file || item.name)">
             <n-input
               v-model:value="editValue"
               size="small"
@@ -361,9 +278,15 @@ onMounted(load)
             {{ item.name }} · {{ Math.round(item.sizeBytes / 1024) }} KB
           </div>
 
+          <div v-if="item.key" class="hints">
+            <div>{{ item.description }}</div>
+            <small>{{ item.enabled ? item.exact_only ? '仅点名' : item.intents.join(' · ') || '无意图' : '已停用' }}</small>
+            <small v-if="item.duplicate"> · 同图共用设置</small>
+          </div>
           <n-space size="small" style="margin-top: 8px">
+            <n-button v-if="item.key" size="tiny" secondary type="primary" @click="edit(item)">设置</n-button>
             <n-button size="tiny" quaternary @click="startRename(item)">改名</n-button>
-            <n-button size="tiny" quaternary @click="testTag(item.tag)">试发</n-button>
+            <n-button size="tiny" quaternary @click="testTag(item.tag)">预览</n-button>
             <n-popconfirm @positive-click="remove(item)">
               <template #trigger>
                 <n-button size="tiny" quaternary type="error">删除</n-button>
@@ -379,7 +302,7 @@ onMounted(load)
     <n-card v-if="emotionDirs.length" size="small" title="情绪目录（兼容旧结构）" style="margin-top: 18px">
       <p class="page-hint" style="margin-top: 0">
         这些是放在<b>子目录</b>里的表情包，目录名（如 <span class="mono">shy</span>）会被当作情绪标签，
-        按情绪随机抽一张。两种方式可以共存。
+        可在上方卡片修改意图或限制使用范围。
       </p>
       <n-space vertical size="small">
         <n-space v-for="[name, files] in emotionDirs" :key="name" align="center">
@@ -389,11 +312,43 @@ onMounted(load)
       </n-space>
     </n-card>
 
-    <n-card size="small" title="当前标签列表（她会看到这些）" style="margin-top: 18px">
+    <n-card size="small" title="目录标签" style="margin-top: 18px">
       <n-empty v-if="!library?.tags?.length" description="还没有标签" />
       <n-space v-else size="small">
         <n-tag v-for="tag in library.tags" :key="tag" size="small" :bordered="false">{{ tag }}</n-tag>
       </n-space>
     </n-card>
+    <n-modal :show="!!editor" preset="card" style="width:min(480px,94vw)" title="素材设置" @update:show="v => { if (!v) editor = null }">
+      <n-space v-if="editor" vertical :size="14">
+        <div class="preview"><img :src="editor.url" :alt="editor.tag" /><b>{{ editor.tag }}</b></div>
+        <div>画面描述 · 用于记忆<n-input v-model:value="editor.description" :maxlength="100" /></div>
+        <div>点名别名 · 逗号分隔<n-input v-model:value="editor.aliases" /></div>
+        <div>
+表达意图 · 输入后回车新增
+          <n-select v-model:value="editor.intents" multiple filterable tag :options="intentOptions" />
+        </div>
+        <n-select v-model:value="editor.scene" :options="scope" />
+        <n-space>
+          <n-checkbox v-model:checked="editor.enabled">启用</n-checkbox>
+          <n-checkbox v-model:checked="editor.exact_only">仅允许明确点名</n-checkbox>
+        </n-space>
+        <div class="option-row">
+          <n-button @click="save(true)">恢复默认</n-button>
+          <n-button type="primary" :loading="loading" @click="save()">保存设置</n-button>
+        </div>
+      </n-space>
+    </n-modal>
   </div>
 </template>
+
+<style scoped>
+.sticker-tools { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:16px; margin-bottom:16px; }
+.option-row,.preview,.record { display:flex; align-items:center; gap:10px; }
+.option-row { justify-content:space-between; min-height:32px; }
+.preview img { width:88px; height:88px; object-fit:contain; border-radius:12px; }
+.history { margin:0 0 16px; }
+.history details { max-height:280px; overflow:auto; overscroll-behavior:contain; }
+.history summary { cursor:pointer; }
+.record { flex-wrap:wrap; padding:10px 0; border-bottom:1px solid var(--line); }
+.hints { color:var(--n-text-color-3,inherit); font-size:13px; margin:6px 0; overflow-wrap:anywhere; }
+</style>

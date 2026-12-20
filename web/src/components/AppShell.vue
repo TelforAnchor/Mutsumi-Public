@@ -95,7 +95,7 @@ const companionLabels = { dashboard: '首页总览', life: '日程与生活', pa
 const dailyGroups = [
   { key: 'now', label: '此刻陪伴', items: ['dashboard', 'watch', 'state', 'conversation'] },
   { key: 'story', label: '生活与故事', items: ['moments', 'life', 'main-arcs', 'proactive', 'adaptation'] },
-  { key: 'create', label: '记忆与创作', items: ['packets', 'image-gen', 'media', 'desktop'] },
+  { key: 'create', label: '记忆与创作', items: ['packets', 'image-gen', 'stickers', 'media', 'desktop'] },
 ]
 const GROUPS = [
   { key: 'overview', label: '工作台', items: ['dashboard', 'state', 'conversation'] },

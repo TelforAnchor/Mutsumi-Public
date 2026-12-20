@@ -29,7 +29,7 @@ def delivery_metadata(raw: str) -> dict[str, str]:
     if not isinstance(value, dict):
         return {}
     return {key: value[key] for key in ("actual_channel", "requested_channel", "delivery_status", "fallback_reason", "channel_reason",
-                                       "scene", "presence", "action")
+                                       "scene", "presence", "action", "event_id")
             if isinstance(value.get(key), str)}
 
 
@@ -345,7 +345,7 @@ class MemoryStore:
                 iso,
                 vec_to_blob(embedding),
                 key,
-                T.truncate(T.normalize(thoughts), 400),
+                T.truncate(T.normalize(thoughts), 500),
                 json.dumps(event_elements or {}, ensure_ascii=False),
                 T.truncate(T.normalize(location), 40),
                 json.dumps(list(people or []), ensure_ascii=False),
@@ -411,15 +411,17 @@ class MemoryStore:
             elif key == "archived":
                 assignments.append("archived = ?")
                 params.append(1 if value else 0)
-            elif key in ("title", "summary", "user_state", "mutsumi_state", "emotion"):
+            elif key in ("title", "summary", "user_state", "mutsumi_state", "emotion", "thoughts"):
                 # 长度上限与写入路径保持一致，避免 GUI 一改就把 prompt 撑爆
-                limit = 60 if key == "title" else 800 if key == "summary" else 200
+                limit = {"title": 60, "summary": 800, "thoughts": 1000}.get(key, 200)
                 assignments.append(f"{key} = ?")
                 params.append(T.truncate(T.normalize(str(value)), limit))
             else:
                 assignments.append(f"{key} = ?")
                 params.append(value)
-        reindex = bool({"title", "summary", "thoughts", "tags", "user_state"} & updates.keys())
+        indexed = {"title", "summary", "tags", "user_state"} & updates.keys()
+        before = self.get_episode(episode_id) if indexed else None
+        reindex = bool(before and any(getattr(before, key) != updates[key] for key in indexed))
         if reindex:
             assignments.append("embedding = NULL")
         params.extend([episode_id, self.world_id])
@@ -433,7 +435,7 @@ class MemoryStore:
                     "episode",
                     episode_id,
                     f"{episode.title} {episode.summary} {episode.user_state} "
-                    f"{episode.thoughts} {' '.join(episode.tags)}",
+                    f"{' '.join(episode.tags)}",
                 )
         if reindex or "archived" in updates:
             from app.memory.graph import index_item

@@ -24,6 +24,7 @@ from app.core.clock import Clock
 from app.core.logging import get_logger, perspective
 from app.llm.client import LLMError
 from app.llm.registry import ModelRegistry
+from app.memory import experience
 from app.memory import text as T
 from app.memory.archive import batch_identity, write_raw_archive
 from app.memory.profile import CATEGORY_LABELS, ProfileStore
@@ -56,13 +57,12 @@ SYSTEM_PROMPT = """你是一个记忆整理器。你的唯一任务是把一段�
 {
   "episode": {
     "title": "一句话标题，不超过 20 字",
-    "summary": "2 到 4 句。**用若叶睦的第一人称写，像她自己的日记**：先概括发生了什么（『他说……』『我告诉他……』），再写她当时的印象/感受；不要写成旁观者总结，不要编造。",
+    "summary": "若叶睦第一人称写事情经过，保留谁说了什么、做了什么、后来怎样。区分亲历与转述、意图与完成。只写可核对的事，不代写感受。普通日常约50～100字，一般交流100～180字，重要经历180～300字，特别复杂时最多600字。材料少可以更短。",
     "userState": "玩家当时的状态（睡没睡、忙不忙、心情如何），没提到就留空字符串",
     "mutsumiState": "若叶睦当时的状态，一两句",
     "emotion": "这轮对话的整体情绪，一个词",
     "importance": 0.0 到 1.0 的小数，日常闲聊 0.3~0.5，有实质信息或情感浓度高 0.6~0.9,
     "tags": ["2 到 6 个短标签"],
-    "thoughts": "若叶睦没说出口的内心独白：第一人称，一句话，不超过 60 字。可以写犹豫、在意、没说出口的话。",
     "event_elements": {"time": "这段对话的时间（如 2026-10-19 晚上）",
                        "location": "发生地点（线上私聊 / 月之森 / 家里）",
                        "people": ["玩家", "若叶睦"],
@@ -96,6 +96,11 @@ SYSTEM_PROMPT = """你是一个记忆整理器。你的唯一任务是把一段�
   ]
 }
 
+表情包是表达线索。线上发图只说明发过这张图，不能当成现场动作。同处的图示只保留实际动作或表达的神态，不把夸张画面、衣物、道具或对方的反应当作事实。动作和配图合记一次，图示说明不作原话。
+【叙述视角】
+episode.summary 是我记下来的往事，叙述者就是若叶睦。只在这一栏里，用“我”称自己，用“他”称对方。
+例如“他问我周末想去哪里。我说想去看展。” 不要用“玩家”“用户”“若叶睦”“睦”作叙述者或替代代词。
+每个重要细节只写一次，保留原有的先后和否定。自然叙述，不用补上系统给的时间或写结语。
 【字段要求】
 - facts 最多 6 条。宁少勿滥，只留以后真的会用到的。
 - claims 最多 4 条。只写关于「玩家」或「两人关系」的稳定信息，不要写闲聊内容。
@@ -103,8 +108,7 @@ SYSTEM_PROMPT = """你是一个记忆整理器。你的唯一任务是把一段�
   relationship=两人关系；boundary=不喜欢/不要提的事。
 - explicit=true 表示玩家**原话明确说过**；由你归纳得出的一律 explicit=false。
 - quotes 必须逐字摘抄，不许改写；宁可少写。
-- thoughts 是当时**没说出口的具体想法**：一句话、不超过 60 字，必须能和 summary 里的内容对上；
-  不是摘要复述，也不要编造没发生的事。
+- 仅整理可核对的经过。mutsumiState 只记明确的处境和动作。内心感受由独立流程整理，不输出 thoughts，不将猜测填入事实或画像。
 - auto_pin 只在「这条记忆以后一定会反复用到」时为 true（约定、重要日期、关键偏好）。
 - 如果这段对话没有任何值得长期记住的内容，facts 和 claims 给空数组，episode 照样要给。
 - plans：**只有玩家明确说出自己要做的事**才写（"这周把设计稿画完"）；steps 可空；
@@ -411,6 +415,9 @@ class Consolidator:
         if not summary:
             summary = T.truncate("；".join(m.content for m in batch[-4:]), 400)
 
+        # Private experience never enters the factual prompt, raw archive or embedding.
+        thoughts = await experience.compose(self.models, summary, experience.notes_for_batch(self.store, batch))
+
         # 先把文本攒起来，统一做一次 embedding（一次 API 调用而不是 N 次）
         embed_texts = [f"{title} {summary}"]
         for row in fact_rows:
@@ -450,7 +457,7 @@ class Consolidator:
                 importance=importance,
                 tags=_as_str_list(episode_data.get("tags")),
                 embedding=vectors[0] if vectors else None,
-                thoughts=str(episode_data.get("thoughts") or ""),
+                thoughts=thoughts,
                 people=_as_str_list(elements.get("people")) if isinstance(elements, dict) else [],
                 event_elements=elements if isinstance(elements, dict) else {},
                 location=str((elements or {}).get("location") or "") if isinstance(elements, dict) else "",

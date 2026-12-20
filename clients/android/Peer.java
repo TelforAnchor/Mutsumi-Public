@@ -60,6 +60,7 @@ final class Peer {
                 while (column.moveToNext()) columns.add(column.getString(name));
             }
             if (!columns.contains("role")) db.execSQL("ALTER TABLE journal ADD COLUMN role TEXT");
+            if (!columns.contains("impression")) db.execSQL("ALTER TABLE journal ADD COLUMN impression TEXT");
             if (!columns.contains("seq")) db.execSQL("ALTER TABLE journal ADD COLUMN seq INTEGER");
             db.execSQL("CREATE INDEX IF NOT EXISTS journal_role_seq ON journal(role,seq)");
             db.setTransactionSuccessful();
@@ -528,8 +529,8 @@ final class Peer {
                 cursor=e.getLong("seq");
                 db.execSQL("INSERT OR IGNORE INTO journal(id,body,state,local) VALUES(?,?,?,0)",
                     new Object[]{id,body.toString(),state});
-                db.execSQL("UPDATE journal SET state=?,local=0,role=?,seq=? WHERE id=?",
-                    new Object[]{state,role,cursor,id});
+                db.execSQL("UPDATE journal SET body=?,state=?,local=0,role=?,seq=CASE WHEN ?>0 AND seq>0 THEN seq ELSE ? END,impression=NULL WHERE id=?",
+                    new Object[]{body.toString(),state,role,body.optInt("media_version"),cursor,id});
             }
             pref.edit().putLong("cursor",cursor).commit();
             if(events.length()<200)break;
@@ -539,7 +540,7 @@ final class Peer {
         // Stop independent generation durably BEFORE transmitting any return records.
         pref.edit().putBoolean("active",false).putBoolean("syncing",true).commit();
         JSONArray pending=new JSONArray();
-        try(Cursor c=db.rawQuery("SELECT id,body,state FROM journal WHERE local=1 AND state IN ('queued','done') ORDER BY rowid",null)){
+        try(Cursor c=db.rawQuery("SELECT id,body,state,impression FROM journal WHERE local=1 AND state IN ('queued','done') ORDER BY rowid",null)){
             while(c.moveToNext()) {
                 String id = c.getString(0), state = c.getString(2);
                 JSONObject body = new JSONObject(c.getString(1));
@@ -548,7 +549,11 @@ final class Peer {
                 } else {
                     uploadPictures(body);
                 }
-                pending.put(obj("id", id, "body", body, "state", state));
+                JSONObject event = obj("id", id, "body", body, "state", state);
+                if ("done".equals(state) && "assistant".equals(body.optString("role"))
+                        && !c.isNull(3) && !c.getString(3).isEmpty())
+                    event.put("character_impression", c.getString(3));
+                pending.put(event);
             }
         }
         JSONObject job=json("/sync",obj("events",pending,"epoch",pref.getLong("epoch",-1)));

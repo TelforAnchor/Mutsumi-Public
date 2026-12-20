@@ -27,7 +27,7 @@ async def checked_reply(models: Any, messages: list[dict[str, Any]], raw: str) -
     if not reply.parse_ok or inspect(reply, current="").needs_regeneration:
         raise ValueError("角色表达未通过检查")
     autofix(reply)
-    if not reply.outgoing_bubbles():
+    if not reply.outgoing_bubbles() and not reply.wants_sticker:
         raise ValueError("没有可发送的角色表达")
     return reply
 

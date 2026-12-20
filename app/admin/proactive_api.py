@@ -342,17 +342,23 @@ async def close_followup(context: Ctx, followup_id: int, conversationId: str = Q
 
 @router.get("/stickers")
 async def stickers(context: Ctx) -> dict[str, Any]:
-    return context.stickers.snapshot()
+    from collections import Counter
+    catalog = context.visuals.catalog()
+    unique = {x["key"]: x for x in catalog if x["enabled"] and not x["exact_only"]}
+    intents = Counter(t for x in unique.values() for t in x["intents"])
+    return {**context.stickers.snapshot(), "total": len(catalog), "emotions": dict(intents),
+            "allow_proactive": context.visuals.options["allow_proactive"]}
 
 
 @router.post("/stickers/reload")
 async def reload_stickers(context: Ctx) -> dict[str, Any]:
-    total = context.stickers.reload()
-    return {"ok": True, "total": total, **context.stickers.snapshot()}
+    context.stickers.reload()
+    return {"ok": True, **await stickers(context)}
 
 
 @router.post("/stickers/test")
 async def test_sticker(context: Ctx, emotion: str = "calm") -> dict[str, Any]:
     """试抽一张（不会发出去）。"""
-    path = context.stickers.pick(emotion, roll=0.0)
+    selected = context.visuals.select(intent=emotion, proactive=True)
+    path = context.settings.stickers_dir / selected.item["file"] if selected.item else None
     return {"emotion": emotion, "picked": str(path) if path else "", "found": bool(path)}

@@ -36,7 +36,7 @@ _MAX_GROUP = 10
 PROMPT = """你在帮一个角色整理远期记忆。下面是一组很久以前的日常记忆包。
 
 请把它们合并成**一条模糊的印象**（像人回忆几周前的琐事那样）：
-- 保留：那段时间反复出现的事、情绪余温、与对方的相处感；
+- 只保留那段时间反复出现的事情经过，感受另行整理，不写主观猜测；
 - 淡忘：具体某一天说了什么、一次性的琐碎细节；
 - 不要编造原文里没有的事。
 
@@ -45,7 +45,6 @@ PROMPT = """你在帮一个角色整理远期记忆。下面是一组很久以�
 {
   "title": "一句话标题，不超过 20 字",
   "summary": "2 到 4 句，若叶睦第一人称，像回忆",
-  "thoughts": "现在回想起来的一句话，不超过 60 字",
   "tags": ["2 到 5 个短标签"],
   "importance": 0.0 到 1.0,
   "source_ids": [12, 18]
@@ -312,7 +311,6 @@ async def _ask_model(models: Any, group: list[dict[str, Any]]) -> dict[str, Any]
     lines = [
         f"- id={row['id']} （{str(row['created_at'])[:10]}）{row['title']}："
         f"{T.truncate(str(row['summary']), 260)}"
-        f"；当时的想法：{T.truncate(str(row.get('thoughts') or ''), 160)}"
         f"；标签：{','.join(json.loads(row.get('tags_json') or '[]'))[:160]}"
         for row in group
     ]
@@ -328,6 +326,11 @@ async def _ask_model(models: Any, group: list[dict[str, Any]]) -> dict[str, Any]
     payload = _extract_json(result.text)
     if not payload or not str(payload.get("summary") or "").strip():
         return None
+    from app.memory.experience import clean, compose
+
+    notes = [{"id": int(row["id"]), "at": row["created_at"], "note": note}
+             for row in group if (note := clean(row.get("thoughts")))]
+    payload["thoughts"] = await compose(models, str(payload["summary"])[:800], notes, retrospective=True)
     return payload
 
 

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 
 def record(db, key, kind, at, *, tone="", channel=""):
-    if tone not in {"", "安静一些", "轻快一些", "语气稍紧"} or channel not in {"", "voice", "text"}:
+    if tone not in {"", "安静一些", "轻快一些", "语气稍紧"} or channel not in {"", "voice", "text", "sticker"}:
         raise ValueError("未知的角色状态值")
     with db.write():
         details = {"channel": channel}

@@ -787,7 +787,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                 type="float",
                 minimum=0.0,
                 maximum=1.0,
-                hint="每条回复附带一张的概率。日常更推荐去「表情包」页用档位调。",
+                hint="旧版兼容值，R44 已停用。在「表情包」页管理选图。",
             ),
         ),
     ),

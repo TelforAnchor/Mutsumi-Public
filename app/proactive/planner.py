@@ -26,6 +26,7 @@ from app.life.threads import LifeEvent, mark_shared, mark_shared_for_text, pendi
 from app.llm.context import build_frame, role_context
 from app.llm.guard import autofix, inspect
 from app.llm.output import CharacterReply, _extract_json_object
+from app.memory.experience import delivered_metadata
 from app.memory.retrieval import RetrievalResult
 from app.memory.stack import MemoryStack
 from app.persona.loader import PersonaLoader
@@ -475,6 +476,8 @@ class ProactivePlanner:
 
         scene = contact_scene(active.role_snapshot() if isinstance(active, MemoryStack) else None, conversation_id)
         prompt += "\n" + CONTACT_SCENE_GUIDANCE[scene]
+        from app.companion.visual import guidance
+        prompt += "\n" + guidance(self.sender, scene, proactive=True)
 
         try:
             from app.companion.runtime import chat as companion_chat
@@ -545,6 +548,8 @@ class ProactivePlanner:
 
         autofix(reply)
         text = "\n".join(reply.outgoing_bubbles()).strip()
+        if not text and reply.wants_sticker:
+            text = "拟用表情表达：" + (reply.send_sticker or reply.sticker_intent)
         if not text:
             outcome.blocked_reason = "模型没有可发送正文，本次不主动打扰"
             self.stats["blocked"] += 1
@@ -637,7 +642,7 @@ class ProactivePlanner:
             self.cooldown.touch(COOLDOWN_NAME, self.settings.proactive_cooldown_min * 60)
             # 她自己说的话也要进历史，否则下一轮"她"会不知道自己说过什么
             if getattr(active, "db", None) is not None:
-                active.record_message(conversation_id, "assistant", text, is_proactive=True, meta=delivery.metadata())
+                active.record_message(conversation_id, "assistant", text, is_proactive=True, meta=delivered_metadata(delivery.metadata(), reply))
             else:
                 active.record_message(conversation_id, "assistant", text, is_proactive=True)
             if self.on_reply is not None:

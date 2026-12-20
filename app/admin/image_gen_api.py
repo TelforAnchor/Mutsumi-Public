@@ -41,6 +41,19 @@ class RefUploadIn(BaseModel):
     data: str = Field(min_length=16, max_length=18_000_000)
 
 
+@router.get("/scenes")
+def scene_status(context: Ctx):
+    return {"items": context.visuals.scenes.recent(), "options": context.visuals.options,
+            "enabled": context.settings.image_gen_enabled, "connected": bool(context.visuals.scenes.channels)}
+
+
+@router.post("/scenes/{event}/cancel")
+def cancel_scene(event: str, context: Ctx):
+    if not context.visuals.scenes.cancel(event):
+        raise HTTPException(409, "当前任务已结束，请刷新")
+    return {"ok": True}
+
+
 @router.get("/status")
 def image_status(context: Ctx) -> dict:
     service = context.image_gen

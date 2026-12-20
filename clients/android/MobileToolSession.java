@@ -103,6 +103,10 @@ final class MobileToolSession {
                 boolean original = args.optBoolean("original") || offset > 0;
                 boolean allowOriginal = !agent.recollection.enabled() || original && agent.recollection.wantsOriginal(agent.memoryInput);
                 JSONObject entry = agent.memory.read(kind, key, offset, allowOriginal);
+                if (kind.equals("episode")) {
+                    String note = agent.recollection.feeling(key, agent.memoryInput, true);
+                    if (!note.isEmpty()) entry.put("subjective_impression", note);
+                }
                 if (kind.equals("episode") && original && !allowOriginal) entry.put("original_status", "explicit_request_required");
                 result = entry;
                 break;

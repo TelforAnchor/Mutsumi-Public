@@ -938,7 +938,7 @@ class ImageGenService:
                 style = "photo_2_5d"
             elif frame is False and style_hint == "auto":
                 style = "scenery_pov"
-        if source == "chat_photo":
+        if source in {"chat_photo", "scene"}:
             # The chat tool already supplied composition. A second model must not rewrite the live facts.
             brief = _heuristic_brief(
                 idea, style_hint=style, mood=mood, activity=activity, scene_context=scene_context,
@@ -959,7 +959,7 @@ class ImageGenService:
 
     async def generate(
         self, idea: str, *, source: str = "manual", style_hint: StyleHint = "auto", mood: str = "", activity: str = "",
-        scene_context: str = "", force: bool = False, prompt_override: str = "",
+        scene_context: str = "", force: bool = False, prompt_override: str = "", preflight=None,
     ) -> dict:
         result: dict[str, Any] = {
             "ok": False, "id": None, "picture_key": "", "brief": None, "references_used": [],
@@ -968,6 +968,8 @@ class ImageGenService:
         idea = idea.strip()
         automatic = source not in {"manual", "testbench"} and not force
         async with self._generation_lock:
+            if preflight and not preflight():
+                return {**result, "error": "原消息已失效或已取消"}
             began = perf_counter()
             result["usage"] = usage = self.usage_today()
             if not idea:
@@ -1027,6 +1029,8 @@ class ImageGenService:
                     httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0), transport=self._transport,
                                       trust_env=False) as client,
                 ):
+                    if preflight and not preflight():
+                        return {**result, "error": "原消息已失效或已取消"}
                     raw = await _PROVIDERS[request.provider](client, request)
                 encoded = await asyncio.to_thread(_prepare_picture, raw, request)
             except _GenerationError as exc:

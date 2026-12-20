@@ -1998,7 +1998,7 @@ function message(event, date, today) {
   }
   bubble.append(foot);
   if (feedback) bubble.append(feedback.panel);
-  const row = {line, foot, badge, searchable, feedback};
+  const row = {line, bubble, foot, badge, searchable, feedback};
   updateMessageState(row, event.state);
   if (feedback) paintFeedback(feedback, feedbackItems.get(feedback.messageKey) || null);
   return row;
@@ -2066,6 +2066,10 @@ async function refresh() {
         appendMessage(fragment, event, today);
       } else if (previous.state !== event.state && visibleRows.has(event.id)) {
         updateMessageState(visibleRows.get(event.id), event.state);
+      }
+      if (previous && event.body.picture && !previous.body.picture && visibleRows.has(event.id)) {
+        const row = visibleRows.get(event.id);
+        row.bubble.insertBefore(inlinePicture(event.body.picture, false), row.foot);
       }
       if (data.cursor === undefined) cursor = Math.max(cursor, event.seq);
     }

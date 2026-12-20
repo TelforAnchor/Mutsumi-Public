@@ -173,6 +173,8 @@ class HostedChannels:
                 except (ValueError,OSError):
                     from app.core.logging import get_logger
                     get_logger("companion.channels").warning("伴侣附件暂时无法保存")
+            if meta.get("visual") and not media.get("picture"):
+                raise OneBotError("send_private_msg", -1, "伴侣未能保存表情包")
             if clean_speech or cue_action or media:
                 body = {"scene": scene, "text": clean_speech, "at": int(time.time()), "role": "assistant", **media}
                 first_turn_bubble = not meta.get("_cue_sent")
@@ -200,7 +202,12 @@ class HostedChannels:
                     if ticket and not ticket.valid(control_db=db):
                         raise OneBotNotConnected("后台草稿已撤回，未写入伴侣")
                     ident="delivery-"+action
+                    if media.get("picture") and meta.get("visual"):
+                        body["visual"] = meta["visual"]
                     self.link.control.append_in(db, ident, body, "done")
+                    meta.setdefault("_first_id", ident)
+                    if "picture" in media:
+                        meta["_picture"] = media["picture"]
                     first=db.execute("SELECT seq FROM events WHERE id=?",(ident,)).fetchone()[0]
                     db.execute("INSERT OR REPLACE INTO deliveries VALUES(?,'app','stored')",(action,))
             else:
@@ -366,7 +373,8 @@ class HostedChannels:
         core = self.ctx.persona.load().text
         from app.companion.autonomy import ASSOCIATION_POLICY, GUIDANCE
         from app.companion.recollection import MOBILE_POLICY
-        self.link.runtime={"autonomy_guidance":GUIDANCE,"association_policy":ASSOCIATION_POLICY,
+        self.link.runtime={"autonomy_guidance":GUIDANCE,
+            "visuals":self.ctx.visuals.mobile() if hasattr(self.ctx, "visuals") else {},"association_policy":ASSOCIATION_POLICY,
             "recollection_policy":MOBILE_POLICY,
             "world":stack.world_id,"core":core,"opening":background(stack.db,stack.world_id),
             "habits":[{k:item[k] for k in ("trigger","behavior")} for item in habits["items"] if item["effective"]],

@@ -7,8 +7,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from app.memory import text as memory_text
+from app.memory.experience import MOBILE_RULES
 
 GUIDANCE = (
+    "当时的我只表示那一刻的主观感受，不代表他说过的话或现在的心情。合并时的回想属于后来的理解。按需回应，不必朗读。"
     "回忆是有日期的经历。可顺口提起最贴合的一两处，也可以只回应眼前的话。"
     "明确问到过去或追问细节时，先用已给的印象；需要多想一层可用 recall 或 read_memory。"
     "read_memory 默认提供记忆里的细节。随口问金额先凭印象回答，可以记不清。"
@@ -30,6 +32,11 @@ _FOLLOW = re.compile(
     r"(?:后来|然后呢|最后|还有呢|细节|具体|接着|当时|那(?:顿|次|场|天|趟|首|家)|"
     r"花了|多少钱|多少[块元]|在哪|什么[时候地方]|哪[一几]?[首个家段]|记得.*(?:钱|价格|票价)|"
     r"翻[一下翻]*|查[一下]*|原[话文]|再想[想一下]*)"
+)
+_NAMED_FOLLOW = re.compile(
+    r"^那[本张件场家只首幅次顿个](?!花了|用了|当时|一共|到底|你|后来|具体|总共|要花|还记得)"
+    r"([一-龥A-Za-z0-9]{2,12}?)(?:[，, ]*你)?(?:当时)?(?:花了|一共花了|要)?"
+    r"(?:多少钱|什么价格|喜欢吗|怎么想的|什么感受|什么感觉)[呀呢啊？?。]*$"
 )
 _CHECK_ORIGINAL = re.compile(
     r"(?:翻|查|找|核对|确认|看[一看下]).{0,30}(?:原[话文]|记录|小票|账单|那张照片)|"
@@ -55,10 +62,12 @@ _GENERIC_CLUES = re.compile(
 
 # Android runs independently during takeover. Keep the date and evidence rules in its synced policy.
 MOBILE_POLICY = {
+    **MOBILE_RULES,
     "guidance": GUIDANCE,
     "date": _DATE.pattern.replace("(?P<", "(?<"),
     "past": _PAST.pattern,
     "follow": _FOLLOW.pattern,
+    "named_follow": _NAMED_FOLLOW.pattern,
     "meal_question": _MEAL_QUESTION.pattern,
     "meal_record": _MEAL_RECORD.pattern,
     "incomplete": _INCOMPLETE.pattern,
@@ -144,13 +153,19 @@ def visible_meal(age: int, note: str, importance: float = 0) -> bool:
 
 
 def _is_followup(text: str) -> bool:
-    return bool(_FOLLOW.search(text)) and (len(text) <= 16 or bool(_AMOUNT.search(text) or _CHECK_ORIGINAL.search(text)))
+    from app.memory.experience import feeling_followup
+
+    return feeling_followup(text) or bool(_FOLLOW.search(text)) and (len(text) <= 16 or bool(_AMOUNT.search(text) or _CHECK_ORIGINAL.search(text)))
 
 
 def _continuation(text, episodes):
     # A discourse marker can also introduce a completely different subject.
     if meal_query(text) and not any(_MEAL_RECORD.search(e.title + " " + e.summary) for e in episodes):
         return False
+    from app.memory.experience import feeling_followup
+
+    if feeling_followup(text):
+        return True
     rest = _FOLLOW.sub("", text)
     rest = _AMOUNT.sub("", rest)
     rest = re.sub(r"那[场次顿首天趟个张]|当时|当初|原话|怎么说|记录|多少|花了|到底|一共|有没有|还记得|呢|了吗|怎么样|然后|哪里|原文|还有|什么|具体|再想想|[了的吗呀啊吧呢嘛]", " ", rest)
@@ -290,6 +305,18 @@ async def recollect(stack, query: str, *, now: datetime, conversation: str, deli
         if kind in slots:
             slots[kind] -= 1
         remaining -= cost
+    # Select by events first. An impression must never displace evidence.
+    top = next((entry for entry in kept if entry["kind"] == "episode"), None)
+    if top and remaining > 0 and getattr(stack, "store", None) is not None:
+        from app.memory.experience import feeling_line
+
+        episode = stack.store.get_episode(top["id"])
+        if episode:
+            note = feeling_line(episode.thoughts, source_text or query,
+                                compressed=episode.compression_level, important=episode.importance >= .70,
+                                detail=deliberate)
+            if note and int(len(note) / CHARS_PER_TOKEN) + 1 <= remaining:
+                top["text"] += note
     result.entries = kept
     result.graph_links = [e["graph_link"] for e in kept if "graph_link" in e]
     for e in kept:
@@ -320,12 +347,17 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
     topic = re.sub(r"^(?:还有|那)|颜色是什么|多少钱|具体|怎么样|价格|结果", " ", topic.strip())
     clues = _clues(topic)
     overview = bool(days and not meal and not clues and re.search(r"聊|说|发生|做了|记得|回顾", query))
-    followup = not days and (_is_followup(date_query) or bool(re.fullmatch(r"那?.{2,12}呢[？?]?", date_query)))
+    named = _NAMED_FOLLOW.fullmatch(date_query)
+    followup = not days and (named or _is_followup(date_query) or bool(re.fullmatch(r"那?.{2,12}呢[？?]?", date_query)))
     ids = list(anchors) or (_recent_anchor(stack, conversation, now) if followup else [])
     switched_day = ""
     if followup and ids:
         episodes = [e for eid in dict.fromkeys(ids) if (e := stack.store.get_episode(eid))]
-        if episodes and _continuation(date_query, episodes):
+        if named:
+            # A named follow-up can refer to a secondary anchor. Never borrow
+            # the first memory's private impression for a different object.
+            episodes = [e for e in episodes if named[1] in e.title or named[1] in e.summary]
+        if episodes and (named or _continuation(date_query, episodes)):
             result = Recollection("followup", anchor_ids=[e.id for e in episodes])
             for episode in episodes:
                 eid = episode.id

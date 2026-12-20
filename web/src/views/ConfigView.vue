@@ -18,7 +18,7 @@ const activeTab = ref('models')
 const query = ref('')
 const onlyChanged = ref(false)
 const visible = computed(() => sections.value.map(group => ({
-  ...group, fields: group.fields.filter(field => fieldMatches(field, query.value) &&
+  ...group, fields: group.fields.filter(field => field.key !== "sticker_probability" && fieldMatches(field, query.value) &&
     (!onlyChanged.value || field.overridden || dirty[field.key])),
 })).filter(group => group.fields.length))
 const selected = computed(() => visible.value.find(group => group.key === activeTab.value) || visible.value[0])

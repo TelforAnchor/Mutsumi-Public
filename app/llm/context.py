@@ -73,8 +73,8 @@ class HistoryEntry:
     def message(self) -> dict[str, str]:
         body = clean_visible(self.content) if self.role == "assistant" else self.content
         stamp = f"[原消息时间 {self.iso}]\n" if self.iso else ""
-        if isinstance(self.delivery, str) and self.delivery in {"voice", "text"}:
-            stamp += "[实际交付：" + ("语音转写" if self.delivery == "voice" else "文字") + "]\n"
+        if isinstance(self.delivery, str) and self.delivery in {"voice", "text", "sticker"}:
+            stamp += "[实际交付：" + {"voice": "语音转写", "sticker": "表情图示"}.get(self.delivery, "文字") + "]\n"
         if self.scene:
             stamp += "[原消息场景：" + ("同处" if self.scene == "together" else "隔屏") + "]\n"
         if self.role == "assistant" and self.action:

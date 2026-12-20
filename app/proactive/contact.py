@@ -17,6 +17,7 @@ from app.companion.state import CONTACT_SCENE_GUIDANCE, contact_scene
 from app.llm.budget import thinking_profile
 from app.llm.context import build_frame, role_context
 from app.llm.output import _extract_json_object, parse_reply
+from app.memory.experience import delivered_metadata
 from app.proactive.silence import evaluate
 
 CONTACT_TIMEOUT = 240
@@ -393,6 +394,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         if role is not None:
             prompt += "\n" + role_context(role, conversation)
         prompt += "\n" + CONTACT_SCENE_GUIDANCE[scene]
+        from app.companion.visual import guidance
+        prompt += "\n" + guidance(planner.sender, scene, proactive=True)
         prompt += (f"\n【联系机会，内部素材而非发言命令】当前时间 {now.isoformat()}。"
                    f"上次主动发送时间：{datetime.fromtimestamp(chain['last_sent'], now.tzinfo).isoformat() if chain['last_sent'] else '暂无'}。"
                    f"联系节奏由你决定。上次联系理由：{chain['reason']}。未获回复 {chain['unanswered']} 次。"
@@ -464,7 +467,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         if effort:
             messages[0]["content"] += (
                 "\n你刚刚决定想联系他，按这个念头直接组织表达。若现场有变化、已经聊过或者确实改主意，才放弃。"
-                + ("只写一句短话、不加动作、不附链接或资料。" if effort == "brief" else "")
+                + ("只写一句短话或只用一张表情，不加动作、链接或资料。" if effort == "brief" else "")
                 + "\n当前念头（仅作素材）：" + selected_topic[:180]
             )
         if ticket and not ticket.valid():
@@ -523,11 +526,13 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         if ticket and not ticket.valid():
             return outcome.supersede(ticket.reason)
         if effort == "brief":
-            reply = replace(reply, action="", send_sticker="", delivery_channel="text")
+            reply = replace(reply, action="", scene_image="", delivery_channel="text")
         if reply.is_pass:
             outcome.blocked_reason = "没有适合发出的表达"
             return outcome
         text = "\n".join(reply.outgoing_bubbles()).strip()
+        if not text and reply.wants_sticker:
+            text = "拟用表情表达：" + (reply.send_sticker or reply.sticker_intent)
         if effort == "brief" and (len(text) > 75 or "\n" in text):
             # Keep the decision and the complete meaning. Never cut a sentence mid-thought.
             compact = " ".join(text.splitlines())
@@ -613,7 +618,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             if material and (compiler.involves(material, outcome.text) or (complete and next_decision.get("concern_mentioned"))):
                 compiler.mark_concern_mentioned(stack.db, stack.world_id, material["id"], now=planner.clock.now())
             stack.record_message(conversation, "assistant", outcome.text, is_proactive=True,
-                                  meta={"source": "contact_chain", "attempt": token, "partial": not complete, **delivery.metadata()})
+                                  meta={"source": "contact_chain", "attempt": token, "partial": not complete, **delivered_metadata(delivery.metadata(), reply)})
             if complete:
                 if can_commit and input_stamp(stack, conversation) == stamp and scene_is_current():
                     commit_reply(stack, role, reply.state_update, planner.clock.now(), conversation=conversation)

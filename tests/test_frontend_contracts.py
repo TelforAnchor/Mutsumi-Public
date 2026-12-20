@@ -44,23 +44,21 @@ def test_schedule_views_render_theme_and_full_wrapping_copy() -> None:
     assert 'scheduleLine(card, "小钩子 · " + hook, false)' in android
 
 
-class TestStickerSlider:
-    def test_slider_is_debounced(self) -> None:
-        """精调滑块不能每动一格就写库。
-
-        `n-slider` 的 step 是 0.01，拖动一次会触发几十次 `update:value`；
-        直接绑保存函数等于几十个 PUT + 全量重扫目录。
-        """
+class TestStickerControls:
+    def test_no_probability_control(self) -> None:
         source = _read("views", "StickerView.vue")
+        assert "sticker_probability" not in source and "n-slider" not in source
+        for key in ("allow_intent", "allow_solo", "allow_proactive", "allow_together", "avoid_recent"):
+            assert key in source
 
-        assert '@update:value="onTuneInput"' in source, "滑块又直接绑到保存函数上了"
-        assert "setTimeout(" in source and "commitTune" in source
-
-    def test_tune_handler_does_not_save_directly(self) -> None:
+    def test_preview_has_no_write(self) -> None:
         source = _read("views", "StickerView.vue")
-        start = source.index("function onTuneInput")
-        body = source[start : source.index("async function commitTune", start)]
-        assert "api.config.save" not in body, "拖动过程中仍在写库"
+        start = source.index("async function testTag")
+        body = source[start:source.index("\n}", start)]
+        assert "api.stickers.test(" in body and "api.config.save" not in body
+        assert "api.stickers.options(" not in body and "api.stickers.edit(" not in body
+        studio = _read("views", "ImageGenView.vue")
+        assert "scene_enabled" in studio and "api.cancelScene(" in studio
 
 
 class TestProactiveTarget:

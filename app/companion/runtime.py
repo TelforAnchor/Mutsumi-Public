@@ -246,6 +246,14 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
             data = {key: data[key] for key in ("id", "day", "time_of_day", "title", "summary", "location", "sensory")}
             data["original_available"] = bool(item.raw_archive_ref)
             data["detail_source"] = "memory_summary"
+        if value.kind == "episode":
+            from app.memory.experience import feeling_line
+
+            data.pop("thoughts", None)
+            impression = feeling_line(item.thoughts, source_text, compressed=item.compression_level,
+                                      important=item.importance >= .70, detail=True)
+            if impression:
+                data["subjective_impression"] = impression.removeprefix(" · ")
         requested_original = value.original or value.offset > 0
         if value.kind == "episode" and requested_original and not old_mode and not wants_original(source_text):
             data["detail_source"] = "memory_summary"

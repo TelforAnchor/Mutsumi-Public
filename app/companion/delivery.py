@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import logging
 import re
 import shutil
 import tempfile
@@ -36,12 +38,17 @@ class Delivery:
     audio: bytes = field(default=b"", repr=False)
     tts_ms: int = 0
     picture_key: str = ""
+    visual: dict = field(default_factory=dict)
+    event_id: str = ""
+    choice: Any = field(default=None, repr=False)
 
     def metadata(self) -> dict:
         return {"requested_channel": self.requested, "actual_channel": self.actual,
                 "delivery_status": self.status, "fallback_reason": self.fallback_reason,
                 "channel_reason": self.selection_reason, "delivered_bubbles": self.delivered,
                 "scene": self.scene, "action": self.action,
+                **({"visual": self.visual} if self.visual else {}),
+                **({"event_id": self.event_id} if self.event_id else {}),
                 **({"picture": self.picture_key, "picture_key": self.picture_key} if self.picture_key else {})}
 
 
@@ -67,7 +74,7 @@ def denies_voice(reply: Any) -> bool:
 
 @contextmanager
 def _reply_metadata(sender: Any, reply: Any, scene: str, *,
-                    voice_text: str = "", reading_id: int | None = None):
+                    voice_text: str = "", reading_id: int | None = None, result=None, visual=None):
     channels = getattr(sender, "companion_channels", None)
     reply_meta = getattr(channels, "reply_meta", None)
     if reply_meta is None:
@@ -81,11 +88,17 @@ def _reply_metadata(sender: Any, reply: Any, scene: str, *,
         metadata["voice_text"] = voice_text
     if reading_id is not None:
         metadata["reading_id"] = reading_id
+    if visual:
+        metadata["visual"] = visual
     token = reply_meta.set(metadata)
     try:
         yield
     finally:
         reply_meta.reset(token)
+        if result is not None:
+            result.event_id = metadata.get("_first_id", "")
+            if visual and metadata.get("_picture"):
+                result.picture_key = metadata["_picture"]
 
 
 async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings: Any,
@@ -109,6 +122,17 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
     result = progress if progress is not None else Delivery(reply.delivery_channel)
     result.scene = message_scene(recorded)
     result.action = reply.action
+    visuals = getattr(sender, "visuals", None)
+    snapshot = None
+    if (visuals and not prepare_only and result.scene == "together" and not reply.is_pass and not picture_key
+            and getattr(reply, "scene_image", "") and not reply.wants_sticker):
+        try:
+            snapshot = visuals.scenes.capture(reply, stack, now)
+        except Exception:
+            logging.getLogger(__name__).exception("未能固定现场信息，本次只发送原消息")
+    if visuals and not prepare_only and not reply.is_pass and not picture_key and getattr(reply, "wants_sticker", False):
+        result.choice = visuals.select(tag=reply.send_sticker, intent=reply.sticker_intent, scene=result.scene,
+                                       solo=not reply.outgoing(), proactive=proactive)
     try:
         from contextlib import AsyncExitStack
         async with AsyncExitStack() as exits:
@@ -127,6 +151,15 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
         if result.delivered:
             result.status = "partial"
         raise
+    if visuals and not prepare_only:
+        try:
+            if result.choice:
+                status = result.status if result.choice.item else "skipped"
+                visuals.record(result.choice, result.scene, status, event_id=result.event_id)
+            elif result.status == "confirmed" and snapshot:
+                visuals.scenes.submit(result.event_id, reply, stack, now, snapshot=snapshot)
+        except Exception:
+            logging.getLogger(__name__).exception("图像任务登记失败，保留已送达的消息")
     if ticket and ticket.reason and not result.delivered and result.status == "failed":
         result.status = "cancelled"
     if ticket and not prepare_only:
@@ -142,6 +175,35 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
         tone = {"sad": "安静一些", "worried": "语气稍紧", "annoyed": "语气稍紧", "happy": "轻快一些"}.get(reply.emotion, "") if result.status == "confirmed" and reply.affection_signal else ""
         record(stack.db, f"delivery:{recipient.conversation_id}:{key}:{result.status}", "delivery_" + result.status,
                stack.clock.now(), channel=result.actual if result.status == "confirmed" else "", tone=tone)
+    return result
+
+
+async def _send_sticker(result, sender, recipient, reply, bubbles, reading_id, reply_to, preflight, path):
+    item = result.choice.item
+    shown = result.scene == "together" and not reply.sticker_as_message
+    caption = sanitize_outgoing("\n".join(bubbles)) if bubbles else ""
+    visual = {"key": item["key"], "tag": item["tag"], "description": item["description"],
+              "kind": "gesture" if shown else "sticker", "mode": result.choice.mode}
+    segments = [text_segment(caption)] if caption else []
+    segments.append(image_segment(path.as_uri()))
+    if reply_to is not None:
+        segments.insert(0, Segment("reply", {"id": str(reply_to)}))
+    if preflight and not preflight():
+        result.status = "cancelled"
+        return result
+    with _reply_metadata(sender, reply, result.scene, reading_id=reading_id, result=result, visual=visual):
+        sent = await sender.send_segments(recipient, segments, typing=False)
+    if not sent:
+        status = getattr(sender, "delivery_status", "failed")
+        result.status = status if status in ("cancelled", "unknown") else "failed"
+        return result
+    result.actual = "sticker"
+    result.status = "confirmed"
+    result.visual = visual
+    result.picture_key = item["key"]
+    label = "同处动作神态示意" if shown else "发送表情包"
+    note = f"〔{label}：{item['description']}〕"
+    result.delivered.append((caption + "\n" + note).strip())
     return result
 
 
@@ -182,7 +244,7 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
     result.selection_reason = ("user_request" if pref and pref.active_request(now) else
                                "role_choice" if intended else "habit" if habit else "ordinary_preference")
     chosen = allowed and bool(pref and pref.choose(reply, settings, now, habit_request=intended or habit))
-    if picture_key or denies_voice(reply):
+    if picture_key or (result.choice and result.choice.item) or denies_voice(reply):
         chosen = False
     if preflight and not preflight():
         result.status = "cancelled"
@@ -233,7 +295,7 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         voice_options = {"reply_to": reply_to}
         if isinstance(sender, Sender):
             voice_options["preflight"] = preflight
-        with _reply_metadata(sender, reply, result.scene, voice_text=script, reading_id=reading_id):
+        with _reply_metadata(sender, reply, result.scene, voice_text=script, reading_id=reading_id, result=result):
             sent = await sender.send_voice(recipient, audio, **voice_options)
         if sent:
             result.actual, result.status = "voice", "confirmed"
@@ -259,7 +321,21 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         result.fallback_reason = "unconfirmed_voice_claim"
         return result
     bubbles = reply.outgoing_bubbles()
+    if result.choice and result.choice.item:
+        item = result.choice.item
+        path = (settings.stickers_dir / item["file"]).resolve()
+        try:
+            valid = path.is_relative_to(settings.stickers_dir.resolve()) and (
+                hashlib.sha256(await asyncio.to_thread(path.read_bytes)).hexdigest() == item["key"])
+        except OSError:
+            valid = False
+        if valid and settings.sticker_enabled:
+            return await _send_sticker(result, sender, recipient, reply, bubbles, reading_id, reply_to, preflight, path)
+        result.choice.item = None
+        result.choice.reason = "文件已变化或开关关闭"
     if not bubbles:
+        if result.choice:
+            result.status = "cancelled"
         return result
     if preflight and not preflight():
         result.status = "cancelled"
@@ -272,7 +348,7 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         caption = sanitize_outgoing("\n".join(bubbles))
         if not caption:
             return result
-        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id):
+        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id, result=result):
             complete = await _send_photo(sender, recipient, settings, picture_key, caption, reply_to, preflight)
         if not complete:
             if preflight and not preflight():
@@ -286,13 +362,13 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         options = {"typing": True, "reply_to": reply_to}
         if isinstance(sender, Sender):
             options.update(delivered=result.delivered, max_bubbles=max_bubbles, delay_mult=delay_mult, preflight=preflight)
-        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id):
+        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id, result=result):
             complete = await sender.send_bubbles(recipient, bubbles, **options)
     else:
         options = {"typing": True}
         if isinstance(sender, Sender):
             options.update(delivered=result.delivered, preflight=preflight)
-        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id):
+        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id, result=result):
             complete = await sender.send_text(recipient, "\n".join(bubbles), **options)
     if complete and not result.delivered:
         result.delivered.extend(bubbles)

@@ -43,9 +43,10 @@ class Association:
     title: str
     summary: str
     score: float
+    impression: str = ""
 
     def prompt(self) -> str:
-        return f"往事（{self.day}）{self.title}：{self.summary[:180]}"
+        return f"往事（{self.day}）{self.title}：{self.summary[:180]}{self.impression}"
 
 
 def _terms(value):
@@ -117,7 +118,15 @@ async def association(stack, query, *, recent_ids=(), recent_text=()):
     markers = {top.title, *(part for part in re.split(r"[，。！？、；,:;\s]+", top.summary[:180]) if len(part) >= 6)}
     if top.id in recent_ids or any(marker and marker in text for marker in markers for text in recent_text):
         return None
-    return top
+    from dataclasses import replace
+
+    from app.memory.experience import feeling_line
+
+    episode = stack.store.get_episode(top.id)
+    if not episode:
+        return top
+    return replace(top, impression=feeling_line(episode.thoughts, query, compressed=episode.compression_level,
+                                                important=episode.importance >= .70))
 
 
 def remember_meal(stack, now, phase_id, detail):

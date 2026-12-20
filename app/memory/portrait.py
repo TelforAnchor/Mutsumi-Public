@@ -152,7 +152,7 @@ class PortraitStore:
         episodes = self.store.recent_episodes(limit=8)
         evidence = {
             "claims": [c.text for c in claims],
-            "episodes": [{"id": e.id, "summary": e.summary, "thoughts": e.thoughts} for e in episodes],
+            "episodes": [{"id": e.id, "summary": e.summary} for e in episodes],
         }
         digest = hashlib.sha256(json.dumps(evidence, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         if not force and self.db.get_meta(self.key + ":input") == digest:
