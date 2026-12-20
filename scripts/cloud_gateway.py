@@ -200,24 +200,27 @@ class GatewayRuntime:
             game = mode["gameBudget"]
             previous = self._policy
             self.settings.resource_game_mode = game
+            cloud_only = mode.get("cloudOnly", False)
+            self.asr.settings.voice_cloud_only = cloud_only
             self.asr.settings.resource_game_mode = game and mode["voiceRoute"] != "local"
             for settings in (self.settings, self.asr.settings):
                 settings.companion_watch_enabled = bool(current)
                 settings.companion_watch_activity = current or "video"
             if game != previous.get("gameBudget"):
                 self.pet.set_game_mode(game)
-            if game:
+            if game or cloud_only:
                 if self._asr_preload and not self._asr_preload.done():
                     self._asr_preload.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await self._asr_preload
+                await self.asr.release_idle(force=True)
+            if game:
                 await self.tts.cancel_warmup()
                 await self.tts.release_idle(force=True)
-                await self.asr.release_idle(force=True)
             elif current == "video" and mode != previous and mode["ready"]:
                 if mode["ttsAllowed"]:
                     self.tts.warm_in_background()
-                if mode["voiceEnabled"] and self.asr.available() and (
+                if not cloud_only and mode["voiceEnabled"] and self.asr.available() and (
                         self._asr_preload is None or self._asr_preload.done()):
                     self._asr_preload = asyncio.create_task(self.asr.preload())
             self._policy_at = time.monotonic()
@@ -230,6 +233,7 @@ class GatewayRuntime:
             **self.ptt.status(),
             "policyFresh": bool(self._policy_at and time.monotonic() - self._policy_at < 12),
             "activity": self._policy.get("activity", ""),
+            "voiceRoute": self._policy.get("voiceRoute"),
             "asrLoaded": self.asr.status()["worker"],
             "ttsLoaded": server is not None and server.returncode is None,
         }
@@ -245,7 +249,7 @@ class GatewayRuntime:
     async def _transcribe_ptt(self, body):
         if getattr(self, "asr", None) is not None:
             mode = await self._sync_policy()
-            if mode["activity"] == "video" and mode["ready"] and mode["voiceEnabled"]:
+            if mode["voiceRoute"] == "auto" and mode["activity"] == "video" and mode["ready"] and mode["voiceEnabled"]:
                 from clients.sync.speech import local_text
                 if not self.asr.available():
                     raise RuntimeError("local_unavailable")

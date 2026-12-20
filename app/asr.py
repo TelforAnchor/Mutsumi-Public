@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import os
 import time
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.companion.modes import activity, game_budget
+from app.companion.modes import activity, cloud_only, game_budget
 from app.core.logging import get_logger
 from app.core.processes import reap_process
 
@@ -39,8 +41,9 @@ class ASRResult:
 
 
 class ASRService:
-    def __init__(self, settings: Any, data_dir: Path | None = None) -> None:
+    def __init__(self, settings: Any, data_dir: Path | None = None, *, usage=None) -> None:
         self.settings = settings
+        self.usage = usage
         self.data_dir = Path(data_dir or getattr(settings, "data_dir", Path("data")))
         self._last_error = ""
         self._proc: asyncio.subprocess.Process | None = None
@@ -51,8 +54,8 @@ class ASRService:
     # ------------------------------------------------------------------ 配置
     @property
     def enabled(self) -> bool:
-        return bool(getattr(self.settings, "asr_enabled", False)) and not bool(
-            game_budget(self.settings)
+        return bool(getattr(self.settings, "asr_enabled", False)) and not (
+            game_budget(self.settings) or cloud_only(self.settings)
         )
 
     @property
@@ -180,8 +183,60 @@ class ASRService:
                     log.info("ASR 第 %d 次失败: %s", attempt + 1, self._last_error)
         return ASRResult(error=self._last_error)
 
+    @staticmethod
+    def _record_wav(payload: dict) -> bytes:
+        # Only use the OneBot adapter's decoded record. Never send the message's
+        # own path/URL, or fall back to uploading arbitrary get_file content.
+        limit = 16 * 1024 * 1024
+        encoded = payload.get("base64")
+        if encoded:
+            if not isinstance(encoded, str) or len(encoded) > 4 * ((limit + 2) // 3):
+                raise ValueError("录音过大")
+            raw = base64.b64decode(encoded, validate=True)
+        else:
+            path = Path(payload.get("file") or "")
+            if not path.is_file() or path.stat().st_size > limit:
+                raise ValueError("未取得录音")
+            with path.open("rb") as src:
+                raw = src.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("录音过大")
+        # Strip any unrelated chunks and trailing data before sending.
+        with wave.open(io.BytesIO(raw)) as src:
+            frames = src.getnframes()
+            if not 0 < frames <= 300 * src.getframerate() or src.getnchannels() > 2:
+                raise ValueError("录音时长或声道无效")
+            out = io.BytesIO()
+            with wave.open(out, "wb") as dst:
+                dst.setparams(src.getparams())
+                dst.writeframes(src.readframes(frames))
+            return out.getvalue()
+
+    async def _cloud_record(self, client, data):
+        from app.companion.voice_input import cloud_text
+        file_id = str(data.get("file") or data.get("file_id") or "").strip()
+        if not file_id or not self.settings.companion_voice_enabled:
+            return ASRResult(error="语音输入已关闭或缺少录音编号")
+        try:
+            payload = await client.call(
+                "get_record", {"file": file_id, "file_id": file_id, "out_format": "wav"},
+                timeout=20.0, retries=0,
+            )
+            audio = await asyncio.to_thread(self._record_wav, payload or {})
+            if not cloud_only(self.settings) or not self.settings.companion_voice_enabled:
+                return ASRResult(error="语音设置已变更")
+            text = await asyncio.wait_for(cloud_text(self.settings, self.usage, audio), timeout=85)
+            self._last_error = "" if text else "未识别出可靠的语音内容"
+            return ASRResult(text=text, error=self._last_error)
+        except Exception as exc:
+            self._last_error = f"QQ 语音获取或云端转写失败 · {type(exc).__name__}"
+            log.warning("%s", self._last_error)
+            return ASRResult(error=self._last_error)
+
     async def transcribe_voice(self, client: Any, data: dict[str, Any]) -> ASRResult:
         """data 是 OneBot voice segment 的 data。"""
+        if cloud_only(self.settings):
+            return await self._cloud_record(client, data)
         if not self.available():
             return ASRResult(error="ASR 未就绪")
         file_id = str(data.get("file") or data.get("file_id") or data.get("url") or "").strip()

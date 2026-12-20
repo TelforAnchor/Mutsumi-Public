@@ -59,9 +59,9 @@ function update(patch) {
     await refreshStatus()
   })
 }
-function voiceEnabled(value) {
+function voiceSetting(key, value) {
   return run(async () => {
-    await api.config.save({ companion_voice_enabled: value })
+    await api.config.save({ [key]: value })
     version++
     apply(await api.watch.status())
     await refreshStatus()
@@ -71,7 +71,7 @@ const voiceState = computed(() => {
   const v = live.value?.voice
   if (!v?.enabled) return '语音输入已关闭'
   if (v.busy) return '正在识别'
-  if (v.route === 'cloud') return '云端转写 · 按调用计费'
+  if (v.route === 'cloud') return v.ready ? '云端转写 · 按量计费' : '缺少百炼标准接口或密钥'
   if (v.route === 'pause') return '独立游戏模式已暂停语音输入'
   if (v.ready) return '电脑识别就绪'
   return !v.online && v.fallback && v.route !== 'local' ? '离线转云端 · 可能计费' : '电脑识别未就绪'
@@ -224,7 +224,7 @@ onUnmounted(() => {
             <button v-for="(label, key) in activities" :key="key" type="button" :aria-pressed="config.activity === key"
               :disabled="live.running && config.activity === key" @click="config.activity !== key && update({ activity: key })">
               <b>{{ label }}</b>
-              <span>{{ key === 'game' ? '暂停语音回复 · 电脑卸载语音模型' : '预热已开启的语音服务 · 优先电脑识别' }}</span>
+              <span>{{ key === 'game' ? '暂停语音回复 · 电脑卸载语音模型' : live.voice.cloudOnly ? '预热语音合成 · 云端转写' : '预热已开启的语音服务 · 优先电脑识别' }}</span>
               <small>{{ key === 'game' ? '按键录音直接交云端转写，可能计费' : '是否发语音仍遵循角色语音设置' }}</small>
             </button>
           </div>
@@ -261,11 +261,20 @@ onUnmounted(() => {
           <p class="muted">{{ local?.enabled ? local.hotkey + ' · ' + (local.micAvailable ? '默认输入可用' : '等待麦克风') : '浏览器按住说话' }}</p>
           <div class="row">
             <span>{{ voiceState }}</span>
-            <label>伴侣语音输入<NSwitch size="small" :value="live.voice.enabled" @update:value="voiceEnabled" /></label>
+            <label>伴侣语音输入<NSwitch size="small" :value="live.voice.enabled" @update:value="v => voiceSetting('companion_voice_enabled', v)" /></label>
           </div>
         </NCard>
       </div>
       <NCard title="按键开麦" size="small">
+        <div class="route">
+          <label><NSwitch :value="live.voice.cloudOnly" @update:value="v => voiceSetting('voice_cloud_only', v)" />
+            <b>全部云端转写</b>
+          </label>
+          <a href="#config?field=voice_cloud_model">{{ live.voice.model }} · 转写模型设置</a>
+          <small class="muted">{{ live.voice.cloudOnly
+            ? '热键、网页、电脑、手机和已启用的 QQ 语音均使用百炼标准接口。按量计费，不使用 Token Plan。失败时不会启动电脑识别。'
+            : '电脑优先。一起玩游戏时直接使用云端，独立游戏模式和离线时遵循各自设置。' }}</small>
+        </div>
         <div class="talk">
           <div v-if="local" class="stack">
             <div class="row">
@@ -273,7 +282,7 @@ onUnmounted(() => {
               <NTag :type="local.state === 'recording' ? 'error' : 'default'">{{ local.enabled ? states[local.state] : '已禁用' }}</NTag>
             </div>
             <small v-if="local.policyFresh !== undefined" class="muted">
-              {{ !local.policyFresh ? '等待电脑同步' : local.activity !== live.policy?.activity ? '正在切换陪伴模式' : '电脑已同步' }}
+              {{ !local.policyFresh ? '等待电脑同步' : local.activity !== live.policy?.activity || local.voiceRoute !== live.voice.route ? '正在切换陪伴模式' : '电脑已同步' }}
               · 本机识别{{ local.asrLoaded ? '已加载' : '未加载' }} · 本机合成{{ local.ttsLoaded ? '已启动' : '未启动' }}
             </small>
             <div class="pair">
@@ -356,6 +365,9 @@ onUnmounted(() => {
 .choices small, .metrics { color: var(--muted); font-size: 13px; }
 .metrics { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 9px; font-variant-numeric: tabular-nums; }
 .failure { color: var(--danger); }
+.route { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 14px 16px; margin-bottom: 16px; border-radius: 10px; background: var(--surface-soft); }
+.route small { flex: 1 1 100%; }
+.route a { color: var(--accent); }
 @media(max-width: 600px) { .pair.choices { grid-template-columns: 1fr; } }
 .sensors { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
 .talk { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 28px; align-items: start; }

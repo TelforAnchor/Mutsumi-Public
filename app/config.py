@@ -433,8 +433,12 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("omni_reply_focus", "媒体分享 · 表达偏好", hint="可选。补充她倾向留意的细节，核心人设和实际感知范围仍生效。"),
             ConfigField("companion_media_upload_mb", "伴侣 · 单份影音附件上限（MiB）", type="number", minimum=0, maximum=384,
                         hint="0 关闭文件上传，不影响链接。附件交给 Omni 分析，使用模型额度，原件按 15 天保留。"),
-            ConfigField("companion_voice_enabled", "伴侣 · 语音转文字", type="bool", hint="一起玩游戏时录音直接由云端识别，可能计费。一起看视频时优先电脑。电脑热键另有自动发送开关。"),
-            ConfigField("companion_voice_cloud_fallback", "电脑离线时允许云端转写", type="bool", hint="使用下方 Omni 模型，可能计费。电脑在线却识别失败时不会改发云模型。"),
+            ConfigField("companion_voice_enabled", "伴侣 · 语音转文字", type="bool", hint="控制伴侣语音输入。全云转写时也控制 QQ 语音识别。电脑热键另有自动发送开关。"),
+            ConfigField("voice_cloud_only", "语音输入 · 全部云端转写", type="bool",
+                        hint="按键、网页、电脑、手机和已启用的 QQ 语音统一交百炼标准接口，按量计费。覆盖游戏及离线设置，失败不改用电脑。本开关不控制语音合成。"),
+            ConfigField("voice_cloud_model", "语音输入 · 云端转写模型",
+                        hint="使用非实时、支持音频输入和文本输出的 Omni 模型。使用百炼标准 API，不消耗 Token Plan。"),
+            ConfigField("companion_voice_cloud_fallback", "电脑离线时允许云端转写", type="bool", hint="仅在关闭全云转写后生效。离线时使用云端转写模型，可能计费。"),
             ConfigField("omni_acoustic_cues", "音乐 · 辅助测量音轨变化", type="bool", hint="从实际音频提取明显的频率和音量变化，供模型对照，详情在分享笔记的调用回执中。"),
             ConfigField("omni_share_model", "音乐与视频 · Omni 模型", hint="使用支持音视频输入的百炼模型。"),
             ConfigField("omni_video_fps", "Omni 视频 · 送入模型的片段帧率", type="number", minimum=1, maximum=8,
@@ -499,9 +503,9 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ),
             ConfigField(
                 "asr_enabled",
-                "听语音（ASR）",
+                "本机语音识别（ASR）",
                 type="bool",
-                hint="用桌宠语音包的 faster-whisper 转写 QQ 语音；模型不存在时自动跳过。",
+                hint="仅在关闭全云转写后使用本机 faster-whisper。",
             ),
             ConfigField("asr_prewarm", "启动时预热语音识别", type="bool",
                         hint="关闭时收到语音才加载；节省显存，但第一条语音需等待加载。"),
@@ -581,7 +585,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         minimum=30, maximum=600, hint="遇到精彩时刻可以提前开口。"),
             ConfigField("game_voice_input", "独立游戏模式的语音输入", type="select",
                         options=(("pause", "暂停"), ("local", "仅临时使用电脑"), ("cloud", "直接使用云模型")),
-                        hint="只在未开启陪伴时生效。临时加载电脑模型可能掉帧，云模型可能计费。选择电脑时离线不自动改用云模型。"),
+                        hint="仅关闭全云转写且未开启陪伴时生效。临时加载电脑模型可能掉帧，云模型可能计费。选择电脑时离线不自动改用云模型。"),
             ConfigField("game_screen_frequency", "游戏模式读屏频率", type="select",
                         options=(("low", "低频 · 15 分钟"), ("high", "高频 · 1 分钟")),
                         hint="只控制观察频率。画面无变化时不重复询问模型，高频会增加视觉用量。"),
@@ -1143,6 +1147,8 @@ class Settings(BaseSettings):
     omni_reply_focus: str = ""
     companion_media_upload_mb: int = Field(384, ge=0, le=384)
     companion_voice_enabled: bool = True
+    voice_cloud_only: bool = False
+    voice_cloud_model: str = "qwen3.8-omni-flash"
     companion_voice_cloud_fallback: bool = True
     omni_share_model: str = "qwen3.8-omni-flash"
     omni_video_fps: int = 4
@@ -1368,7 +1374,7 @@ class Settings(BaseSettings):
                         raise ValueError("无法识别该 IANA 时区") from exc
                 if key == "omni_reply_focus" and len(value) > 250:
                     raise ValueError("表达偏好最多 250 字")
-                if key in {"omni_share_model", "sleep_reply_text", "asr_compute_type"} and not value:
+                if key in {"voice_cloud_model", "omni_share_model", "sleep_reply_text", "asr_compute_type"} and not value:
                     raise ValueError("请输入内容")
                 setattr(self, key, value)
                 applied.append(key)

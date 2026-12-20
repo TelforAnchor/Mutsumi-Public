@@ -266,19 +266,19 @@ def _save_message(
 
 
 async def _sync_models(context, applied):
-    mode_keys = {"resource_game_mode", "companion_watch_enabled", "companion_watch_activity"}
+    mode_keys = {"voice_cloud_only", "resource_game_mode", "companion_watch_enabled", "companion_watch_activity"}
     if (mode_keys | {"asr_enabled", "tts_enabled"}) & set(applied):
         from app.companion.modes import activity, game_budget
         game = game_budget(context.settings)
         if getattr(context, "desktop", None) is not None:
             context.desktop.set_game_mode(game)
-        if game and not context.settings.cloud_brain_mode:
-            for name in ("_asr_task", "_tts_task"):
+        if (game or context.settings.voice_cloud_only) and not context.settings.cloud_brain_mode:
+            for name in (("_asr_task", "_tts_task") if game else ("_asr_task",)):
                 warmup = getattr(context, name, None)
                 if warmup and not warmup.done():
                     warmup.cancel()
                     await asyncio.gather(warmup, return_exceptions=True)
-            if hasattr(context.tts, "cancel_warmup"):
+            if game and hasattr(context.tts, "cancel_warmup"):
                 await context.tts.cancel_warmup()
         await context.release_resources(force=game)
         if activity(context.settings) == "video" and not context.settings.cloud_brain_mode:

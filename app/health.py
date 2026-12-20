@@ -442,7 +442,14 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
         available = bool(asr.get("available"))
         worker = bool(asr.get("worker"))
         voice_messages = _count(db, "SELECT COUNT(*) FROM messages WHERE content LIKE '%语音%'")
-        if not enabled:
+        if getattr(context.settings, "voice_cloud_only", False):
+            from app.companion.voice_input import cloud_configured, cloud_model
+            enabled = context.settings.companion_voice_enabled
+            configured = cloud_configured(context.settings)
+            status = "off" if not enabled else "ok" if configured else "fail"
+            actual = "已关闭" if not enabled else "云端已配置" if configured else "缺少标准接口"
+            detail = f"{cloud_model(context.settings)} · 百炼按量计费。仅检查配置，不代表已完成识别。"
+        elif not enabled:
             status, actual, detail = "off", "已关闭", "ASR 开关关闭。"
         elif not available:
             status, actual, detail = "fail", "不可用", "ASR 配置开启，但 worker/模型/脚本未就绪。"

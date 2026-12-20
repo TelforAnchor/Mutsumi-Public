@@ -582,14 +582,18 @@ async function openConsole() {
         <n-card size="small">
           <template #header><NavIcon name="wrench" />语音与资源</template>
           <n-space vertical size="small">
-            <n-text depth="3">一起玩游戏时只回文字，按键录音直接云端转写。一起看视频时预热已开启的语音服务。</n-text>
-            <div v-if="resources.voiceInput" class="kv-line">
+            <n-text depth="3">一起玩游戏时暂停语音回复。一起看视频时预热已开启的合成服务。</n-text>
+            <div v-if="resources.voiceInput?.cloudOnly" class="kv-line">
+              <a href="#watch">全部云端转写 · 更改</a>
+              <span>{{ resources.voiceInput.model }} · 标准接口按量计费</span>
+            </div>
+            <div v-else-if="resources.voiceInput" class="kv-line">
               独立游戏模式语音
               <n-select size="small" aria-label="游戏时语音" style="width: 176px" :value="resources.voiceInput.game"
                 :options="[{label:'暂停',value:'pause'},{label:'临时用电脑 · 可能掉帧',value:'local'},{label:'云模型 · 可能计费',value:'cloud'}]"
                 @update:value="setGameSpeech" />
             </div>
-            <div v-if="!resources.capture" class="kv-line">
+            <div v-if="!resources.capture && !resources.voiceInput?.cloudOnly" class="kv-line">
               本机独立转写：{{ resources.gameMode ? '游戏中暂停' : !resources.asr?.enabled ? '已关闭' : !resources.asr.available ? '模型不可用' : resources.asr.worker ? '已加载' : '按需加载' }}
               <span v-if="resources.asr?.pid"> · PID {{ resources.asr.pid }}</span>
               <span v-if="resources.asr?.busy"> · 处理中</span>
@@ -598,7 +602,7 @@ async function openConsole() {
               <a href="#config?field=companion_voice_enabled">伴侣语音输入 <NavIcon name="arrow-right" :size="16" /></a>
               {{ !resources.voiceInput.enabled ? '已关闭' : resources.voiceInput.busy ? '转写中' :
               resources.voiceInput.route === 'pause' ? '游戏中暂停' :
-              resources.voiceInput.route === 'cloud' ? '游戏中使用云模型（可能计费）' :
+              resources.voiceInput.route === 'cloud' ? (resources.voiceInput.ready ? '云端转写' : '缺少百炼标准接口') :
               resources.voiceInput.ready ? '电脑识别就绪' : resources.voiceInput.online ? '电脑在线，识别未就绪' :
               resources.gameMode ? '等待电脑连接' :
               resources.voiceInput.fallback ? '电脑离线，使用云模型（可能计费）' : '电脑离线，暂停转写' }}

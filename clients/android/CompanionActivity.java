@@ -3555,7 +3555,7 @@ public final class CompanionActivity extends Activity {
         discardVoice = false;
         recordingVoice = true;
         voiceDialog = new AlertDialog.Builder(this).setTitle("正在录音 · 最长 60 秒")
-            .setMessage("录音经配对服务转写，确认后再发送。平时优先电脑。一起玩游戏时直接云端转写，可能计费。独立游戏模式按首页设置处理。")
+            .setMessage("录音经配对服务转写，确认后再发送。识别方式见 Web 陪伴模式。全云转写开启时，所有语音输入均交百炼标准接口，按量计费。")
             .setPositiveButton("结束并转写", (d, i) -> recordingVoice = false)
             .setNegativeButton("取消", (d, i) -> cancelVoiceDraft())
             .setOnCancelListener(d -> cancelVoiceDraft()).show();

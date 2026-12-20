@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from app import monitor
-from app.companion.modes import activity, game_budget
+from app.companion.modes import activity, cloud_only, game_budget
 from app.access import AccessControl
 from app.asr import ASRService
 from app.audio_tags import AudioTagger
@@ -248,7 +248,7 @@ class AppContext:
         except Exception:  # noqa: BLE001
             log.exception("启动自检失败（继续启动）")
         self._weather_task = asyncio.create_task(self._refresh_weather())
-        if (self.settings.asr_prewarm or activity(self.settings) == "video") and not game_budget(self.settings):
+        if (self.settings.asr_prewarm or activity(self.settings) == "video") and not (cloud_only(self.settings) or game_budget(self.settings)):
             self._asr_task = asyncio.create_task(self._warm_asr())
         self._napcat_task = asyncio.create_task(self._auto_start_napcat())
         if (getattr(self.settings, "tts_autostart", False) or (activity(self.settings) == "video" and self.tts.enabled)) and not game_budget(self.settings) and not self.settings.cloud_brain_mode:
@@ -1139,7 +1139,7 @@ def build(settings: Settings | None = None) -> AppContext:
     )
     tts = TTSService(db, settings)
     proactive.tts = tts
-    asr = ASRService(settings, data_dir=settings.data_dir)
+    asr = ASRService(settings, data_dir=settings.data_dir, usage=models.usage)
     audio_tags = AudioTagger(settings)
     media = MediaListener(
         settings, settings.data_dir, tagger=audio_tags, db=db, asr=asr, usage=models.usage

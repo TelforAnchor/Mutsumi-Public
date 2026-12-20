@@ -12,8 +12,12 @@ def game_budget(settings):
     return current == "game" if current else bool(getattr(settings, "resource_game_mode", False))
 
 
+def cloud_only(settings):
+    return bool(getattr(settings, "voice_cloud_only", False))
+
+
 def voice_route(settings):
-    if activity(settings) == "game":
+    if cloud_only(settings) or activity(settings) == "game":
         return "cloud"
     if game_budget(settings):
         return getattr(settings, "game_voice_input", "pause")
@@ -25,6 +29,7 @@ def policy(settings):
         "activity": activity(settings),
         "gameBudget": game_budget(settings),
         "voiceRoute": voice_route(settings),
+        "cloudOnly": cloud_only(settings),
         "voiceEnabled": bool(getattr(settings, "client_channel_enabled", False)
                              and getattr(settings, "companion_voice_enabled", False)),
         "ttsAllowed": not game_budget(settings) and bool(getattr(settings, "remote_tts_enabled", False)

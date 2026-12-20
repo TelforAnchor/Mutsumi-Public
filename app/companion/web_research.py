@@ -49,7 +49,7 @@ def _connection(settings, *, standard_only=False):
         slot = settings.llm_slot(name)
         base = urlsplit(slot.base_url)
         host = (base.hostname or "").lower()
-        if standard_only and host.startswith("token-plan."):
+        if standard_only and (host.startswith(("token-plan.", "coding.")) or str(slot.api_key).startswith("sk-sp-")):
             continue
         if (
             base.scheme == "https"
