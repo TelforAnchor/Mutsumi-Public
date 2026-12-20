@@ -116,9 +116,9 @@ async def local_text(asr, pcm):
         return result.text.strip() if result.ok else ""
 
 
-async def serve_speech(client, settings):
+async def serve_speech(client, settings, asr=None):
     from app.asr import ASRService
-    asr = ASRService(settings.model_copy(update={"resource_game_mode": False}))
+    asr = asr or ASRService(settings.model_copy(update={"resource_game_mode": False}))
     def poll():
         with client.request("POST", "/worker/asr/poll", {"available": asr.available()}) as response:
             return json.loads(response.read(LIMIT * 4 // 3 + 4096))
@@ -130,7 +130,7 @@ async def serve_speech(client, settings):
                 if not job:
                     continue
                 try:
-                    text = await local_text(asr, job.pop("pcm")) if asr.available() else ""
+                    text = await asyncio.wait_for(local_text(asr, job.pop("pcm")), timeout=75) if asr.available() else ""
                 except Exception:
                     text = ""
                 try:

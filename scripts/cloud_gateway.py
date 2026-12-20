@@ -171,6 +171,13 @@ class GatewayRuntime:
         )
         self._tts_db = Database(Path(":memory:"))
         self.tts = TTSService(self._tts_db, self.settings)
+        from app.asr import ASRService
+        self.asr = ASRService(self.settings.model_copy(update={"resource_game_mode": False,
+                                                               "companion_watch_enabled": False}))
+        self._mode_lock = asyncio.Lock()
+        self._policy = {}
+        self._policy_at = 0.0
+        self._asr_preload = None
         self.http = httpx.AsyncClient(
             trust_env=False, timeout=httpx.Timeout(10.0, connect=5.0, pool=3.0),
             limits=httpx.Limits(max_connections=24, max_keepalive_connections=12, keepalive_expiry=30.0),
@@ -183,7 +190,71 @@ class GatewayRuntime:
         self._stopping = False
         self._server: uvicorn.Server | None = None
 
+    async def _sync_policy(self):
+        async with self._mode_lock:
+            response = await self.http.get(self.upstream + "/api/watch/policy",
+                                           headers={"X-Admin-Token": self.admin_token}, timeout=5)
+            response.raise_for_status()
+            mode = response.json()
+            current = mode["activity"]
+            game = mode["gameBudget"]
+            previous = self._policy
+            self.settings.resource_game_mode = game
+            self.asr.settings.resource_game_mode = game and mode["voiceRoute"] != "local"
+            for settings in (self.settings, self.asr.settings):
+                settings.companion_watch_enabled = bool(current)
+                settings.companion_watch_activity = current or "video"
+            if game != previous.get("gameBudget"):
+                self.pet.set_game_mode(game)
+            if game:
+                if self._asr_preload and not self._asr_preload.done():
+                    self._asr_preload.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await self._asr_preload
+                await self.tts.cancel_warmup()
+                await self.tts.release_idle(force=True)
+                await self.asr.release_idle(force=True)
+            elif current == "video" and mode != previous and mode["ready"]:
+                if mode["ttsAllowed"]:
+                    self.tts.warm_in_background()
+                if mode["voiceEnabled"] and self.asr.available() and (
+                        self._asr_preload is None or self._asr_preload.done()):
+                    self._asr_preload = asyncio.create_task(self.asr.preload())
+            self._policy_at = time.monotonic()
+            self._policy = mode
+            return mode
+
+    def ptt_status(self):
+        server = self.tts._server
+        return {
+            **self.ptt.status(),
+            "policyFresh": bool(self._policy_at and time.monotonic() - self._policy_at < 12),
+            "activity": self._policy.get("activity", ""),
+            "asrLoaded": self.asr.status()["worker"],
+            "ttsLoaded": server is not None and server.returncode is None,
+        }
+
+    async def _watch_policy(self):
+        while not self._stopping:
+            try:
+                await self._sync_policy()
+            except Exception as exc:
+                log.debug("陪伴策略同步暂不可用 · %s", type(exc).__name__)
+            await asyncio.sleep(3)
+
     async def _transcribe_ptt(self, body):
+        if getattr(self, "asr", None) is not None:
+            mode = await self._sync_policy()
+            if mode["activity"] == "video" and mode["ready"] and mode["voiceEnabled"]:
+                from clients.sync.speech import local_text
+                if not self.asr.available():
+                    raise RuntimeError("local_unavailable")
+                text = await asyncio.wait_for(local_text(self.asr, body["pcm"]), timeout=50)
+                if mode != await self._sync_policy():
+                    raise RuntimeError("mode_changed")
+                if not text:
+                    raise RuntimeError("local_empty")
+                return {"text": text, "source": "电脑"}
         response = await self.bulk_http.post(
             self.upstream + "/api/clients/voice-input", json=body,
             headers={"X-Admin-Token": self.admin_token, "X-Companion-Desktop": "1"},
@@ -204,6 +275,7 @@ class GatewayRuntime:
         self.tunnel.start()
         if not await self.tunnel.wait_ready(timeout=4.0):
             log.warning("云端 SSH 隧道初始化较慢，将在后台继续重连")
+        self._tasks.append(asyncio.create_task(self._watch_policy(), name="watch-policy"))
         self._tasks.append(asyncio.create_task(self.ptt.run(), name="local-ptt"))
         self._tasks.append(asyncio.create_task(self.outbox.run(self), name="pending-inputs"))
         self._tasks.append(asyncio.create_task(self.tunnel.keepalive(), name="ssh-tunnel"))
@@ -220,7 +292,7 @@ class GatewayRuntime:
                 self.outbox.worker_config = (bdir, interval)
                 keep = int(wcfg.get("backup_keep", DEFAULT_BACKUP_KEEP))
                 from clients.sync.speech import serve_speech
-                self._tasks.append(asyncio.create_task(serve_speech(client, self.settings), name="speech-input"))
+                self._tasks.append(asyncio.create_task(serve_speech(client, self.settings, self.asr), name="speech-input"))
                 from clients.sync.bili import serve_video
                 self._tasks.append(asyncio.create_task(serve_video(client, self.settings), name="public-video"))
                 self._tasks.append(asyncio.create_task(self.capture.serve(client), name="desktop-capture"))
@@ -305,6 +377,8 @@ class GatewayRuntime:
         self._stopping = True
         self.capture.running = False
         await self.ptt.stop()
+        if self._asr_preload is not None:
+            self._asr_preload.cancel()
         for task in self._tasks:
             task.cancel()
         for task in self._tasks:
@@ -312,6 +386,7 @@ class GatewayRuntime:
                 await task
         self._tasks.clear()
         await self.pet.stop()
+        await self.asr.shutdown()
         await self.tts.shutdown()
         await self.http.aclose()
         await self.bulk_http.aclose()
@@ -526,7 +601,7 @@ def create_gateway_app(runtime: GatewayRuntime) -> FastAPI:
     @app.get("/api/desktop/ptt")
     async def ptt_status(request: Request):
         local_only(request)
-        return JSONResponse(runtime.ptt.status(), headers={"Cache-Control": "no-store"})
+        return JSONResponse(runtime.ptt_status(), headers={"Cache-Control": "no-store"})
 
     @app.put("/api/desktop/ptt")
     async def ptt_config(request: Request, payload: dict):
@@ -705,7 +780,7 @@ def create_gateway_app(runtime: GatewayRuntime) -> FastAPI:
                 data["localCapture"] = await asyncio.to_thread(runtime.capture.status)
                 if hasattr(runtime, "ptt"):
                     local_only(request)
-                    data["localPtt"] = runtime.ptt.status()
+                    data["localPtt"] = runtime.ptt_status()
                 return JSONResponse(data, headers={"Cache-Control": "no-store"})
             except ValueError:
                 pass

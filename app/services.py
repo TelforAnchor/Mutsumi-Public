@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from app import monitor
+from app.companion.modes import activity, game_budget
 from app.access import AccessControl
 from app.asr import ASRService
 from app.audio_tags import AudioTagger
@@ -247,15 +248,15 @@ class AppContext:
         except Exception:  # noqa: BLE001
             log.exception("启动自检失败（继续启动）")
         self._weather_task = asyncio.create_task(self._refresh_weather())
-        if self.settings.asr_prewarm and not self.settings.resource_game_mode:
+        if (self.settings.asr_prewarm or activity(self.settings) == "video") and not game_budget(self.settings):
             self._asr_task = asyncio.create_task(self._warm_asr())
         self._napcat_task = asyncio.create_task(self._auto_start_napcat())
-        if bool(getattr(self.settings, "tts_autostart", False)) and not self.settings.resource_game_mode:
+        if (getattr(self.settings, "tts_autostart", False) or (activity(self.settings) == "video" and self.tts.enabled)) and not game_budget(self.settings) and not self.settings.cloud_brain_mode:
             self._tts_task = asyncio.create_task(self._start_tts())
         # Qt 在独立进程；测试与非 Windows 服务器不会自动弹出窗口。
         if os.name == "nt" and not os.environ.get("PYTEST_CURRENT_TEST"):
             pet = desktop_manager(self)
-            pet.game_mode = self.settings.resource_game_mode
+            pet.game_mode = game_budget(self.settings)
             if pet.config["enabled"]:
                 pet.start()
                 if self.desktop_bridge is not None:
@@ -619,7 +620,7 @@ class AppContext:
         return report.summary_line()
 
     async def _job_perception(self) -> str:
-        if self._stopping or self.settings.resource_game_mode:
+        if self._stopping or game_budget(self.settings):
             return "后台感知暂停"
         await self.media.observe()
         return "采样检查完成"
@@ -773,7 +774,7 @@ class AppContext:
 
     async def _job_resources(self) -> str:
         if self.desktop is not None:
-            self.desktop.set_game_mode(self.settings.resource_game_mode)
+            self.desktop.set_game_mode(game_budget(self.settings))
         if self.desktop_bridge is not None and not self._stopping:
             try:
                 self.desktop_bridge.sync()
@@ -781,7 +782,7 @@ class AppContext:
                 log.exception("桌宠心情同步失败（不影响资源管理）")
         if self._stopping:
             return "正在停机"
-        released = await self.release_resources(force=self.settings.resource_game_mode)
+        released = await self.release_resources(force=game_budget(self.settings))
         return "已释放：" + "、".join(released) if released else "模型未闲置或由外部管理"
 
     async def release_resources(self, *, force: bool = True) -> list[str]:
@@ -810,7 +811,7 @@ class AppContext:
                 "proactive": recall_limits(self.settings, relevant=mode == "hybrid", proactive=True),
                 "game": recall_limits(self.settings, compact=True),
             },
-            "gameMode": self.settings.resource_game_mode,
+            "gameMode": game_budget(self.settings),
             "biliPC": {"enabled": self.settings.bili_pc_fallback,
                        **(bridge.status() if (bridge := getattr(self.pipeline.shared_media, "bili_bridge", None))
                           else {"online": False, "busy": False, "last": ""})},
@@ -1151,7 +1152,7 @@ def build(settings: Settings | None = None) -> AppContext:
     shared_media = SharedMedia(settings, db, models.usage, memory.world_id)
     proactive.weather = weather
     desktop = DesktopPet(settings.data_dir)
-    desktop.set_game_mode(settings.resource_game_mode)
+    desktop.set_game_mode(game_budget(settings))
     desktop_bridge = DesktopBridge(desktop, contacts, memory)
     proactive.on_reply = desktop_bridge.reply
     watch = CompanionWatchService(settings, clock)

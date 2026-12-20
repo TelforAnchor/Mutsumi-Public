@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from app.companion.modes import game_budget
 from app.core.logging import get_logger
 
 log = get_logger("media_listen")
@@ -122,7 +123,7 @@ class MediaListener:
     @property
     def enabled(self) -> bool:
         return bool(getattr(self.settings, "media_listen_enabled", False)) and not bool(
-            getattr(self.settings, "resource_game_mode", False)
+            game_budget(self.settings)
         )
 
     @property

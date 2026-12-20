@@ -49,6 +49,10 @@ class WatchObservation:
     decision: Literal["quiet", "spoke", "skipped_unchanged", "skipped_busy", "error"] = "quiet"
     reason: str = ""
     spoken_text: str = ""
+    capture_ms: int = 0
+    screen_ms: int = 0
+    audio_ms: int = 0
+    total_ms: int = 0
 
     def line(self):
         return (f"{self.at[11:19]} 画面 · {compact(self.visual, 100) or '未取得'} | "
@@ -138,9 +142,10 @@ class CompanionWatchService:
             return list(self._items)
 
     def summary(self):
+        from app.companion.modes import policy
         items = self.observations(self.clock.now())
         config = self.config()
-        return dict(enabled=config["enabled"], activity=config["activity"], title=config["title"],
+        return dict(policy=policy(self.settings), enabled=config["enabled"], activity=config["activity"], title=config["title"],
                     running=self._running, observationCount=len(items),
                     nextTickSeconds=max(0, math.ceil(self._next - time.monotonic())) if self.screen_permitted() else None,
                     lastSpokeAt=self._last_spoke.isoformat(timespec="seconds") if self._last_spoke else None)
@@ -200,7 +205,7 @@ class CompanionWatchService:
                 self._digest_activity = obs.activity
                 self._highlights.append(obs.line())
 
-    async def _screen(self, obs, valid):
+    async def _screen(self, obs, valid, captured):
         if self.settings.cloud_brain_mode:
             data = await asyncio.to_thread(self.remote_bridge.request, "watch_screen")
         else:
@@ -215,6 +220,7 @@ class CompanionWatchService:
                 return raw if self._local_ready() == ready else None
 
             data = await asyncio.to_thread(grab)
+        captured()
         if not data or not valid():
             return
         sample = await asyncio.to_thread(game_frame_sample, data)
@@ -253,12 +259,15 @@ class CompanionWatchService:
             def allowed():
                 return valid() and self.audio_permitted() and self._local_ready()["audio"]
 
-            if not allowed():
+            from app.companion.modes import game_budget
+            if not allowed() or game_budget(self.settings):
                 return ""
             path = await asyncio.to_thread(capture_loopback, seconds, data_dir=root, allowed=allowed)
             if not path or not allowed() or _rms(path) < 0.003:
                 return ""
             parts = []
+            if game_budget(self.settings):
+                return ""
             if ctx.audio_tags:
                 try:
                     parts.append(await ctx.audio_tags.describe(path))
@@ -295,18 +304,38 @@ class CompanionWatchService:
                     and generation == getattr(self.remote_bridge, "generation", 0))
 
         meaningful = False
-        try:
-            caps = self.capture_status()
-            if caps["screen"]:
-                try:
-                    await self._screen(obs, valid)
-                except Exception as exc:
-                    log.debug("陪伴画面暂不可用 · %s", type(exc).__name__)
+        started = time.monotonic()
+        frame_ready = asyncio.Event()
+
+        def captured():
+            obs.capture_ms = round((time.monotonic() - started) * 1000)
+            frame_ready.set()
+
+        async def screen():
+            try:
+                if caps["screen"]:
+                    await self._screen(obs, valid, captured)
+            except Exception as exc:
+                log.debug("陪伴画面暂不可用 · %s", type(exc).__name__)
+            finally:
+                frame_ready.set()
+                obs.screen_ms = round((time.monotonic() - started) * 1000)
+
+        async def audio_sample():
+            # The bridge has one capture slot. Start audio once the frame is in hand.
+            await frame_ready.wait()
             if valid() and self.audio_permitted() and caps["audio"]:
+                t = time.monotonic()
                 try:
                     obs.internal_audio = await self._sound(cfg["audio_seconds"], valid)
                 except Exception as exc:
                     log.debug("陪伴内录暂不可用 · %s", type(exc).__name__)
+                finally:
+                    obs.audio_ms = round((time.monotonic() - t) * 1000)
+
+        try:
+            caps = self.capture_status()
+            await asyncio.gather(screen(), audio_sample())
             if not valid():
                 return "观察已取消"
             audio = obs.internal_audio
@@ -324,6 +353,7 @@ class CompanionWatchService:
             log.warning("陪伴观察未完成 · %s", type(exc).__name__)
             obs.decide("error", "本轮观察未完成，稍后重试")
         finally:
+            obs.total_ms = round((time.monotonic() - started) * 1000)
             self._running = False
         if valid():
             self._record(obs, meaningful)
@@ -396,6 +426,9 @@ class CompanionWatchService:
             reply = parse_game_comment(raw)
             if not reply:
                 return obs.decide("quiet", "没有合适的台词")
+            if obs.activity == "video":
+                # The shared game parser defaults to text. Let normal voice preferences decide for video.
+                reply.delivery_channel = "auto"
             if isinstance(data.get("action"), str):
                 reply.action = compact(data["action"], 60)
                 reply = clean_reply(reply)
@@ -408,6 +441,7 @@ class CompanionWatchService:
             sent = await delivery.send(sender=ctx.sender, recipient=ctx._recipient_for(owner.key), reply=reply,
                                        stack=stack, settings=self.settings, now=self.clock.now(), ticket=ticket,
                                        scene=watch_scene, proactive=True, text_mode="bubbles",
+                                       tts=getattr(ctx, "tts", None) if obs.activity == "video" else None,
                                        max_bubbles=1, preflight=preflight)
             if not sent.delivered:
                 return obs.decide("skipped_busy", "暂未送达")

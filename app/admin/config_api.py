@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 from typing import Any, Literal
 
@@ -229,10 +231,7 @@ async def save_config(context: Ctx, payload: SaveConfigIn) -> dict[str, Any]:
     bridge = getattr(getattr(context, "screen", None), "remote_bridge", None)
     if capture_keys.intersection(applied) and bridge is not None:
         bridge.invalidate()
-    if "resource_game_mode" in applied and getattr(context, "desktop", None) is not None:
-        context.desktop.set_game_mode(context.settings.resource_game_mode)
-    if {"resource_game_mode", "asr_enabled", "tts_enabled"} & set(applied):
-        await context.release_resources(force=context.settings.resource_game_mode)
+    await _sync_models(context, applied)
 
     restart = [key for key in applied if CONFIG_FIELDS[key].restart]
     log.info(
@@ -266,6 +265,27 @@ def _save_message(
     return f"已保存 {len(applied)} 项{extra}，立即生效。"
 
 
+async def _sync_models(context, applied):
+    mode_keys = {"resource_game_mode", "companion_watch_enabled", "companion_watch_activity"}
+    if (mode_keys | {"asr_enabled", "tts_enabled"}) & set(applied):
+        from app.companion.modes import activity, game_budget
+        game = game_budget(context.settings)
+        if getattr(context, "desktop", None) is not None:
+            context.desktop.set_game_mode(game)
+        if game and not context.settings.cloud_brain_mode:
+            for name in ("_asr_task", "_tts_task"):
+                warmup = getattr(context, name, None)
+                if warmup and not warmup.done():
+                    warmup.cancel()
+                    await asyncio.gather(warmup, return_exceptions=True)
+            if hasattr(context.tts, "cancel_warmup"):
+                await context.tts.cancel_warmup()
+        await context.release_resources(force=game)
+        if activity(context.settings) == "video" and not context.settings.cloud_brain_mode:
+            context.tts.warm_in_background()
+            if context.asr.available() and (not context._asr_task or context._asr_task.done()):
+                context._asr_task = asyncio.create_task(context.asr.preload())
+
 @router.post("/reset")
 async def reset_config(context: Ctx, payload: ResetIn) -> dict[str, Any]:
     """清除后台覆盖，恢复成 .env / 代码默认值。"""
@@ -279,6 +299,7 @@ async def reset_config(context: Ctx, payload: ResetIn) -> dict[str, Any]:
             setattr(context.settings, key, getattr(fresh, key, None))
     if watch:
         watch.reconfigure(previous)
+    await _sync_models(context, keys)
     return {"ok": True, "removed": removed, "restartRequired": True}
 
 

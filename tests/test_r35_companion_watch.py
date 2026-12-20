@@ -539,7 +539,7 @@ async def test_watch_only_cloud_pet_speech_without_game_budget(monkeypatch):
 
 async def test_gateway_local_ptt_and_status(mic):
     device, flags = mic
-    runtime = N(settings=N(onebot_reverse_path="/ws"), ptt=device, upstream="http://localhost", admin_token="",
+    runtime = N(settings=N(onebot_reverse_path="/ws"), ptt=device, ptt_status=device.status, upstream="http://localhost", admin_token="",
                 http=N(request=AsyncMock(return_value=httpx.Response(200, json={}))), tts=N(status=dict),
                 capture=N(status=dict), outbox=N(status=dict))
     app = create_gateway_app(runtime)

@@ -23,6 +23,14 @@ class WatchConfig(BaseModel):
     min_speak_gap_seconds: int | None = None
 
 
+@router.get("/policy")
+async def runtime_policy(context: Ctx):
+    from app.companion.modes import policy
+    link = getattr(getattr(context, "channels", None), "link", None)
+    state = link.control.status() if link else {}
+    return {**policy(context.settings), "ready": state.get("owner") == "pc" and state.get("phase") == "ready"}
+
+
 @router.get("/status")
 async def status(context: Ctx):
     return context.watch.status()

@@ -10,11 +10,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.companion.modes import activity, game_budget
 from app.core.logging import get_logger
 from app.core.processes import reap_process
 
@@ -50,7 +52,7 @@ class ASRService:
     @property
     def enabled(self) -> bool:
         return bool(getattr(self.settings, "asr_enabled", False)) and not bool(
-            getattr(self.settings, "resource_game_mode", False)
+            game_budget(self.settings)
         )
 
     @property
@@ -85,10 +87,16 @@ class ASRService:
 
     # ------------------------------------------------------------------ worker
     async def _start(self) -> None:
+        # The bundled Windows interpreter loads legacy-encoded .pth files.
+        env = os.environ.copy()
+        if os.name == "nt":
+            env.pop("PYTHONUTF8", None)
+        env["PYTHONIOENCODING"] = "utf-8"
         self._proc = await asyncio.create_subprocess_exec(
             self.python,
             str(WORKER),
             "--serve",
+            env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -224,7 +232,7 @@ class ASRService:
             return False
         minutes = max(0, int(getattr(self.settings, "asr_idle_minutes", 5)))
         expired = minutes > 0 and time.monotonic() - self._last_used >= minutes * 60
-        if not force and self.enabled and not expired:
+        if not force and self.enabled and (not expired or activity(self.settings) == "video"):
             return False
         async with self._lock:
             await self._stop()

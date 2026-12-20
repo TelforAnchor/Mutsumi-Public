@@ -121,6 +121,7 @@ class PttController:
         self.state = "idle"
         self.last_error = self.transcript = self.source = ""
         self.last_at = None
+        self.last_ms = 0
         self.mic_available = False
         self._down = None  # Require a fresh edge after startup, unlock or a key change.
         self._manual = self._closed = False
@@ -131,7 +132,7 @@ class PttController:
     def status(self):
         return {**self.config.model_dump(), "state": self.state, "lastError": self.last_error,
                 "micAvailable": self.config.enabled and self.mic_available, "lastTranscript": self.transcript,
-                "lastAt": self.last_at, "lastSource": self.source}
+                "lastAt": self.last_at, "lastMs": self.last_ms, "lastSource": self.source}
 
     def configure(self, values):
         config = PttConfig.model_validate({**self.config.model_dump(), **values})
@@ -185,6 +186,9 @@ class PttController:
         def current():
             return revision == self._revision and self._allowed()
 
+        import httpx
+        stage = "录音"
+        started = self.clock()
         try:
             raw, rate, channels = await pending
             self._closing_stream = False
@@ -192,21 +196,48 @@ class PttController:
                 return
             self.mic_available = True
             pcm = await asyncio.to_thread(pcm16, raw, rate, channels)
-            if not pcm or not current():
+            if not current():
                 return
+            if not pcm:
+                self.last_error = "声音太轻或录音太短，未送去转写"
+                return
+            stage = "转写"
             result = await self.transcriber({"pcm": base64.b64encode(pcm).decode("ascii")})
             text = result.get("text", "").strip()
-            if not current() or not text:
+            if not current():
+                return
+            if not text:
+                self.last_error = "没有识别出清晰的人声"
                 return
             self.last_at = int(time.time())
             self.transcript, self.source = text, result.get("source", "")
             if self.config.auto_send:
+                stage = "发送"
                 await self.submitter(dict(id=str(uuid4()), scene="auto", source="companion_ptt",
                                           text=text, at=self.last_at))
-        except Exception:
+        except Exception as exc:
             if current():
-                self.state, self.last_error = "error", "录音、转写或发送失败，请检查默认输入设备和语音服务"
+                detail = {"local_unavailable": "电脑识别未就绪，请检查本机模型",
+                          "local_empty": "本机未识别出人声，请检查输入设备与识别服务",
+                          "mode_changed": "陪伴模式已切换，本次未发送"}.get(str(exc), "")
+                if isinstance(exc, TimeoutError | httpx.TimeoutException):
+                    detail = "等待超时，请先核对会话再重试"
+                elif isinstance(exc, httpx.HTTPStatusError):
+                    detail = f"HTTP {exc.response.status_code}"
+                    try:
+                        msg = exc.response.json().get("detail")
+                        if isinstance(msg, str) and stage == "转写":
+                            detail += " · " + msg[:96]
+                    except (AttributeError, ValueError):
+                        pass
+                elif isinstance(exc, httpx.RequestError):
+                    detail = "电脑与云端的连接中断"
+                elif stage == "录音":
+                    detail = "请检查默认麦克风"
+                self.state, self.last_error = "error", stage + "失败 · " + (detail or "请检查连接与服务")
         finally:
+            if current():
+                self.last_ms = round((self.clock() - started) * 1000)
             self._closing_stream = False
             if self.state == "transcribing":
                 self.state = "idle"
@@ -224,11 +255,13 @@ class PttController:
         return self.status()
 
     def poll(self):
-        if not self._allowed():
+        # Checking the Windows input desktop is expensive. Keep checking while
+        # recording or a key is held, but avoid opening it 28 times/s while idle.
+        down = self.config.enabled and self.key_poller(self.config.hotkey)
+        if (self.state == "recording" or down or self._down is None or not self.config.enabled) and not self._allowed():
             self._discard()
             self._down = None
             return
-        down = self.key_poller(self.config.hotkey)
         pressed, released = down and self._down is False, self._down and not down
         self._down = down
         if self.state == "recording":
@@ -239,13 +272,13 @@ class PttController:
             self._begin()
 
     async def run(self):
-        probe_at = 0
+        probed_revision = -1
         try:
             while not self._closed:
                 try:
-                    if self.config.enabled and self.unlocked() and self.state in ("idle", "error") and self.clock() >= probe_at:
+                    if self.config.enabled and probed_revision != self._revision and self.state in ("idle", "error") and self.unlocked():
+                        probed_revision = self._revision
                         self.mic_available = await asyncio.to_thread(self.recorder.available)
-                        probe_at = self.clock() + 30
                     self.poll()
                 except Exception:
                     self._discard()

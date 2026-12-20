@@ -59,6 +59,23 @@ function update(patch) {
     await refreshStatus()
   })
 }
+function voiceEnabled(value) {
+  return run(async () => {
+    await api.config.save({ companion_voice_enabled: value })
+    version++
+    apply(await api.watch.status())
+    await refreshStatus()
+  })
+}
+const voiceState = computed(() => {
+  const v = live.value?.voice
+  if (!v?.enabled) return '语音输入已关闭'
+  if (v.busy) return '正在识别'
+  if (v.route === 'cloud') return '云端转写 · 按调用计费'
+  if (v.route === 'pause') return '独立游戏模式已暂停语音输入'
+  if (v.ready) return '电脑识别就绪'
+  return !v.online && v.fallback && v.route !== 'local' ? '离线转云端 · 可能计费' : '电脑识别未就绪'
+})
 function updateLocal(patch) {
   return run(async () => {
     local.value = await api.desktopPtt.update(patch)
@@ -203,13 +220,19 @@ onUnmounted(() => {
           <NButton :type="config.enabled ? 'default' : 'primary'" @click="update({ enabled: !config.enabled })">{{ config.enabled ? '关闭陪伴' : '开启陪伴' }}</NButton>
         </div>
         <div class="controls">
-          <NSpace>
-            <NButton v-for="(label, key) in activities" :key="key" :type="config.activity === key ? 'primary' : 'default'" secondary @click="update({ activity: key })">{{ label }}</NButton>
-          </NSpace>
+          <div class="pair choices">
+            <button v-for="(label, key) in activities" :key="key" type="button" :aria-pressed="config.activity === key"
+              :disabled="live.running && config.activity === key" @click="config.activity !== key && update({ activity: key })">
+              <b>{{ label }}</b>
+              <span>{{ key === 'game' ? '暂停语音回复 · 电脑卸载语音模型' : '预热已开启的语音服务 · 优先电脑识别' }}</span>
+              <small>{{ key === 'game' ? '按键录音直接交云端转写，可能计费' : '是否发语音仍遵循角色语音设置' }}</small>
+            </button>
+          </div>
           <NInput v-model:value="title" maxlength="120" placeholder="正在看或玩什么？如 MyGO 第7集" clearable
             @focus="editing = true" @blur="editing = false; title !== config.title && update({ title })" />
         </div>
         <div class="row">
+          <label><NSwitch :value="config.audio_capture_enabled" @update:value="v => update({ audio_capture_enabled: v })" />采集内部音源</label>
           <label><NSwitch :value="config.auto_speak" @update:value="v => update({ auto_speak: v })" />择机主动开口</label>
           <NSpace>
             <NButton :loading="busy || live.running" :disabled="!config.enabled" @click="tick">立即观察一次</NButton>
@@ -229,11 +252,17 @@ onUnmounted(() => {
             <label v-if="capture">本机授权<NSwitch size="small" :value="capture[key]" @update:value="v => grant(key, v)" /></label>
           </div>
           <small v-if="key === 'audio' && !config.audio_capture_enabled">本次陪伴已关闭内录</small>
+          <small v-else-if="key === 'audio' && config.activity === 'game'">
+            游戏内录仅供云端影音理解。关闭可减少采集和等待，不影响按键说话。
+          </small>
         </NCard>
         <NCard size="small">
           <div class="row"><b>外部麦克风 · 按键开麦</b><i :class="{ ready: recording || local?.micAvailable }" /></div>
           <p class="muted">{{ local?.enabled ? local.hotkey + ' · ' + (local.micAvailable ? '默认输入可用' : '等待麦克风') : '浏览器按住说话' }}</p>
-          {{ !live.voice.enabled ? '伴侣语音输入未开启' : live.voice.busy ? '正在识别' : live.voice.ready ? '本地识别就绪' : live.voice.fallback ? '云端转写就绪' : '本地识别未就绪' }}
+          <div class="row">
+            <span>{{ voiceState }}</span>
+            <label>伴侣语音输入<NSwitch size="small" :value="live.voice.enabled" @update:value="voiceEnabled" /></label>
+          </div>
         </NCard>
       </div>
       <NCard title="按键开麦" size="small">
@@ -243,15 +272,20 @@ onUnmounted(() => {
               <label><NSwitch :value="local.enabled" @update:value="v => updateLocal({ enabled: v })" />本机全局热键</label>
               <NTag :type="local.state === 'recording' ? 'error' : 'default'">{{ local.enabled ? states[local.state] : '已禁用' }}</NTag>
             </div>
+            <small v-if="local.policyFresh !== undefined" class="muted">
+              {{ !local.policyFresh ? '等待电脑同步' : local.activity !== live.policy?.activity ? '正在切换陪伴模式' : '电脑已同步' }}
+              · 本机识别{{ local.asrLoaded ? '已加载' : '未加载' }} · 本机合成{{ local.ttsLoaded ? '已启动' : '未启动' }}
+            </small>
             <div class="pair">
               <NSelect aria-label="热键" :options="keys" :value="local.hotkey" @update:value="v => updateLocal({ hotkey: v })" />
               <NSelect aria-label="操作方式" :options="modes" :value="local.mode" @update:value="v => updateLocal({ mode: v })" />
             </div>
             <label><NSwitch :value="local.auto_send" @update:value="v => updateLocal({ auto_send: v })" />结束录音后自动发送</label>
             <div class="muted">{{ local.mode === 'hold' ? '松开热键立即停止。' : '再按一次热键停止。' }}锁屏时丢弃录音。</div>
-            <span v-if="local.lastError">{{ local.lastError }}</span>
+            <span v-if="local.lastError" role="alert" class="failure">{{ local.lastError }}</span>
+            <small v-if="local.lastMs" class="muted">上次处理用时 {{ (local.lastMs / 1000).toFixed(1) }} 秒</small>
             <div v-if="local.lastTranscript">
-              最近转写 · {{ local.lastTranscript }}
+              上次成功 · {{ local.lastSource }} · {{ local.lastTranscript }}
               <NButton text type="primary" @click="draft = local.lastTranscript">填入草稿</NButton>
             </div>
           </div>
@@ -262,7 +296,7 @@ onUnmounted(() => {
               {{ recording ? '正在听 · 松开结束' : waiting ? '正在转写…' : '按住对小睦说话' }}
             </button>
             <small class="muted">每次最多 60 秒。请选用麦克风，佩戴耳机可减少扬声器串音。</small>
-            <NInput v-model:value="draft" type="textarea" placeholder="转写草稿，可编辑后发送" :autosize="{ minRows: 2, maxRows: 5 }" />
+            <NInput v-model:value="draft" type="textarea" placeholder="转写草稿，可编辑后发送" :rows="3" />
             <NButton :loading="sending" :disabled="!draft.trim() || waiting" @click="run(send)">发送给小睦</NButton>
           </div>
         </div>
@@ -270,7 +304,6 @@ onUnmounted(() => {
       <NCard size="small">
         <NCollapse>
           <NCollapseItem title="节奏与采样设置" name="cadence">
-            <label><NSwitch :value="config.audio_capture_enabled" @update:value="v => update({ audio_capture_enabled: v })" />采集内部音源</label>
             <div class="sensors">
               <div v-for="[key, label, min, max] in cadence" :key="key">
                 <p>{{ label }} · {{ min }}–{{ max }} 秒</p>
@@ -289,6 +322,12 @@ onUnmounted(() => {
             <NTag size="small">{{ activities[item.activity] }}</NTag>
             <b>{{ item.title }}</b>
           </NSpace>
+          <div v-if="item.total_ms" class="metrics">
+            <span>采屏往返 {{ item.capture_ms }} ms</span>
+            <span>画面全程 {{ item.screen_ms }} ms</span>
+            <span v-if="item.audio_ms">内录与分析 {{ item.audio_ms }} ms</span>
+            <span>本轮共 {{ (item.total_ms / 1000).toFixed(1) }} 秒</span>
+          </div>
           <p>画面摘要 · {{ item.visual || '未取得画面' }}</p>
           <p>内部声音（视频/游戏） · {{ item.internal_audio || '无有效采样' }}</p>
           <div class="response">小睦反应 · {{ reactions[item.decision] }} {{ item.spoken_text }} <span class="muted">{{ item.reason }}</span></div>
@@ -309,7 +348,15 @@ onUnmounted(() => {
 .row, label { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .row { justify-content: space-between; }
 .controls, .pair, .sensors, .talk { display: grid; align-items: center; gap: 14px; }
-.controls { grid-template-columns: auto 1fr; margin: 18px 0; }
+.controls { grid-template-columns: minmax(0, 1fr); margin: 18px 0; }
+.choices button { display: grid; gap: 5px; height: 100%; padding: 15px 18px; cursor: pointer; text-align: left; font: inherit; color: inherit; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; }
+.choices button:hover, .choices button[aria-pressed="true"] { background: var(--tint); border-color: var(--accent); }
+.choices b { font-size: 16px; }
+.choices button[aria-pressed="true"] b { color: var(--accent); }
+.choices small, .metrics { color: var(--muted); font-size: 13px; }
+.metrics { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 9px; font-variant-numeric: tabular-nums; }
+.failure { color: var(--danger); }
+@media(max-width: 600px) { .pair.choices { grid-template-columns: 1fr; } }
 .sensors { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
 .talk { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 28px; align-items: start; }
 .pair { grid-template-columns: 1fr 1fr; }

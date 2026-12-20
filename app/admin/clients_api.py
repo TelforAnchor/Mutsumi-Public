@@ -413,7 +413,8 @@ def events(context: Ctx, after: int = 0, tail: int = Query(default=0, ge=0, le=5
     control = host(context).link.control
     page = control.tail(tail) if tail and after == 0 else {"events": control.feed(after)}
     if desktop_after is not None:
-        page["gameMode"] = context.settings.resource_game_mode
+        from app.companion.modes import game_budget
+        page["gameMode"] = game_budget(context.settings)
         page["watchMode"] = getattr(context.settings, "companion_watch_enabled", False)
         page["speech"] = (context.desktop_bridge.speech_since(desktop_after)
                           if context.desktop_bridge and (page["gameMode"] or page["watchMode"]) else [])

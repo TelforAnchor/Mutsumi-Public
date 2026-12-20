@@ -84,18 +84,19 @@ const memoryPages = ['packets', 'pinned', 'episode_library', 'facts', 'profile',
 const systemPages = ['config', 'models', 'qq', 'monitor', 'logs', 'backups', 'setup']
 const clusters = [
   { label: '记忆中心', items: memoryPages },
-  { label: '日程与生活', items: ['life', 'life_templates', 'plans'] },
+  { label: '日程与生活', items: ['life', 'life_templates', 'plans', 'main-arcs'] },
   { label: '人设与习惯', items: ['adaptation', 'persona'] },
   { label: '影音与阅读', items: ['media', 'reading'] },
   { label: '桌宠与表达', items: ['desktop', 'voice', 'stickers'] },
   { label: '系统与运维', items: systemPages },
 ]
 const tabLabels = { backups: '备份迁移', setup: '初始化', logs: '透视日志' }
-const companionLabels = { dashboard: '首页总览', life: '日程与生活', packets: '私人记忆', media: '影音与阅读', desktop: '桌宠与声音' }
+const companionLabels = { dashboard: '首页总览', life: '日程与生活', packets: '私人记忆', media: '影音与阅读', desktop: '桌宠与表达', adaptation: '人设与习惯' }
 const dailyGroups = [
-  { key: 'now', label: '此刻陪伴', items: ['dashboard', 'watch', 'state', 'conversation'] },
-  { key: 'story', label: '生活与故事', items: ['moments', 'life', 'main-arcs', 'proactive', 'adaptation'] },
-  { key: 'create', label: '记忆与创作', items: ['packets', 'image-gen', 'stickers', 'media', 'desktop'] },
+  { key: 'now', label: '对话与陪伴', items: ['dashboard', 'watch', 'conversation', 'state'] },
+  { key: 'story', label: '生活与关系', items: ['life', 'proactive', 'adaptation', 'moments'] },
+  { key: 'create', label: '记忆与内容', items: ['packets', 'media'] },
+  { key: 'expression', label: '外观与表达', items: ['desktop', 'image-gen'] },
 ]
 const GROUPS = [
   { key: 'overview', label: '工作台', items: ['dashboard', 'state', 'conversation'] },

@@ -8,6 +8,7 @@ import time
 import httpx
 from fastapi import HTTPException
 
+from app.companion.modes import voice_route
 from app.companion.web_research import _connection
 from app.llm.client import ChatResult
 from app.llm.output import _extract_json_object
@@ -29,9 +30,9 @@ async def cloud_text(settings, usage, audio):
                       "messages": [{"role": "user", "content": [media, {"type": "text", "text": instruction}]}]})
             response.raise_for_status()
             body = response.json()
-            bill = body["usage"]
+            bill = body.get("usage") or {}
             result = ChatResult(text="", model=settings.omni_share_model,
-                                prompt_tokens=bill["prompt_tokens"], completion_tokens=bill["completion_tokens"],
+                                prompt_tokens=bill.get("prompt_tokens", 0), completion_tokens=bill.get("completion_tokens", 0),
                                 cached_prompt_tokens=(bill.get("prompt_tokens_details") or {}).get("cached_tokens"))
     except Exception:
         usage.record("voice_input", ok=False)
@@ -57,7 +58,7 @@ def status(context):
         online = True
         ready = context.asr.available()
     return {"enabled": bool(settings.companion_voice_enabled and settings.client_channel_enabled and link),
-            "online": online, "ready": ready, "game": settings.game_voice_input,
+            "online": online, "ready": ready, "game": settings.game_voice_input, "route": voice_route(settings),
             "busy": bool(worker and worker.busy.locked()), "fallback": settings.companion_voice_cloud_fallback}
 
 
@@ -78,7 +79,7 @@ async def transcribe(context, link, pcm, *, desktop=False):
         except ValueError:
             raise HTTPException(422, "语音格式不正确或超过 60 秒") from None
         online, worker = bridge.route()
-        game = settings.game_voice_input if settings.resource_game_mode else None
+        game = voice_route(settings)
         if game == "pause":
             raise HTTPException(409, "游戏时语音已暂停，可在首页「语音与资源」调整")
         if game != "cloud" and (online or link.worker_online()):
@@ -112,6 +113,12 @@ async def transcribe(context, link, pcm, *, desktop=False):
         elif game == "cloud" or settings.companion_voice_cloud_fallback:
             try:
                 text = await asyncio.wait_for(cloud_text(settings, context.models.usage, audio), timeout=85)
+            except (TimeoutError, httpx.TimeoutException):
+                raise HTTPException(504, "云端转写超时，请稍后重试或缩短录音") from None
+            except httpx.HTTPStatusError as exc:
+                code = exc.response.status_code
+                detail = "请求频繁或额度不足" if code == 429 else "请检查 Omni 模型和权限"
+                raise HTTPException(502, f"云端转写返回 HTTP {code}，{detail}") from None
             except Exception:
                 raise HTTPException(502, "云端转写失败，请检查 Omni 模型配置和额度") from None
             source = "云端"

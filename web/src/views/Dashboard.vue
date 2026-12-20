@@ -434,7 +434,7 @@ async function openConsole() {
             <span v-if="!daily" class="muted">端口 {{ voice?.port ?? 9880 }}</span>
           </div>
           <div class="button-pair">
-            <n-button size="small" :loading="loading" @click="startTts">启动服务</n-button>
+            <n-button size="small" :loading="loading" :disabled="resources.gameMode" @click="startTts">启动服务</n-button>
             <n-button size="small" :disabled="loading" @click="stopTts">停止服务</n-button>
           </div>
           <n-button size="small" type="primary" :secondary="!voice?.voiceMode" :disabled="resources.gameMode || loading" @click="toggleVoiceReply">
@@ -451,11 +451,11 @@ async function openConsole() {
               <span>{{ status.watch?.enabled ? (status.watch.activity === 'game' ? '一起玩游戏' : '一起看视频') : '陪伴未开启' }}</span>
               <a href="#watch">沉浸陪伴模式 <NavIcon name="arrow-right" :size="16" /></a>
             </div>
-            <n-button size="small" :type="resources.gameMode ? 'primary' : 'default'" :disabled="!status.resources || loading" @click="toggleGameMode">
-              游戏模式：{{ resources.gameMode ? '开' : '关' }}
+            <n-button size="small" :type="resources.gameMode ? 'primary' : 'default'" :disabled="!status.resources || loading || status.watch?.enabled" @click="toggleGameMode">
+              独立游戏模式：{{ status.watch?.enabled ? '陪伴结束后恢复' : resources.gameMode ? '开' : '关' }}
             </n-button>
             <n-select size="small" aria-label="游戏观察频率" :value="resources.gameFrequency || 'low'"
-              :disabled="!status.resources || loading"
+              :disabled="!status.resources || loading || status.watch?.enabled"
               :options="[{ label: '低频 · 每 15 分钟', value: 'low' }, { label: '高频 · 每 1 分钟', value: 'high' }]"
               @update:value="gameFrequency" />
             <div class="kv-line">屏幕查看 · {{ screenStatus }}</div>
@@ -582,9 +582,9 @@ async function openConsole() {
         <n-card size="small">
           <template #header><NavIcon name="wrench" />语音与资源</template>
           <n-space vertical size="small">
-            <n-text depth="3">游戏中暂停语音合成和后台媒体采样。手动语音留言可单独设置。</n-text>
+            <n-text depth="3">一起玩游戏时只回文字，按键录音直接云端转写。一起看视频时预热已开启的语音服务。</n-text>
             <div v-if="resources.voiceInput" class="kv-line">
-              游戏时语音
+              独立游戏模式语音
               <n-select size="small" aria-label="游戏时语音" style="width: 176px" :value="resources.voiceInput.game"
                 :options="[{label:'暂停',value:'pause'},{label:'临时用电脑 · 可能掉帧',value:'local'},{label:'云模型 · 可能计费',value:'cloud'}]"
                 @update:value="setGameSpeech" />
@@ -597,8 +597,8 @@ async function openConsole() {
             <div v-if="resources.voiceInput" class="kv-line">
               <a href="#config?field=companion_voice_enabled">伴侣语音输入 <NavIcon name="arrow-right" :size="16" /></a>
               {{ !resources.voiceInput.enabled ? '已关闭' : resources.voiceInput.busy ? '转写中' :
-              resources.gameMode && resources.voiceInput.game === 'pause' ? '游戏中暂停' :
-              resources.gameMode && resources.voiceInput.game === 'cloud' ? '游戏中使用云模型（可能计费）' :
+              resources.voiceInput.route === 'pause' ? '游戏中暂停' :
+              resources.voiceInput.route === 'cloud' ? '游戏中使用云模型（可能计费）' :
               resources.voiceInput.ready ? '电脑识别就绪' : resources.voiceInput.online ? '电脑在线，识别未就绪' :
               resources.gameMode ? '等待电脑连接' :
               resources.voiceInput.fallback ? '电脑离线，使用云模型（可能计费）' : '电脑离线，暂停转写' }}

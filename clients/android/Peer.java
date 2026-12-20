@@ -100,10 +100,13 @@ final class Peer {
         c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(a[0],2)));
         return new String(c.doFinal(Base64.decode(a[1],2)),"UTF-8");
     }
+    static final class SizeLimitException extends IOException {
+        SizeLimitException() { super("响应过大"); }
+    }
     static byte[] read(InputStream input,int limit) throws IOException{
         try(InputStream in=input; ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[16384];int n;
-            while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("响应过大");out.write(buf,0,n);}
+            while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new SizeLimitException();out.write(buf,0,n);}
             return out.toByteArray();
         }
     }
@@ -160,7 +163,13 @@ final class Peer {
             }
             int status = conn.getResponseCode();
             if (status != 200) {
-                String error = new String(read(conn.getErrorStream(), 4096), StandardCharsets.UTF_8);
+                InputStream err = conn.getErrorStream();
+                String error;
+                try {
+                    error = err == null ? "" : new String(read(err, 4096), StandardCharsets.UTF_8);
+                } catch (SizeLimitException large) {
+                    throw new IOException("服务器返回 HTTP " + status + "，错误信息过长");
+                }
                 if (status == 409 && (path.equals("/input") || path.equals("/pictures"))) {
                     JSONObject response = new JSONObject(error);
                     if ("invalid_input".equals(response.optString("code"))) {

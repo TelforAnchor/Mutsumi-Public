@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from app.companion.modes import activity, game_budget
 from app.core.logging import get_logger
 from app.memory.db import Database
 
@@ -199,14 +200,14 @@ class TTSService:
     @property
     def _local_enabled(self) -> bool:
         return bool(getattr(self.settings, "tts_enabled", False)) and not bool(
-            getattr(self.settings, "resource_game_mode", False)
+            game_budget(self.settings)
         )
 
     @property
     def remote_enabled(self) -> bool:
         return (
             bool(getattr(self.settings, "remote_tts_enabled", False))
-            and not bool(getattr(self.settings, "resource_game_mode", False))
+            and not bool(game_budget(self.settings))
             and self.remote_bridge is not None
             and self.remote_bridge.worker_online()
         )
@@ -268,7 +269,7 @@ class TTSService:
             return ""
 
     async def start_server(self) -> dict[str, Any]:
-        if self._closed or bool(getattr(self.settings, "resource_game_mode", False)):
+        if self._closed or bool(game_budget(self.settings)):
             return {"ok": False, "error": "服务正在停止或处于游戏模式"}
         async with self._server_lock:
             self._last_used = time.monotonic()
@@ -294,6 +295,8 @@ class TTSService:
         self._log_handle = log_path.open("ab")
         env = os.environ.copy()
         # api_v2 会 print emoji；输出重定向到文件时 Windows 默认 GBK 会直接崩
+        if os.name == "nt":
+            env.pop("PYTHONUTF8", None)
         env["PYTHONIOENCODING"] = "utf-8"
         try:
             self._server = await asyncio.create_subprocess_exec(
@@ -348,21 +351,26 @@ class TTSService:
             return False
         minutes = max(0, int(getattr(self.settings, "tts_idle_minutes", 5)))
         expired = minutes > 0 and time.monotonic() - self._last_used >= minutes * 60
-        if not force and self.enabled and not expired:
+        if not force and self.enabled and (not expired or activity(self.settings) == "video"):
             return False
         await self.stop_server()
         return True
 
     async def shutdown(self) -> None:
         self._closed = True
+        await self.cancel_warmup()
+        await self.stop_server()
+
+    async def cancel_warmup(self) -> None:
         if self._warm_task is not None and not self._warm_task.done():
             self._warm_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._warm_task
-        await self.stop_server()
 
     def warm_in_background(self) -> None:
-        if self._closed or not self._local_enabled or not bool(getattr(self.settings, 'tts_on_demand', False)):
+        if self._closed or not self._local_enabled or (
+            activity(self.settings) != "video" and not getattr(self.settings, "tts_on_demand", False)
+        ):
             return
         if self._warm_task is None or self._warm_task.done():
             self._warm_task = asyncio.create_task(self._warm_safely(), name='tts-warmup')

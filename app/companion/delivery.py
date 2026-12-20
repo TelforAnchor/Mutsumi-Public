@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.companion.state import contact_scene, message_scene
+from app.companion.modes import game_budget
 from app.desktop.reactions import LABELS, reply_signal
 from app.llm.finalize import voice_script
 from app.llm.output import normalize_reply
@@ -244,7 +245,7 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
     result.selection_reason = ("user_request" if pref and pref.active_request(now) else
                                "role_choice" if intended else "habit" if habit else "ordinary_preference")
     chosen = allowed and bool(pref and pref.choose(reply, settings, now, habit_request=intended or habit))
-    if picture_key or (result.choice and result.choice.item) or denies_voice(reply):
+    if game_budget(settings) or picture_key or (result.choice and result.choice.item) or denies_voice(reply):
         chosen = False
     if preflight and not preflight():
         result.status = "cancelled"
@@ -279,7 +280,7 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
     elif requested:
         result.fallback_reason = "photo_caption" if picture_key else "text_preference_or_cooldown"
     if prepare_only:
-        result.audio = audio
+        result.audio = b'' if game_budget(settings) else audio
         return result
     if ticket is not None:
         from app.companion.coordination import dispatch
@@ -289,7 +290,7 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
     if preflight and not preflight():
         result.status = "cancelled"
         return result
-    if audio:
+    if audio and not game_budget(settings):
         if event:
             event("delivery_start", channel="voice")
         voice_options = {"reply_to": reply_to}

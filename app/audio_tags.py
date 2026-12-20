@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from app.companion.modes import game_budget
 from app.core.logging import get_logger
 from app.core.processes import reap_process
 
@@ -118,7 +119,7 @@ class AudioTagger:
     @property
     def enabled(self) -> bool:
         return bool(getattr(self.settings, "audio_tags_enabled", False)) and not bool(
-            getattr(self.settings, "resource_game_mode", False)
+            game_budget(self.settings)
         )
 
     @property

@@ -1037,6 +1037,10 @@ public final class CompanionActivity extends Activity {
             HorizontalScrollView strip = new HorizontalScrollView(CompanionActivity.this);
             strip.addView(previews, new FrameLayout.LayoutParams(-2, -2));
             content.addView(strip);
+            TextView hint = new TextView(CompanionActivity.this);
+            hint.setText("大于 8 MiB 的照片会压缩后上传，原图不变。超大动图只发静帧。");
+            hint.setTextSize(12);
+            content.addView(hint);
             pick = addMomentButton(momentRow(content, 8), "选图", false, v -> {
                 Intent select = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
@@ -1076,7 +1080,7 @@ public final class CompanionActivity extends Activity {
                 try (InputStream stream = getContentResolver().openInputStream(image.uri)) {
                     BitmapFactory.decodeStream(stream, null, options);
                 }
-        options.inSampleSize = avatarSample(options.outWidth, options.outHeight, 1024);
+        options.inSampleSize = avatarSample(options.outWidth, options.outHeight, 360);
                 options.inJustDecodeBounds = false;
                 Bitmap thumb;
                 try (InputStream stream = getContentResolver().openInputStream(image.uri)) {
@@ -1137,9 +1141,10 @@ public final class CompanionActivity extends Activity {
                     JSONArray keys = new JSONArray();
                     for (MomentImage image : selected) {
                         if (image.uploadedKey == null) {
-                            try (InputStream stream = getContentResolver().openInputStream(image.uri)) {
-                                if (stream == null) throw new IOException("无法读取图片");
-                                image.uploadedKey = peer.uploadPicture(Peer.read(stream, 8 * 1024 * 1024));
+                            try {
+                                image.uploadedKey = peer.uploadPicture(momentPayload(image.uri));
+                            } catch (Exception cause) {
+                                throw new IOException("第 " + (keys.length() + 1) + " 张图片上传失败 · " + cause.getMessage(), cause);
                             }
                         }
                         keys.put(image.uploadedKey);
@@ -2167,14 +2172,59 @@ public final class CompanionActivity extends Activity {
         return sample;
     }
 
+    private byte[] momentPayload(android.net.Uri uri) throws IOException {
+        final int limit = 8 * 1024 * 1024;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("无法读取照片");
+            BitmapFactory.decodeStream(in, null, bounds);
+        }
+        String mime = bounds.outMimeType;
+        if ("image/jpeg".equals(mime) || "image/png".equals(mime) ||
+                "image/webp".equals(mime) || "image/gif".equals(mime)) {
+            try {
+                InputStream in = getContentResolver().openInputStream(uri);
+                if (in == null) throw new IOException("无法读取照片");
+                return Peer.read(in, limit);
+            } catch (Peer.SizeLimitException large) {
+                // Re-open from the URI and downsample during decode.
+            }
+        }
+        Bitmap photo = decodePhoto(uri, 2560);
+        try {
+            if (photo.hasAlpha()) {
+                Bitmap flat = Bitmap.createBitmap(photo.getWidth(), photo.getHeight(), Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(flat);
+                canvas.drawColor(android.graphics.Color.WHITE);
+                canvas.drawBitmap(photo, 0, 0, null);
+                photo.recycle();
+                photo = flat;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            for (int quality : new int[]{90, 78, 65}) {
+                out.reset();
+                if (photo.compress(Bitmap.CompressFormat.JPEG, quality, out) && out.size() <= limit)
+                    return out.toByteArray();
+            }
+            throw new IOException("照片压缩后仍超过 8 MiB，请裁剪后重试");
+        } finally {
+            photo.recycle();
+        }
+    }
+
     private Bitmap decodeAvatar(android.net.Uri uri) throws IOException {
+        return decodePhoto(uri, 1600);
+    }
+
+    private Bitmap decodePhoto(android.net.Uri uri, int maxEdge) throws IOException {
         Bitmap source;
         Matrix orientation = new Matrix();
         if (Build.VERSION.SDK_INT >= 28) {
             source = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(getContentResolver(), uri),
                     (decoder, info, file) -> {
                         decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
-                        decoder.setTargetSampleSize(avatarSample(info.getSize().getWidth(), info.getSize().getHeight(), 1600));
+                        decoder.setTargetSampleSize(avatarSample(info.getSize().getWidth(), info.getSize().getHeight(), maxEdge));
                     });
         } else {
             BitmapFactory.Options options = new BitmapFactory.Options();
@@ -2182,7 +2232,7 @@ public final class CompanionActivity extends Activity {
             try (InputStream in = getContentResolver().openInputStream(uri)) {
                 BitmapFactory.decodeStream(in, null, options);
             }
-            options.inSampleSize = avatarSample(options.outWidth, options.outHeight, 1600);
+            options.inSampleSize = avatarSample(options.outWidth, options.outHeight, maxEdge);
             options.inJustDecodeBounds = false;
             try (InputStream in = getContentResolver().openInputStream(uri)) {
                 source = BitmapFactory.decodeStream(in, null, options);
@@ -3505,7 +3555,7 @@ public final class CompanionActivity extends Activity {
         discardVoice = false;
         recordingVoice = true;
         voiceDialog = new AlertDialog.Builder(this).setTitle("正在录音 · 最长 60 秒")
-            .setMessage("录音经配对服务转写，确认后再发送。平时优先电脑，离线及游戏期间按首页设置处理，云模型可能计费。")
+            .setMessage("录音经配对服务转写，确认后再发送。平时优先电脑。一起玩游戏时直接云端转写，可能计费。独立游戏模式按首页设置处理。")
             .setPositiveButton("结束并转写", (d, i) -> recordingVoice = false)
             .setNegativeButton("取消", (d, i) -> cancelVoiceDraft())
             .setOnCancelListener(d -> cancelVoiceDraft()).show();

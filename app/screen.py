@@ -74,17 +74,37 @@ def foreground_window() -> tuple[str, str]:
         return "", ""
 
 
+def _grab_region(box):
+    from PIL import Image, ImageGrab
+    import sys
+
+    if sys.platform == "win32":
+        try:
+            from mss import mss
+            with mss() as capture:
+                region = box if box is not None else next(
+                    m for m in capture.monitors[1:] if m["left"] == m["top"] == 0
+                )
+                frame = capture.grab(region)
+                return Image.frombytes("RGB", frame.size, frame.raw, "raw", "BGRX")
+        except Exception:
+            log.debug("区域采集不可用，回退到系统截图", exc_info=True)
+    return ImageGrab.grab(bbox=box, all_screens=True) if box is not None else ImageGrab.grab()
+
+
 def capture_jpeg(*, max_width: int = MAX_WIDTH, quality: int = JPEG_QUALITY, box=None) -> bytes:
     """抓主屏或指定物理像素区域、缩放后编码 JPEG；Pillow 缺失或抓取失败返回空。"""
     try:
-        from PIL import ImageGrab
+        from PIL import Image
 
-        image = ImageGrab.grab(bbox=box, all_screens=True) if box is not None else ImageGrab.grab()
+        image = _grab_region(box)
         if image.width > max_width:
-            height = int(image.height * max_width / image.width)
-            image = image.resize((max_width, height))
+            height = max(1, round(image.height * max_width / image.width))
+            image = image.resize((max_width, height), Image.Resampling.BILINEAR, reducing_gap=2.0)
         buffer = io.BytesIO()
-        image.convert("RGB").save(buffer, format="JPEG", quality=quality)
+        if image.mode != "RGB":
+            image = image.convert("RGB")
+        image.save(buffer, format="JPEG", quality=quality)
         return buffer.getvalue()
     except Exception:  # noqa: BLE001
         log.debug("截图失败", exc_info=True)
