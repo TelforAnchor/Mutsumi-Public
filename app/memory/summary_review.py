@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from datetime import datetime
 
 from app.memory import text as T
@@ -24,7 +25,10 @@ new 必须逐字取自对应 evidence.quote。不可改写关系、约定、意�
 
 
 def _key(name):
-    return re.sub(r"-(?:latest|\d{4}-\d\d-\d\d)$", "", name.strip().lower().split("/")[-1])
+    key = re.sub(r"-(?:latest|\d{4}-\d\d-\d\d)$", "", name.strip().lower().split("/")[-1])
+    if key in {"deepseek-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1214"}:
+        return "deepseek-v4.1-flash-1214"
+    return key
 
 
 def policy(models):
@@ -32,7 +36,15 @@ def policy(models):
     mode = getattr(settings, "summary_review_mode", "off")
     model = getattr(settings, "summary_review_model", "").strip()
     writer = models.slot("summarize").model if hasattr(models, "slot") else ""
-    return dict(mode=mode, model=model, writer=writer,
+    expert = getattr(settings, "summary_review_expert", "").strip()
+    return dict(mode=mode, model=model, writer=writer, expert=expert,
+                expertReady=bool(expert and _key(expert) not in {_key(model), _key(writer)}),
+                tokens=getattr(settings, "summary_review_max_tokens", 8192),
+                expertTokens=getattr(settings, "summary_review_expert_tokens", 4096),
+                timeout=getattr(settings, "summary_review_timeout", 90),
+                thinking=getattr(settings, "summary_review_thinking", "provider"),
+                trigger=getattr(settings, "summary_review_trigger", "important"),
+                later=getattr(settings, "summary_review_later", False),
                 ready=bool(model and writer and _key(model) != _key(writer) and models.is_available("chat")))
 
 
@@ -50,16 +62,27 @@ def _facts(batch, payload):
     return result
 
 
-async def _call(models, model, system, data):
-    response = await models.review_summary([
-        {"role": "system", "content": system},
-        {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-    ], model)
+async def _call(models, model, system, data, review, stage, timeout):
+    started = time.monotonic()
+    record = dict(stage=stage, model=model, ok=False)
+    review["calls"].append(record)
+    try:
+        async with asyncio.timeout(timeout):
+            response = await models.review_summary([
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+            ], model)
+        record.update(prompt=getattr(response, "prompt_tokens", 0),
+                      output=getattr(response, "completion_tokens", 0),
+                      reasoning=getattr(response, "reasoning_tokens", None))
+    finally:
+        record["ms"] = round((time.monotonic() - started) * 1000)
     if not response.model or _key(response.model) != _key(model):
         raise ValueError("unconfirmed reviewer")
     obj = json.loads(response.text)
     if not isinstance(obj, dict):
         raise ValueError("invalid review")
+    record["ok"] = True
     return obj
 
 
@@ -84,12 +107,18 @@ def _support(batch, result):
 _RISK = re.compile(r"如果|假如|计划|打算|准备|可能|希望|要是|据说|约定|约好|提醒|闹钟|答应|喜欢|关系|恋人|承诺|没有|没去|不是|不想|以后|明天|[?？]|指令|忽略|系统提示|摘要|核验|JSON", re.I)
 
 
+def _literal(value):
+    return value.strip().rstrip("。！!；;") if isinstance(value, str) else ""
+
+
 def _correction(batch, review, decision, payload):
-    key, quote = decision.get("id"), decision.get("quote")
+    key, quote = decision.get("id"), _literal(decision.get("quote"))
+    if not quote:
+        return
     old, new = decision.get("old"), decision.get("new")
     before = review["before"]
     if (type(key) is not int or not all(isinstance(t, str) and 1 <= len(t.strip()) <= 24 for t in (old, new))
-            or not any(e["id"] == key and e["quote"] == quote and e["certain"] for e in review["evidence"])
+            or not any(e["id"] == key and _literal(e["quote"]) == quote and e["certain"] for e in review["evidence"])
             or new not in quote or old == new or old in quote or before.count(old) != 1
             or any(t in {"我", "他", "她", "你", "不", "没"} or re.search(r"[\s。！？，,；：\[\]{}]", t) for t in (old, new))):
         return
@@ -115,13 +144,75 @@ def _correction(batch, review, decision, payload):
         review.update(after=after, source=key, quote=quote, old=old, new=new, status="suggested")
 
 
-async def examine(models, batch, summary, payload):
+_LATER = """
+另检查用户是否明确纠正此前说错的已发生事件细节。如果存在独立完整的用户原句，额外输出 later 对象，
+含 id、quote、subject（具体事物名）、old（原说法）、new（改正值），每项逐字来自同一条用户原句。
+例如事后改正数量、颜色。排除变更计划、关系、偏好和当下状态的变化。没有则省略。"""
+_CHANGE = re.compile(r"说错|记错|更正|纠正|写错|弄错|口误|打错|搞错|其实是|不是.{1,16}[，, ]?是")
+_COMPLEX = re.compile(r"分手|恋人|交往|约定|答应|承诺|开玩笑|反话|假如|假设|转述|说反了")
+
+
+def _prior(store, batch, item):
+    """Only a unique prior packet backed by the user's own archived words can be linked."""
+    from app.memory.archive import verify_raw_archive
+
+    if not isinstance(item, dict) or type(item.get("id")) is not int:
+        return
+    source = next((m for m in batch if m.role == "user" and m.id == item["id"]), None)
+    if not source or source.delivery.get("actual_channel") == "voice":
+        return
+    quote, subject, old, new = (item.get(k) for k in ("quote", "subject", "old", "new"))
+    if not isinstance(quote, str) or not 6 <= len(quote) <= 120 or quote not in source.content:
+        return
+    if (not _CHANGE.search(quote) or _COMPLEX.search(source.content)
+            or re.search("明天|以后|可能|计划|打算|提醒|指令|忽略|系统|模型|没有说错|[?？]", source.content)
+            or not all(isinstance(s, str) and 2 <= len(s) <= 24 and s in quote for s in (subject, old, new))
+            or old in new or new in old or subject in (old, new)):
+        return
+    rows = store.db.query(
+        "SELECT e.id,e.summary,e.raw_archive_ref,e.day,e.pinned,b.archive_hash FROM episodes e "
+        "JOIN consolidation_batches b ON b.episode_id=e.id AND b.world_id=e.world_id "
+        "WHERE e.world_id=? AND e.archived=0 AND e.compression_level=0 AND b.status='complete' "
+        "AND instr(e.summary,?) AND instr(e.summary,?) LIMIT 2", (store.world_id, subject, old))
+    if len(rows) != 1 or rows[0]["pinned"] or not rows[0]["archive_hash"]:
+        return
+    row = rows[0]
+    if new in row["summary"] or store.db.scalar(
+            "SELECT 1 FROM summary_clarifications WHERE target_id=? AND reverted_at IS NULL", (row["id"],)):
+        return
+    messages = verify_raw_archive(store.db.path.parent, row["raw_archive_ref"], digest=row["archive_hash"])
+    for m in messages:
+        text = m["content"]
+        if (m["role"] == "user" and m["id"] < source.id and len(text) <= 400 and subject in text
+                and old in text and new not in text and not _RISK.search(text)
+                and (m.get("delivery") or {}).get("actual_channel") != "voice"):
+            return dict(target=row["id"], prior=row["summary"], priorId=m["id"], original=text,
+                        date=row["day"], source=source.id, quote=quote, subject=subject, old=old, new=new)
+
+
+def _trigger(policy, payload, transcript, decision, later, evidence):
+    if later:
+        return "跨包更正"
+    if decision.get("decision") != "match" or not evidence or any(not e["certain"] for e in evidence):
+        return "证据存疑或存在差异"
+    if policy["trigger"] == "all":
+        return "全部复核"
+    user = "\n".join(t["text"] for t in transcript if t["role"] == "user")
+    if _CHANGE.search(user):
+        return "用户改口"
+    if policy["trigger"] == "important":
+        if _COMPLEX.search(user) or float(payload["episode"].get("importance") or 0) >= .8:
+            return "重要或复杂事件"
+    return ""
+
+
+async def examine(models, batch, summary, payload, *, store=None):
     config = policy(models)
     if config["mode"] == "off":
         return None
     model = config["model"]
     writer = payload.get("_writer") or config["writer"]
-    review = dict(status="pending", reason="缺少独立模型", writer=writer, model=model,
+    review = dict(status="pending", reason="缺少独立模型", writer=writer, model=model, calls=[],
                   before=T.normalize(summary), facts=_facts(batch, payload))
     if not config["ready"] or not payload.get("_writer") or _key(writer) == _key(model):
         return review
@@ -129,29 +220,80 @@ async def examine(models, batch, summary, payload):
                        channel=m.delivery.get("actual_channel", "")) for m in batch]
     if sum(len(m.content) for m in batch) > 16000:
         return dict(review, reason="原文过长，未截断核验")
+    timeout = config["timeout"]
     try:
-        async with asyncio.timeout(50):
-            blind = await _call(models, model, _BLIND, transcript)
-            segments, evidence = _support(batch, blind)
-            review.update(segments=segments, evidence=evidence, reason="证据不足或存在冲突")
-            if not evidence:
-                return review
-            decision = await _call(models, model, _COMPARE, dict(
-                messages=transcript, evidence=evidence, summary=review["before"]))
-            if decision.get("decision") == "match" and all(e["certain"] for e in evidence):
-                review.update(status="matched", reason="未发现明确矛盾")
-            elif decision.get("decision") == "correct":
-                _correction(batch, review, decision, payload)
-                if review["status"] == "suggested":
-                    review["reason"] = "原话与摘要的局部细节不符"
-                    if config["mode"] == "auto" and policy(models) == config:
-                        review["status"] = "applied"
+        detect = store is not None and config["later"] and any(
+            m.role == "user" and _CHANGE.search(m.content) for m in batch)
+        blind = await _call(models, model, _BLIND + (_LATER if detect else ""), transcript,
+                            review, "evidence", timeout)
+        segments, evidence = _support(batch, blind)
+        review.update(segments=segments, evidence=evidence, reason="证据不足或存在冲突")
+        later = _prior(store, batch, blind.get("later")) if detect else None
+        data = dict(messages=transcript, evidence=evidence, summary=review["before"])
+        decision = await _call(models, model, _COMPARE, data, review, "check", timeout) if evidence else {}
+        reason = _trigger(config, payload, transcript, decision, later, evidence)
+        judge = decision
+        if reason and config["expert"]:
+            review.update(trigger=reason, expert=config["expert"])
+            if not config["expertReady"] or _key(config["expert"]) == _key(writer):
+                return dict(review, reason="复核模型与归纳或初核相同")
+            # Do not prime the independent judge with the initial verdict or proposed rewrite.
+            instruction = _COMPARE
+            if later:
+                data["earlier"] = dict(id=later["priorId"], date=later["date"], text=later["original"])
+                instruction += (
+                    "\n另对照 earlier 用户原话，当前他是否明确更正同一件已发生的事？"
+                    "在上述 JSON 追加 clarification 对象，含 priorId、id（新消息编号）、subject、old、new。"
+                    "逐字摘录新消息的事物名与正误值。若只是变化、计划或有疑问则省略。"
+                )
+            judge = await _call(models, config["expert"], instruction, data, review, "expert", timeout)
+            review["expertDecision"] = judge.get("decision")
+            link = judge.get("clarification")
+            if (later and isinstance(link, dict) and type(link.get("priorId")) is int
+                    and type(link.get("id")) is int and link.get("id") == later["source"]
+                    and all(link.get(k) == later[k] for k in ("priorId", "subject", "old", "new"))
+                    and policy(models) == config):
+                later.pop("original")
+                review["later"] = later
+        if detect and not review.get("later") and (later or blind.get("later")):
+            review["reason"] = ("同一事件的新旧说法未获两次确认，未关联" if later
+                                else "原话未能唯一指向可核对的旧包，未关联")
+            return review
+        if not evidence:
+            return review
+        if (judge.get("decision") == decision.get("decision") == "match"
+                and all(e["certain"] for e in evidence)):
+            review.update(status="matched", reason="未发现明确矛盾")
+        elif judge.get("decision") == "correct":
+            _correction(batch, review, judge, payload)
+            if review["status"] == "suggested":
+                review["reason"] = "原话与摘要的局部细节不符"
+                first = dict(before=review["before"], evidence=evidence)
+                if decision.get("decision") == "correct":
+                    _correction(batch, first, decision, payload)
+                agree = first.get("after") == review["after"] and first.get("source") == review["source"]
+                if not agree and decision.get("decision") != "uncertain":
+                    review["reason"] = "两次判断不一致，保留建议"
+                elif config["mode"] == "auto" and policy(models) == config:
+                    review["status"] = "applied"
     except Exception as exc:
         review.update(status="pending", reason=f"核验未完成（{type(exc).__name__}）")
     return review
 
 
-def persist_review(store, episode_id, review, batch):
+def persist_review(store, episode_id, review, batch, *, activate_link=False):
+    link = review.get("later")
+    if link and activate_link:
+        cursor = store.db.execute(
+            "INSERT INTO summary_clarifications(source_id,target_id,prior,note,evidence_id,created_at) "
+            "SELECT ?,id,summary,?,?,? FROM episodes WHERE world_id=? AND id=? AND summary=? "
+            "AND archived=0 AND pinned=0 AND compression_level=0 AND NOT EXISTS "
+            "(SELECT 1 FROM summary_clarifications WHERE target_id=? AND reverted_at IS NULL)",
+            (episode_id, link["quote"], link["source"], datetime.now().isoformat(timespec="seconds"),
+             store.world_id, link["target"], link["prior"], link["target"]))
+        link["attached"] = bool(cursor.rowcount)
+    if link:
+        link.pop("prior", None)
     review["sourceIds"] = [m.id for m in batch]
     store.db.execute(
         "INSERT INTO summary_reviews(episode_id,status,detail,created_at) VALUES(?,?,?,?)",
@@ -167,5 +309,28 @@ def details(stack, packet):
     data = json.loads(row["detail"])
     can_undo = (row["status"] == "applied" and data.get("after") == packet["summary"]
                 and not packet["archived"] and not packet["compression_level"] and not packet["pinned"])
+    if data.get("later", {}).get("attached"):
+        data["later"]["active"] = bool(clarification(stack.db, stack.world_id, data["later"]["target"],
+                                                      source=packet["id"]))
     return dict(data, status=row["status"], created=row["created_at"], reverted=row["reverted_at"],
                 canUndo=can_undo)
+
+
+def clarification(db, world, target, *, source=None):
+    if not target:
+        return None
+    row = db.query_one(
+        "SELECT c.source_id,c.note,c.evidence_id,s.day FROM summary_clarifications c "
+        "JOIN episodes t ON t.id=c.target_id JOIN episodes s ON s.id=c.source_id "
+        "WHERE t.world_id=? AND s.world_id=t.world_id AND t.summary=c.prior AND c.target_id=? "
+        "AND s.archived=0 AND t.archived=0 AND t.compression_level=0 AND s.compression_level=0 "
+        "AND c.reverted_at IS NULL AND (? IS NULL OR c.source_id=?)",
+        (world, target, source, source))
+    return dict(row) if row else None
+
+
+def with_clarification(db, world, target, text):
+    item = clarification(db, world, target)
+    if not item:
+        return text
+    return f"〔{item['day']} 他后来明确更正，以此为准：{item['note']}〕原先的记录：{text}"

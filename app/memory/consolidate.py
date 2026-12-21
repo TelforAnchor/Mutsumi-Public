@@ -420,7 +420,7 @@ class Consolidator:
 
         from app.memory.summary_review import examine, persist_review
 
-        review = await examine(self.models, batch, summary, payload)
+        review = await examine(self.models, batch, summary, payload, store=self.store)
         if review and review["status"] == "applied":
             summary = review["after"]
 
@@ -468,7 +468,8 @@ class Consolidator:
                     from app.memory.summary_review import policy
 
                     active = policy(self.models)
-                    if active["mode"] != "auto" or active["model"] != review["model"]:
+                    if (active["mode"] != "auto" or active["model"] != review["model"]
+                            or active["expert"] != review.get("expert", "")):
                         raise ValueError("核验设置已变化，将按最新设置重试")
             importance = _clamp(episode_data.get("importance"), 0.5)
             elements = episode_data.get("event_elements")
@@ -500,7 +501,12 @@ class Consolidator:
                 ),
             )
             if review:
-                persist_review(self.store, episode_id, review, batch)
+                from app.memory.summary_review import policy
+
+                latest = policy(self.models)
+                activate = (latest["mode"] == "auto" and latest["later"] and latest["expertReady"]
+                            and latest["expert"] == review.get("expert") and latest["model"] == review["model"])
+                persist_review(self.store, episode_id, review, batch, activate_link=activate)
             self.stats["episodes"] += 1
             report.episode_id = episode_id
             report.titles.append(title)

@@ -276,8 +276,18 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("recall_budget_tokens", "单次召回正文预算（估算 token）", type="number", minimum=200, maximum=8000, hint="候选检索与历史印象按此预算控制。主动联系最多 2400，游戏观察最多 900。固定记忆、画像、原文和工具额外开销另计。"),
             ConfigField("summary_review_mode", "新增摘要独立核验", type="select",
                         options=(("off", "关闭"), ("suggest", "只给建议"), ("auto", "证据通过后自动更正")),
-                        hint="每个新增对话包最多两次额外模型请求。查看依据与撤销请到记忆索引。"),
+                        hint="每个新增对话包最多三次额外模型请求。查看依据与撤销请到记忆索引。"),
             ConfigField("summary_review_model", "独立核验模型", hint="使用聊天接口。须与归纳模型不同，留空时只记录待核。"),
+            ConfigField("summary_review_max_tokens", "核验单次生成上限", type="number", minimum=1024, maximum=32768),
+            ConfigField("summary_review_timeout", "核验单次时限（秒）", type="number", minimum=15, maximum=180),
+            ConfigField("summary_review_expert", "争议复核模型", hint="复用聊天接口，留空停用。须与归纳、核验模型不同。"),
+            ConfigField("summary_review_expert_tokens", "复核单次生成上限", type="number", minimum=1024, maximum=32768),
+            ConfigField("summary_review_thinking", "核验思考模式", type="select",
+                        options=(("provider", "模型默认"), ("on", "开启"), ("off", "关闭"))),
+            ConfigField("summary_review_trigger", "复核条件", type="select",
+                        options=(("dispute", "存疑与改口"), ("important", "另含重要及复杂内容"), ("all", "全部核验"))),
+            ConfigField("summary_review_later", "跨包明确更正", type="bool", hint="仅附加有原话证据的更正，不覆盖历史原文。"),
+            ConfigField("memory_care_continuation", "有新进展时延续挂念", type="bool", hint="已关心过的话题有新困扰时才可再次进入候选。"),
             ConfigField("system_summary_enabled", "自动维护系统长期摘要", type="bool",
                         hint="有足够新原话时低频更新，不覆盖手工固定内容，可在固定记忆页撤销。"),
             ConfigField("recall_fact_limit", "单次召回事实上限（深查最多 4 条）", type="number", minimum=1, maximum=40),
@@ -1251,6 +1261,14 @@ class Settings(BaseSettings):
     # 回传给模型的最近多少条原始消息
     summary_review_mode: Literal["off", "suggest", "auto"] = "off"
     summary_review_model: str = ""
+    summary_review_max_tokens: int = Field(8192, ge=1024, le=32768)
+    summary_review_timeout: int = Field(90, ge=15, le=180)
+    summary_review_expert: str = ""
+    summary_review_expert_tokens: int = Field(4096, ge=1024, le=32768)
+    summary_review_thinking: Literal["provider", "on", "off"] = "provider"
+    summary_review_trigger: Literal["dispute", "important", "all"] = "important"
+    summary_review_later: bool = False
+    memory_care_continuation: bool = True
     companion_memory_mode: Literal["legacy", "ondemand", "hybrid"] = "legacy"
     history_turns: int = 30
     # ------------------------------------------------------------- 调试

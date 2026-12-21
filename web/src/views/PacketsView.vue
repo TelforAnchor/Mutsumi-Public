@@ -12,6 +12,10 @@ const modes = [{ value: 'off', label: '关闭' }, { value: 'suggest', label: '�
 const reviews = ref(null)
 const reviewMode = ref('off')
 const reviewModel = ref('')
+const tuning = ref({})
+const triggerOptions = [{ value: 'dispute', label: '存疑与改口' }, { value: 'important', label: '另含重要及复杂内容' }, { value: 'all', label: '全部复核' }]
+const thinkingOptions = [{ value: 'provider', label: '模型默认' }, { value: 'on', label: '开启思考' }, { value: 'off', label: '关闭思考' }]
+const steps = { evidence: '提取原话', check: '对照摘要', expert: '独立复核' }
 const filter = ref('all')
 const offset = ref(0)
 const revision = computed(() => detail.value?.review)
@@ -26,14 +30,26 @@ async function fetchReviews(start = 0, sync = false) {
   if (sync) {
     reviewMode.value = data.policy.mode
     reviewModel.value = data.policy.model
+    tuning.value = { ...data.policy }
   }
 }
 
 async function saveReview() {
   const saved = await run(() => api.config.save({
     summary_review_mode: reviewMode.value, summary_review_model: reviewModel.value.trim(),
+    summary_review_expert: tuning.value.expert.trim(), summary_review_trigger: tuning.value.trigger,
+    summary_review_max_tokens: tuning.value.tokens, summary_review_expert_tokens: tuning.value.expertTokens,
+    summary_review_timeout: tuning.value.timeout, summary_review_thinking: tuning.value.thinking,
+    summary_review_later: tuning.value.later,
   }))
   if (saved) await fetchReviews(0, true)
+}
+
+async function unlinkReview(id) {
+  if (!window.confirm('撤回这次更正的关联？两次对话和两份摘要都会保留。')) return
+  const packet = detail.value.id
+  const done = await run(() => api.packets.unlinkReview(id), { success: '关联已撤回' })
+  if (done && detail.value?.id === packet) await open({ id: packet }, false)
 }
 
 async function undoReview() {
@@ -244,16 +260,36 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
     <details class="review" @toggle="event => event.target.open && fetchReviews(0, true)">
       <summary>新增摘要核验与撤销</summary>
       <div v-if="reviews">
-        <p>先读原话，再独立对照摘要。只更正证据明确的局部细节。每个新增对话包最多额外调用两次模型，原始消息与历史包保持不变。</p>
+        <p>先读原话，再独立对照摘要。只更正证据明确的局部细节。每个新增对话包最多额外调用三次模型。复核时会向所选模型提交对应原话，跨包更正会同时提交一条历史依据。</p>
         <n-space align="center">
           <n-select v-model:value="reviewMode" :options="modes" size="small" style="width:130px" />
           <n-input v-model:value="reviewModel" size="small" placeholder="核验模型 · 使用聊天接口" style="width:210px" />
+          <n-input v-model:value="tuning.expert" size="small" placeholder="争议复核模型 · 留空停用" style="width:210px" />
+        </n-space>
+        <div class="review-fields">
+          <label>复核条件<n-select v-model:value="tuning.trigger" size="small" :options="triggerOptions" /></label>
+          <label>思考模式<n-select v-model:value="tuning.thinking" size="small" :options="thinkingOptions" /></label>
+          <label>核验生成上限（tokens）<n-input-number v-model:value="tuning.tokens" size="small" :min="1024" :max="32768" :step="1024" /></label>
+          <label>复核生成上限（tokens）<n-input-number v-model:value="tuning.expertTokens" size="small" :min="1024" :max="32768" :step="1024" /></label>
+          <label>每次超时（秒）<n-input-number v-model:value="tuning.timeout" size="small" :min="15" :max="180" /></label>
+        </div>
+        <n-space align="center">
+          <n-checkbox v-model:checked="tuning.later">跨包明确更正 · 双模型确认后附注</n-checkbox>
           <n-button size="small" :loading="loading" @click="saveReview">保存设置</n-button>
         </n-space>
         <p class="muted">
           当前 {{ modes.find(m => m.value === reviews.policy.mode)?.label }} · 归纳 {{ reviews.policy.writer }} · 核验 {{ reviews.policy.model || '未指定' }}
+          · 复核 {{ reviews.policy.expert || '关闭' }}
+          <span v-if="reviews.policy.expert && !reviews.policy.expertReady"> · 复核模型须与另两个模型不同</span>
+          <span v-if="reviews.policy.later && !reviews.policy.expertReady"> · 暂无法关联更正</span>
           <span v-if="!reviews.policy.ready && reviews.policy.mode !== 'off'"> · 请配置不同的可用模型，否则只记录待核</span>
         </p>
+        <n-space align="center">
+          <div v-if="reviews.samples" class="muted">
+            最近 {{ reviews.samples }} 条核验记录 · 接口返回用量
+            <p v-for="(value, model) in reviews.usage" :key="model">{{ model }} · {{ value.count }} 次，失败 {{ value.failed }} 次 · 输入 {{ value.prompt }} / 输出 {{ value.output }} tokens · 平均 {{ (value.ms / value.count / 1000).toFixed(1) }} 秒</p>
+          </div>
+        </n-space>
         <n-space align="center">
           <n-select v-model:value="filter" :options="reviewOptions" size="small" style="width:140px" @update:value="() => fetchReviews()" />
           <n-button size="tiny" :disabled="!offset" @click="fetchReviews(offset - 10)">上一页</n-button>
@@ -364,7 +400,19 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
               <n-text strong>{{ detail.compressionLevel ? '往事概括' : '事情经过' }}</n-text>
               <p>{{ detail.summary }}</p>
             </section>
+            <section v-if="detail.clarification" class="review">
+              <strong>{{ detail.clarification.day }} 后来的更正</strong>
+              <p>{{ detail.clarification.note }}</p>
+              <n-button size="tiny" @click="open({ id: detail.clarification.source_id })">查看更正来源</n-button>
+              <n-button size="tiny" @click="unlinkReview(detail.clarification.source_id)">撤回关联</n-button>
+            </section>
             <section v-if="revision" class="review">
+              <p v-if="revision.trigger">{{ revision.trigger }} · 复核 {{ revision.expert }}</p>
+              <div v-if="revision.later">
+                <p>后续说明 · {{ revision.later.quote }} · {{ revision.later.active ? '已关联' : '未生效或已撤回' }}</p>
+                <n-button size="tiny" @click="open({ id: revision.later.target })">查看原记忆</n-button>
+                <n-button v-if="revision.later.active" size="tiny" @click="unlinkReview(detail.id)">撤回关联</n-button>
+              </div>
               <strong>{{ labels[revision.status] }}</strong> · {{ revision.reason }}
               <p v-if="revision.after">原摘要 · {{ revision.before }}</p>
               <p v-if="revision.after">核验建议 · {{ revision.after }}</p>
@@ -375,6 +423,7 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
               <details>
                 <summary>原话依据与分段</summary>
                 <p>{{ revision.created }} · {{ revision.writer }} → {{ revision.model || '无独立模型' }}</p>
+                <p v-for="call in revision.calls" :key="call.stage">{{ steps[call.stage] }} · {{ call.model }} · {{ call.ok ? '完成' : '失败' }} · {{ (call.ms / 1000).toFixed(1) }} 秒 · 输入 {{ call.prompt ?? '未知' }} / 输出 {{ call.output ?? '未知' }} tokens</p>
                 <p v-for="group in revision.segments" :key="group[0]">消息 #{{ group.join('、#') }}</p>
                 <p v-for="(e, i) in revision.evidence" :key="i">#{{ e.id }} {{ e.certain ? '' : '（存疑）' }}{{ e.quote }}</p>
                 <p v-for="(f, i) in revision.facts" :key="'fact' + i">事实候选 · {{ f.text }} · #{{ f.id }} {{ f.quote }}</p>
@@ -507,6 +556,8 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
 .episode-section p { margin: 5px 0 0; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
 .episode-experience { border-inline-start: 3px solid #86a98d; background: rgba(118, 159, 125, .09); padding: 12px 16px; border-radius: 3px 10px 10px 3px; }
 .review { padding: 10px 14px; margin: 12px 0; background: rgba(100, 145, 112, .08); border-radius: 10px; overflow-wrap: anywhere; }
+.review-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin: 12px 0; }
+.review-fields label { min-width: 0; font-size: 13px; }
 .review summary { cursor: pointer; font-weight: 500; }
 .review p { margin: 6px 0; }
 .review :deep(.n-button__content) { white-space: normal; text-align: left; }

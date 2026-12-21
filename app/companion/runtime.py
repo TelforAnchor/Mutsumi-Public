@@ -269,6 +269,12 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
 
         data = asdict(item)
         data.pop("embedding", None)
+        from app.memory.summary_review import with_clarification
+
+        target = value.id if value.kind == "episode" else getattr(item, "source_episode_id", None)
+        field = "summary" if value.kind == "episode" else "text"
+        if target and getattr(stack, "db", None) and field in data:
+            data[field] = with_clarification(stack.db, stack.world_id, target, data[field])
         old_mode = getattr(getattr(stack, "settings", None), "companion_memory_mode", "legacy") == "legacy"
         if value.kind == "episode" and not old_mode:
             data = {key: data[key] for key in ("id", "day", "time_of_day", "title", "summary", "location", "sensory")}

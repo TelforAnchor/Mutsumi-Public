@@ -171,7 +171,32 @@ async def recent_reviews(context: Ctx, world: str = "", status: Literal["all", "
         " WHERE e.world_id=? AND (?='all' OR r.status=?) ORDER BY e.id DESC LIMIT 11 OFFSET ?",
         (stack.world_id, status, status, offset),
     )
-    return dict(policy=policy(stack.consolidator.models), items=[dict(row) for row in rows[:10]], more=len(rows)>10)
+    usage = {}
+    samples = stack.db.query(
+        "SELECT r.detail FROM summary_reviews r JOIN episodes e ON r.episode_id=e.id"
+        " WHERE e.world_id=? ORDER BY r.episode_id DESC LIMIT 50", (stack.world_id,))
+    for sample in samples:
+        for call in json.loads(sample["detail"]).get("calls", []):
+            total = usage.setdefault(call["model"], dict(count=0, failed=0, prompt=0, output=0, ms=0))
+            total["count"] += 1
+            total["failed"] += int(not call.get("ok"))
+            for key in ("prompt", "output", "ms"):
+                total[key] += int(call.get(key) or 0)
+    return dict(policy=policy(stack.consolidator.models), items=[dict(row) for row in rows[:10]], more=len(rows)>10,
+                usage=usage, samples=len(samples))
+
+
+@router.post("/{packet_id}/review/unlink")
+async def unlink_review(context: Ctx, packet_id: int, world: str = "") -> dict[str, Any]:
+    stack, _ = _owned_packet(context, packet_id, world)
+    with stack.db.write():
+        changed = stack.db.execute(
+            "UPDATE summary_clarifications SET reverted_at=? WHERE source_id=? AND reverted_at IS NULL",
+            (datetime.now().isoformat(timespec="seconds"), packet_id))
+        if not changed.rowcount:
+            raise HTTPException(409, "该更正关联已撤销或不存在")
+        stack.db.bump_revision()
+    return {"ok": True}
 
 
 @router.post("/{packet_id}/review/undo")
@@ -208,9 +233,10 @@ async def undo_review(context: Ctx, packet_id: int, world: str = "") -> dict[str
 async def packet_detail(context: Ctx, packet_id: int, world: str = Query(default="")) -> dict[str, Any]:
     stack, row = _owned_packet(context, packet_id, world)
     db = stack.db
-    from app.memory.summary_review import details
+    from app.memory.summary_review import clarification, details
 
     data = _summary(row)
+    data["clarification"] = clarification(db, stack.world_id, packet_id)
     data["review"] = details(stack, row)
     data["eventElements"] = json.loads(row["event_elements"] or "{}")
     data["quotes"] = _tags(row["quotes_json"])

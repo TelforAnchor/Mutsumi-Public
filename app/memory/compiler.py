@@ -117,7 +117,7 @@ def _close(db, world, text, ts):
     key = _topic(text)
     rows = db.query(
         """SELECT id,topic FROM latent_concerns WHERE world_id=?
-        AND expires_at>? ORDER BY updated_at DESC,id DESC""",
+        AND status IN ('active','mentioned','frozen') AND expires_at>? ORDER BY updated_at DESC,id DESC""",
         (world, ts),
     )
     targets = [r for r in rows if r["topic"] == key] if key else rows[:1]
@@ -249,18 +249,37 @@ async def _select(models, roots, rejected):
     return accepted
 
 
-def _remember(db, world, q, mid, at):
+def _remember(db, world, q, mid, at, *, continue_care=True):
     topic = _topic(q) or q[:48]
     row = db.query_one(
         """SELECT * FROM latent_concerns WHERE world_id=? AND concern_key=?
         ORDER BY id DESC LIMIT 1""",
         (world, topic),
     )
+    if row and row["status"] == "rejected":
+        return None
     if row and at < row["expires_at"]:
         ids = json.loads(row["evidence_ids_json"])
         if mid in ids or row["status"] not in ("active", "mentioned"):
             return None
         quotes = json.loads(row["evidence_quotes_json"])
+        if row["status"] == "mentioned":
+            # A receipt remains terminal. A later, distinct worry gets its own single opportunity.
+            if (not continue_care or not row["last_mentioned_at"] or at <= row["last_mentioned_at"]
+                    or not _topic(q) or mid <= max(ids) or _closing(q)
+                    or not re.search("还是|仍然|又|依旧|更|变成|结果|延期|没过|这次|现在|后来|改到|没解决", q)):
+                return None
+            def core(value):
+                return re.sub(r"今天|昨天|明天|还是|仍然|依旧|又|这次|现在|后来|[，。！、,！! ]", "", value)
+            if any(core(q) == core(old) for old in quotes):
+                return None
+            return db.execute(
+                """INSERT INTO latent_concerns(world_id,concern_key,topic,observable_text,
+                evidence_ids_json,evidence_quotes_json,created_at,updated_at,expires_at,repeated,last_mentioned_at)
+                VALUES(?,?,?,?,?,?,?,?,?,1,?)""",
+                (world, topic, topic, q, dump([ids[-1], mid]), dump([quotes[-1], q]), at, at,
+                 at + 7 * DAY, row["last_mentioned_at"]),
+            ).lastrowid
         db.execute(
             """UPDATE latent_concerns SET evidence_ids_json=?,evidence_quotes_json=?,
             observable_text=?,updated_at=?,repeated=1,expires_at=? WHERE id=?""",
@@ -341,7 +360,7 @@ def _verified(entry, sources):
 
 
 async def compile_card(
-    db, world_id, *, now, mode="manual", models=None, data_dir=None, scheduled=False, night=None
+    db, world_id, *, now, mode="manual", models=None, data_dir=None, scheduled=False, night=None, continue_care=True
 ):
     if mode not in ("manual", "incremental", "nightly"):
         raise ValueError(mode)
@@ -438,17 +457,17 @@ async def compile_card(
                         date=_date(at), quote=q, source_message_ids=[source], expires_at=at + 3 * DAY
                     )
                     if kind == "concerns":
-                        cid = _remember(db, world, q, source, at)
+                        cid = _remember(db, world, q, source, at, continue_care=continue_care)
                         if cid:
                             visible.add(cid)
                             card["signals"].append({**entry, "concern_id": cid})
                     else:
                         card[kind].append(entry)
             _expire(db, world, ts)
-            active = [r for r in _active(db, world, ts) if r["id"] in visible]
+            active = [r for r in _active(db, world, ts, include_waiting=True) if r["id"] in visible]
             card["concern_ids"] = [r["id"] for r in active]
             ids = {
-                i for r in active for i in json.loads(r["evidence_ids_json"]) if i in carried or i in roots
+                i for r in active for i in json.loads(r["evidence_ids_json"])
             }
             for k in ("open_loops", "signals"):
                 card[k] = [
@@ -491,15 +510,16 @@ async def compile_stack(stack, now, mode="incremental", scheduled=False):
         night=night,
         models=stack.consolidator.models,
         data_dir=stack.settings.data_dir,
+        continue_care=getattr(stack.settings, "memory_care_continuation", True),
     )
 
 
-def _active(db, world, ts):
+def _active(db, world, ts, *, include_waiting=False):
     return db.query(
         """SELECT * FROM latent_concerns WHERE world_id=? AND status='active'
         AND mention_count=0 AND expires_at>? AND (last_mentioned_at IS NULL OR last_mentioned_at<=?)
         ORDER BY salience DESC,updated_at DESC,id DESC""",
-        (world, ts, ts - 2 * DAY),
+        (world, ts, ts if include_waiting else ts - 2 * DAY),
     )
 
 
@@ -522,7 +542,7 @@ def director_view(db, world_id, now):
                 dict(source_message_ids=[mid], quote=q), {mid: sources[mid][0]}
             ):
                 evidence.append((mid, q, sources[mid][1]))
-        if not evidence:
+        if not evidence or evidence[-1][0] != json.loads(r["evidence_ids_json"])[-1]:
             continue
         mid, q, at = evidence[-1]
         if at + (7 if len(evidence) > 1 else 3) * DAY <= ts:
@@ -668,6 +688,8 @@ def review(db, world, now):
         (world,),
     ):
         item = dict(r)
+        item["resume_at"] = (r["last_mentioned_at"] + 2 * DAY
+                             if r["status"] == "active" and r["last_mentioned_at"] else None)
         item["in_card"] = bool(current and item["id"] in current["card"].get("concern_ids", []))
         for k in ("evidence_ids", "evidence_quotes"):
             item[k] = json.loads(item.pop(k + "_json"))

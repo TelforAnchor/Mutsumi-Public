@@ -206,11 +206,10 @@ class ModelRegistry:
 
     # ------------------------------------------------------------------- chat
     async def review_summary(self, messages, model: str) -> ChatResult:
-        from app.llm.budget import thinking_profile
-
-        with thinking_profile("short"):
-            return await self._request("chat", messages, json_mode=True, temperature=0.0,
-                                       max_tokens=1500, timeout=24, retries=0, review_model=model)
+        expert = model == self.settings.summary_review_expert.strip()
+        limit = self.settings.summary_review_expert_tokens if expert else self.settings.summary_review_max_tokens
+        return await self._request("chat", messages, json_mode=True, temperature=0.0, max_tokens=limit,
+                                   timeout=self.settings.summary_review_timeout, retries=0, review_model=model)
 
     async def chat_director(self, messages, *, escalate=False) -> ChatResult:
         from app.llm.budget import thinking_profile
@@ -241,9 +240,11 @@ class ModelRegistry:
         from app.llm.budget import budgeted_slot
 
         if review_model:
-            director_stage = "summary_review"
+            expert = review_model == self.settings.summary_review_expert.strip()
+            director_stage = "summary_expert" if expert else "summary_review"
+            thinking = {"on": True, "off": False}.get(self.settings.summary_review_thinking)
             slot = slot.model_copy(update={"model": review_model, "reasoning_effort": "",
-                                           "thinking_budget": None, "enable_thinking": None})
+                                           "thinking_budget": None, "enable_thinking": thinking})
         elif director_stage:
             model = (self.settings.llm_director_escalation_model if director_stage == "review"
                      else self.settings.llm_director_model)
@@ -251,7 +252,8 @@ class ModelRegistry:
             if not slot.model.casefold().startswith("qwen"):
                 # OpenAI 兼容服务不一定接受百炼的开关，沿用服务端默认。
                 slot = slot.model_copy(update={"enable_thinking": None, "thinking_budget": None, "reasoning_effort": ""})
-        slot = budgeted_slot(slot, name, self.settings)
+        if not review_model:
+            slot = budgeted_slot(slot, name, self.settings)
         if not slot.configured:
             raise RuntimeError(f"模型槽位 {name} 未配置（缺少 api_key / model）")
         # 后台长思考允许较慢，但整次调用含重试须有硬上限。

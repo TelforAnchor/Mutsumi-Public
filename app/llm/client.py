@@ -184,7 +184,8 @@ class LLMClient:
         if json_mode and not tools:
             payload["response_format"] = {"type": "json_object"}
         if slot.enable_thinking is not None or slot.thinking_budget is not None:
-            if not slot.model.casefold().startswith("qwen"):
+            deepseek = slot.model.casefold().startswith("deepseek-v4.1-flash") and slot.thinking_budget is None
+            if not (slot.model.casefold().startswith("qwen") or deepseek):
                 raise LLMError("独立思考模式和预算目前适配百炼千问；此模型请保持供应商默认")
             if slot.enable_thinking is not None:
                 payload["enable_thinking"] = slot.enable_thinking

@@ -330,6 +330,8 @@ async def recollect(stack, query: str, *, now: datetime, conversation: str, deli
     result = await _collect(stack, query, now=now, conversation=conversation, deliberate=deliberate,
                             source_text=source_text, anchors=anchors, recent_ids=recent_ids,
                             recent_text=recent_text, budget=limits["tokens"])
+    from app.memory.summary_review import with_clarification
+
     remaining = limits["tokens"]
     slots = {"episode": limits["episodes"], "fact": limits["facts"]}
     kept = []
@@ -342,6 +344,12 @@ async def recollect(stack, query: str, *, now: datetime, conversation: str, deli
         kind = entry["kind"]
         if entry.get("role") == "associated_detail" and (not kept or kept[0] is not result.entries[0]):
             continue
+        target = entry["id"] if kind == "episode" else entry.get("sourceEpisode")
+        if target and getattr(stack, "db", None):
+            text = with_clarification(stack.db, stack.world_id, target, entry["text"])
+            if not deliberate and text != entry["text"]:
+                text = _MONEY.sub("〔金额未展开〕", text)
+            entry["text"] = text
         cost = 4 + int(len(entry["date"] + " " + entry["text"]) / CHARS_PER_TOKEN)
         if slots.get(kind, 1) <= 0 or cost > remaining:
             continue

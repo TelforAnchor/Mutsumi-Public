@@ -332,6 +332,13 @@ class Retriever:
                 if note and int(len(note) / CHARS_PER_TOKEN) + 1 <= available:
                     top.text += note
 
+        if not relevant:
+            from app.memory.summary_review import with_clarification
+
+            for item in (*result.episodes, *result.facts):
+                target = item.id if item.kind == "episode" else item.source_episode_id
+                item.text = with_clarification(self.store.db, self.store.world_id, target, item.text)
+
         # 记录检索命中。进入请求与实际引用分别统计。
         if track_usage:
             self.store.record_hits("fact", [item.id for item in result.facts])

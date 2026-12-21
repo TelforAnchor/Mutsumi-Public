@@ -252,6 +252,7 @@ onMounted(async () => {
         <n-list-item v-for="item in working.concerns" :key="item.id">
           <n-space align="center">
             <strong>{{ item.topic }}</strong>
+            <n-tag v-if="item.resume_at" size="small" type="info">有新进展 · {{ new Date(item.resume_at * 1000).toLocaleString() }} 后可再次考虑</n-tag>
             <n-tag size="small">{{ item.status === 'active' && !item.in_card ? '不在当前卡' : labels[item.status] }}</n-tag>
             <n-text depth="3">提过 {{ item.mention_count }} 次{{ ['active', 'mentioned'].includes(item.status) ? ' · 剩余 ' + Math.ceil(item.remaining_seconds / 3600) + ' 小时' : '' }}</n-text>
             <template v-if="['active', 'mentioned', 'frozen'].includes(item.status)">
