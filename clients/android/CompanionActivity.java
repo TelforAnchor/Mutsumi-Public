@@ -553,6 +553,7 @@ public final class CompanionActivity extends Activity {
         toolStrip.addView(docBtn, docLp);
         toolStrip.addView(readingBtn, new LinearLayout.LayoutParams(-2, -2));
         toolStrip.addView(makePillButton("事务与物品", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk")), new LinearLayout.LayoutParams(chipLp));
+        toolStrip.addView(makePillButton("记忆核验", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("packets")), new LinearLayout.LayoutParams(chipLp));
         toolStrip.addView(makePillButton("手机闹钟", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> dayClock.show(true)), new LinearLayout.LayoutParams(chipLp));
 
         quotePreview = composerPreview(composer);

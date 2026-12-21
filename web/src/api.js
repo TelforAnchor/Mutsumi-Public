@@ -458,6 +458,8 @@ export const api = {
   },
 
   packets: {
+    reviews: (params) => request('/api/memory/packets/reviews/recent', q(params)),
+    undoReview: (id) => request(`/api/memory/packets/${id}/review/undo`, { method: 'POST' }),
     index: (params) => request('/api/memory/packets/index', q(params)),
     list: (params) => request('/api/memory/packets', q(params)),
     get: (id, params = {}) => request(`/api/memory/packets/${id}`, q(params)),

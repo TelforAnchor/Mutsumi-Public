@@ -6,6 +6,46 @@ import { useUnsavedChanges } from '../useUnsavedChanges'
 
 const { loading, run } = useAsync()
 const items = ref([])
+const labels = { pending: '待核对', applied: '已自动更正', matched: '核对一致', suggested: '更正建议', reverted: '已撤销' }
+const reviewOptions = Object.entries({ all: '全部记录', ...labels }).map(([value, label]) => ({ value, label }))
+const modes = [{ value: 'off', label: '关闭' }, { value: 'suggest', label: '只给建议' }, { value: 'auto', label: '自动更正' }]
+const reviews = ref(null)
+const reviewMode = ref('off')
+const reviewModel = ref('')
+const filter = ref('all')
+const offset = ref(0)
+const revision = computed(() => detail.value?.review)
+let requestNo = 0
+
+async function fetchReviews(start = 0, sync = false) {
+  const current = ++requestNo
+  const data = await run(() => api.packets.reviews({ status: filter.value, offset: start }))
+  if (!data || current !== requestNo) return
+  offset.value = start
+  reviews.value = data
+  if (sync) {
+    reviewMode.value = data.policy.mode
+    reviewModel.value = data.policy.model
+  }
+}
+
+async function saveReview() {
+  const saved = await run(() => api.config.save({
+    summary_review_mode: reviewMode.value, summary_review_model: reviewModel.value.trim(),
+  }))
+  if (saved) await fetchReviews(0, true)
+}
+
+async function undoReview() {
+  const id = detail.value.id
+  if (!window.confirm('恢复核验前的摘要？原话和当时感受保持不变。')) return
+  const ok = await run(() => api.packets.undoReview(id), { success: '已恢复原摘要' })
+  if (!ok) return
+  if (detail.value?.id === id) await open({ id }, false)
+  await loadPage(page.value)
+  if (reviews.value) await fetchReviews()
+}
+
 const recallQuery = ref('')
 const preview = ref(null)
 async function previewRecall(mode) {
@@ -201,6 +241,31 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
 
     <p class="page-hint" style="margin-top:0">共 {{ total }} 个包。参考次数表示已进入聊天上下文，不保证每次都用于回复。排序更新于 {{ snapshotAt || '加载中' }}，刷新后重排。</p>
 
+    <details class="review" @toggle="event => event.target.open && fetchReviews(0, true)">
+      <summary>新增摘要核验与撤销</summary>
+      <div v-if="reviews">
+        <p>先读原话，再独立对照摘要。只更正证据明确的局部细节。每个新增对话包最多额外调用两次模型，原始消息与历史包保持不变。</p>
+        <n-space align="center">
+          <n-select v-model:value="reviewMode" :options="modes" size="small" style="width:130px" />
+          <n-input v-model:value="reviewModel" size="small" placeholder="核验模型 · 使用聊天接口" style="width:210px" />
+          <n-button size="small" :loading="loading" @click="saveReview">保存设置</n-button>
+        </n-space>
+        <p class="muted">
+          当前 {{ modes.find(m => m.value === reviews.policy.mode)?.label }} · 归纳 {{ reviews.policy.writer }} · 核验 {{ reviews.policy.model || '未指定' }}
+          <span v-if="!reviews.policy.ready && reviews.policy.mode !== 'off'"> · 请配置不同的可用模型，否则只记录待核</span>
+        </p>
+        <n-space align="center">
+          <n-select v-model:value="filter" :options="reviewOptions" size="small" style="width:140px" @update:value="() => fetchReviews()" />
+          <n-button size="tiny" :disabled="!offset" @click="fetchReviews(offset - 10)">上一页</n-button>
+          <n-button size="tiny" :disabled="!reviews.more" @click="fetchReviews(offset + 10)">下一页</n-button>
+          <n-button size="tiny" @click="fetchReviews()">刷新</n-button>
+        </n-space>
+        <p v-if="!reviews.items.length" class="muted">暂无核验记录</p>
+        <div v-for="entry in reviews.items" :key="entry.id">
+          <n-button text @click="open(entry)">{{ entry.day }} · {{ labels[entry.status] }} · {{ entry.title }}</n-button>
+        </div>
+      </div>
+    </details>
     <details style="margin-bottom:16px" @toggle="loadBenchmark">
       <summary class="muted" style="cursor:pointer">检索诊断</summary>
       <n-card size="small" title="回忆预览" style="margin-top:8px">
@@ -298,6 +363,22 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
             <section class="episode-section">
               <n-text strong>{{ detail.compressionLevel ? '往事概括' : '事情经过' }}</n-text>
               <p>{{ detail.summary }}</p>
+            </section>
+            <section v-if="revision" class="review">
+              <strong>{{ labels[revision.status] }}</strong> · {{ revision.reason }}
+              <p v-if="revision.after">原摘要 · {{ revision.before }}</p>
+              <p v-if="revision.after">核验建议 · {{ revision.after }}</p>
+              <p v-if="revision.quote">依据 #{{ revision.source }} · {{ revision.quote }}</p>
+              <p v-if="revision.reverted" class="muted">撤销于 {{ revision.reverted }}</p>
+              <n-button v-if="revision.canUndo" size="small" :loading="loading" @click="undoReview">撤销自动更正</n-button>
+              <p v-else-if="revision.status === 'applied'">已固定、归档、压缩或摘要有后续编辑，无法直接撤销。</p>
+              <details>
+                <summary>原话依据与分段</summary>
+                <p>{{ revision.created }} · {{ revision.writer }} → {{ revision.model || '无独立模型' }}</p>
+                <p v-for="group in revision.segments" :key="group[0]">消息 #{{ group.join('、#') }}</p>
+                <p v-for="(e, i) in revision.evidence" :key="i">#{{ e.id }} {{ e.certain ? '' : '（存疑）' }}{{ e.quote }}</p>
+                <p v-for="(f, i) in revision.facts" :key="'fact' + i">事实候选 · {{ f.text }} · #{{ f.id }} {{ f.quote }}</p>
+              </details>
             </section>
             <section v-if="detail.thoughts" class="episode-section episode-experience">
               <n-text strong>{{ detail.compressionLevel ? '合并时的回想' : '当时的我' }}</n-text>
@@ -425,5 +506,9 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
 .experience-preview { color: var(--n-text-color-3, currentColor); opacity: .76; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: .92em; margin-top: 5px; }
 .episode-section p { margin: 5px 0 0; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
 .episode-experience { border-inline-start: 3px solid #86a98d; background: rgba(118, 159, 125, .09); padding: 12px 16px; border-radius: 3px 10px 10px 3px; }
+.review { padding: 10px 14px; margin: 12px 0; background: rgba(100, 145, 112, .08); border-radius: 10px; overflow-wrap: anywhere; }
+.review summary { cursor: pointer; font-weight: 500; }
+.review p { margin: 6px 0; }
+.review :deep(.n-button__content) { white-space: normal; text-align: left; }
 .packet-diagnostics summary { cursor: pointer; font-size: 13px; opacity: .75; }
 </style>

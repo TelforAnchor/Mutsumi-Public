@@ -200,6 +200,9 @@ class PortraitStore:
                 updated_at=datetime.now().isoformat(timespec="seconds"),
             )
             with self.db.write():
+                if any((fresh := self.store.get_episode(e.id)) is None or fresh.summary != e.summary
+                       for e in episodes):
+                    return self.load() or self.refresh(persist=False)
                 # 手工设定和模型调用期间发生的编辑优先。
                 pinned = set(json.loads(self.db.get_meta(self.key + ":manual") or "[]"))
                 latest = self.state.get()
@@ -219,6 +222,7 @@ class PortraitStore:
                 self.db.set_meta(self.key + ":history", json.dumps(history[-12:], ensure_ascii=False))
                 self._save(portrait)
                 self.db.set_meta(self.key + ":input", digest)
+                self.db.set_meta(self.key + ":source_ids", json.dumps([e.id for e in episodes]))
             return portrait
         except Exception as exc:
             self.db.set_meta(self.key + ":error", f"{type(exc).__name__}: {exc}"[:200])

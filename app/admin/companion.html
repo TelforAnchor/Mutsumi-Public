@@ -847,6 +847,7 @@ input[type="checkbox"] {
       <button id="searchToggle" type="button" aria-controls="searchBar" aria-expanded="false">搜索</button>
       <button id="life">日程</button>
       <button id="daybook">事务与物品</button>
+      <button id="memoryReview">记忆核验</button>
       <button id="tools">设备与渠道</button>
     </div>
     <div id="searchBar" class="search-bar" role="search" hidden>
@@ -3075,8 +3076,7 @@ if (["remote", "together"].includes(recoveredInput?.scene)) selectView(recovered
 resume();
 setInterval(refresh, 1000);
 setInterval(refreshStatus, 4000);
-</script>
-<script>
+document.getElementById('memoryReview').onclick = () => window.open('/#packets', '_blank', 'noopener');
 document.getElementById('daybook').onclick = () => window.open('/#desk', '_blank', 'noopener');
 </script>
 </body>

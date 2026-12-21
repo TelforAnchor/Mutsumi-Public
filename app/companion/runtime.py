@@ -217,6 +217,10 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
         if upgraded and hasattr(stack, "retriever"):
             recalled = await recollect(stack, value.query, now=now, conversation=conversation, deliberate=True,
                                        source_text=source_text, anchors=memory_anchor_ids or ())
+            previous = memory_refs or set()
+            known = [ref for ref in recalled.refs if (ref["kind"], ref["id"]) in previous]
+            recalled.entries = [e for e in recalled.entries if (e["kind"], e["id"]) not in previous
+                                and ("episode", e.get("sourceEpisode")) not in previous]
             if memory_refs is not None:
                 memory_refs.update((ref["kind"], ref["id"]) for ref in recalled.refs)
             if memory_anchor_ids is not None and recalled.anchor_ids:
@@ -225,12 +229,24 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
                 memory_diagnostics.setdefault("searches", []).append(recalled.diagnostic())
             if not read_only:
                 record_recollection(stack, recalled)
-            return {"content": recalled.entries, "refs": recalled.refs, "source": "historical_evidence",
-                    "status": "found" if recalled.entries else "insufficient_evidence"}
+            return {"content": recalled.entries, "refs": [*known, *recalled.refs], "source": "historical_evidence",
+                    "already_in_context": known, "status": "found" if known or recalled.entries else "insufficient_evidence"}
         from app.config import recall_limits
 
         limits = recall_limits(getattr(stack, "settings", None), relevant=upgraded)
-        result = await stack.recall(value.query, budget_tokens=limits["tokens"], track_usage=not read_only)
+        result = await stack.recall(value.query, budget_tokens=limits["tokens"], track_usage=False)
+        if memory_refs and hasattr(stack, "retriever"):
+            result.episodes = [e for e in result.episodes if ("episode", e.id) not in memory_refs]
+            result.facts = [f for f in result.facts if ("fact", f.id) not in memory_refs
+                            and ("episode", f.source_episode_id) not in memory_refs]
+            result.profile_text = ""
+            result.pinned = []
+            if not result.episodes:
+                result.raw_excerpt = ""
+        if not read_only and hasattr(stack, "store") and hasattr(stack.store, "record_hits"):
+            for kind, group in (("episode", result.episodes), ("fact", result.facts)):
+                if group:
+                    stack.store.record_hits(kind, [item.id for item in group])
         hits = [*result.episodes[:limits["episodes"]], *result.facts[:limits["facts"]]] if upgraded else [*result.facts, *result.episodes]
         refs = [{"kind": hit.kind, "id": hit.id} for hit in hits]
         if memory_refs is not None:

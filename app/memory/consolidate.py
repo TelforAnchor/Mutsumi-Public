@@ -74,6 +74,7 @@ SYSTEM_PROMPT = """你是一个记忆整理器。你的唯一任务是把一段�
   },
   "facts": [
     {"text": "一条原子事实，第三人称，带主语，例如「玩家说他下周三要交实习报告」",
+     "messageId": 支撑该事实的原消息编号整数, "evidenceQuote": "该条消息里逐字出现的证据",
      "importance": 0.0 到 1.0,
      "tags": ["标签"]}
   ],
@@ -313,7 +314,9 @@ class Consolidator:
             {"role": "user", "content": f"{hint}\n\n【对话记录】\n{transcript}"},
         ]
         result = await self.models.chat("summarize", messages, json_mode=True, temperature=0.3)
-        return _extract_json(result.text)
+        payload = _extract_json(result.text)
+        payload["_writer"] = getattr(result, "model", "")
+        return payload
 
     @staticmethod
     def _format_transcript(batch: list[StoredMessage]) -> str:
@@ -323,7 +326,7 @@ class Consolidator:
             stamp = message.iso[5:16].replace("T", " ")
             channel = message.delivery.get("actual_channel")
             delivered = f" [实际交付：{'语音转写' if channel == 'voice' else '文字'}]" if channel in {"voice", "text"} else ""
-            lines.append(f"[{stamp}]{delivered} {speaker}：{message.content}")
+            lines.append(f"[#{message.id}][{stamp}]{delivered} {speaker}：{message.content}")
         return "\n".join(lines)
 
     def _temporal_hint(self, batch: list[StoredMessage]) -> str:
@@ -415,6 +418,12 @@ class Consolidator:
         if not summary:
             summary = T.truncate("；".join(m.content for m in batch[-4:]), 400)
 
+        from app.memory.summary_review import examine, persist_review
+
+        review = await examine(self.models, batch, summary, payload)
+        if review and review["status"] == "applied":
+            summary = review["after"]
+
         # Private experience never enters the factual prompt, raw archive or embedding.
         thoughts = await experience.compose(self.models, summary, experience.notes_for_batch(self.store, batch))
 
@@ -444,6 +453,23 @@ class Consolidator:
                 " VALUES(?,?,?,?)",
                 (identity, self.store.world_id, json.dumps([m.id for m in batch]), identity),
             )
+            if review:
+                ids = [m.id for m in batch]
+                marks = ",".join("?" for _ in ids)
+                rows = self.store.db.query(
+                    f"SELECT id,role,content,name,iso,epoch,meta_json FROM messages WHERE world_id=?"
+                    f" AND id IN ({marks}) ORDER BY id", [self.store.world_id, *ids],
+                )
+                current = [StoredMessage(r["id"], r["role"], r["content"], r["name"], r["iso"], r["epoch"],
+                                         delivery_metadata(r["meta_json"])) for r in rows]
+                if batch_identity(self.store.world_id, current) != identity:
+                    raise ValueError("核验期间原话有变化，未提交旧批次")
+                if review["status"] == "applied":
+                    from app.memory.summary_review import policy
+
+                    active = policy(self.models)
+                    if active["mode"] != "auto" or active["model"] != review["model"]:
+                        raise ValueError("核验设置已变化，将按最新设置重试")
             importance = _clamp(episode_data.get("importance"), 0.5)
             elements = episode_data.get("event_elements")
             episode_id = self.store.add_episode(
@@ -473,6 +499,8 @@ class Consolidator:
                     and self.store.count_pinned() < self.max_pinned_packets
                 ),
             )
+            if review:
+                persist_review(self.store, episode_id, review, batch)
             self.stats["episodes"] += 1
             report.episode_id = episode_id
             report.titles.append(title)
@@ -490,6 +518,8 @@ class Consolidator:
                 vector = vectors[vector_offset] if vectors and vector_offset < len(vectors) else None
                 vector_offset += 1
                 quote = str(row.get("evidenceQuote") or "").strip()
+                if review and not any(f["text"] == text and f["quote"] == quote for f in review["facts"]):
+                    continue
                 if unsupported_home(text, original) or (quote and not factual(original, quote)):
                     continue
                 if any(

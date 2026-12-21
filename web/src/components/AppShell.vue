@@ -155,7 +155,7 @@ const catalog = ref([])
 const searchBusy = ref(false)
 const searchError = ref('')
 const selectedResult = ref(0)
-const aliases = { desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', proactive: '主动联系' }
+const aliases = { desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', proactive: '主动联系' }
 const results = computed(() => {
   const q = searchText.value.trim().toLowerCase()
   const pages = GROUPS.flatMap(group => group.items

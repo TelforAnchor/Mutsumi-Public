@@ -5,7 +5,7 @@ const topics = [
   ['voice', '语音合成', /^tts_/],
   ['perception', '桌面感知', /^(screen_|audio_tag|media_listen|resource_game_mode)/],
   ['schedule', '日程与天气', /^(weather_|life_|schedule_reading|web_research|emotion_half)/],
-  ['retrieval', '记忆与归纳', /^(history_turns|recall_|system_summary|memory_|read_width|max_.*packets|gc_|packet_gc|resurface_|consolidate_)/],
+  ['retrieval', '记忆与归纳', /^(history_turns|recall_|summary_review_|system_summary|memory_|read_width|max_.*packets|gc_|packet_gc|resurface_|consolidate_)/],
 ]
 
 export function configGroups(sections) {

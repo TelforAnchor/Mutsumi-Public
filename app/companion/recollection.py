@@ -204,7 +204,18 @@ class Recollection:
                 days = " 至 ".join(dict.fromkeys(day.isoformat() for day in self.days)) if self.days else ""
                 return f"回忆线索 {days} 暂无可确认的印象。近期原话也无依据时，只说记不清，不举一个可能的答案。"
             return ""
-        lines = [f"{entry['date']} {entry['text']}" for entry in self.entries]
+        if self.mode == "known":
+            return "已确认的认识（无需追述来历） · " + self.entries[0]["text"]
+        lines = []
+        positions = {}
+        for entry in self.entries:
+            parent = positions.get(entry.get("sourceEpisode"))
+            if parent is not None:
+                lines[parent] += " · " + entry["text"]
+            else:
+                if entry["kind"] == "episode":
+                    positions[entry["id"]] = len(lines)
+                lines.append(f"{entry['date']} {entry['text']}")
         return "浮现的历史印象（按日期核对所问事件）\n" + "\n".join(lines)
 
     def diagnostic(self) -> dict:
@@ -221,6 +232,7 @@ class Recollection:
             "range": [day.isoformat() for day in self.days or ()],
             "candidate_ids": self.candidates,
             "refs": self.refs,
+            "claim_ids": [e["id"] for e in self.entries if e["kind"] == "claim"],
             "elapsedMs": self.elapsed_ms,
         }
 
@@ -234,6 +246,8 @@ def _impression(item, episode, query, *, expanded=False) -> dict:
         title = _MONEY.sub("〔金额未展开〕", title)
     entry = {"kind": item.kind, "id": item.id, "date": item.day or item.created_at[:10],
              "text": f"{title} · {text[:240]}" if title else text[:240]}
+    if not episode and getattr(item, "source_episode_id", None):
+        entry["sourceEpisode"] = item.source_episode_id
     if episode and expanded:
         entry["text"] = f"{episode.title} · {episode.summary[:450]}"
         if episode.sensory.strip() and (episode.importance >= 0.65 or _clues(query) & _clues(episode.sensory)):
@@ -261,6 +275,31 @@ def _related(first, second, dated_clues=()) -> bool:
     if first.raw_archive_ref and first.raw_archive_ref == second.raw_archive_ref:
         return bool(shared or len(_clues(first.summary) & _clues(second.summary)) >= 8)
     return len(shared) >= 4 and (second.id in first.content_links or first.id in second.content_links)
+
+
+def current_only(text):
+    """Small acknowledgements and present-tense meal prompts carry no event cue."""
+    text = text.strip()
+    if _DATE.search(text) or _PAST.search(text) or wants_original(text):
+        return False
+    return bool(re.fullmatch(r"(?:嗯+|哦+|好[的呀啊啦]?|行[吧啊]?|知道了|谢谢)[。！？!…~～]*", text)
+                or (meal_query(text) and not _clues(_GENERIC_CLUES.sub("", text).strip("今天咱们你我呢呀啊？?"))))
+
+
+def _recognize(stack, cue, now):
+    """A specific, established understanding can stand on its own without retelling an episode."""
+    from app.memory.temporal import visible_for_prompt
+
+    if not 3 <= len(cue) <= 32 or not getattr(stack, "profile", None):
+        return None
+    hits = []
+    for claim in stack.profile.claims(status="confirmed", limit=160):
+        if (claim.category not in {"stable", "relationship", "boundary"} or claim.dispute_score
+                or not visible_for_prompt(claim, now) or len(claim.text) > 100):
+            continue
+        if cue.casefold() in claim.text.casefold() or (len(claim.slot_key) >= 3 and claim.slot_key in cue):
+            hits.append(claim)
+    return hits[0] if len(hits) == 1 else None
 
 
 def _recent_anchor(stack, conversation: str, now: datetime) -> list[int]:
@@ -294,7 +333,12 @@ async def recollect(stack, query: str, *, now: datetime, conversation: str, deli
     remaining = limits["tokens"]
     slots = {"episode": limits["episodes"], "fact": limits["facts"]}
     kept = []
+    seen = set()
     for entry in result.entries:
+        key = (entry["kind"], entry["id"])
+        if key in seen or any(parent["kind"] == "episode" and parent["id"] == entry.get("sourceEpisode")
+                              and entry["text"] in parent["text"] for parent in kept):
+            continue
         kind = entry["kind"]
         if entry.get("role") == "associated_detail" and (not kept or kept[0] is not result.entries[0]):
             continue
@@ -302,6 +346,7 @@ async def recollect(stack, query: str, *, now: datetime, conversation: str, deli
         if slots.get(kind, 1) <= 0 or cost > remaining:
             continue
         kept.append(entry)
+        seen.add(key)
         if kind in slots:
             slots[kind] -= 1
         remaining -= cost
@@ -369,7 +414,7 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
             explicit = True
     if date_query and _DATE.search(date_query) and not days:
         return Recollection("dated")
-    if not days and meal and not explicit and not deliberate:
+    if not days and meal and not explicit and not _PAST.search(query) and not wants_original(query):
         return Recollection(reason="当下的用餐问题，不套用往事")
     # Short concrete cues may retrieve candidates. Require stronger evidence before inclusion.
     compact_cue = not deliberate and not days and len(clues) < 10
@@ -380,6 +425,10 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
     if not deliberate and not days and (not clues or (compact_cue and
             (len(cue) < 2 or cue in {"在干", "在做", "早安", "晚安", "你好", "知道", "喜欢", "可以", "没事", "好的", "谢谢", "知道啦"}))):
         return Recollection("explicit" if explicit else "none")
+    if not (days or explicit or deliberate or meal or followup or wants_original(query) or asks_for_amount(query)):
+        known = _recognize(stack, cue, now)
+        if known:
+            return Recollection("known", entries=[dict(kind="claim", id=known.id, date="", text=known.text)])
     if days and days[0] > now.date():
         return Recollection("dated", days)
 
@@ -424,6 +473,9 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
     result.vector_used = found.debug.get("semantic")
     result.elapsed_ms = found.debug.get("elapsedMs", 0)
     result.candidates = [item.id for item in found.episodes]
+    # A date range can contain both a proposed outing and the actual visit.
+    event_query = bool(days and days[0] != days[1] and not meal and clues and not overview
+                       and not re.search("约|计划|打算|准备|安排|商量|决定|说过|聊过|提过|想去", date_query))
     ranked = []
     for item in found.episodes:
         if item.source in _NOISE_SOURCES:
@@ -445,6 +497,13 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
             score += 0.05
         if days and not meal:
             score += 0.025 * min(3, title_overlap)
+        if event_query:
+            if re.search(r"约定|之约|约好|说好|约了|下周|明天|备选|计划|打算|想去|准备去|拉钩", episode.title):
+                continue
+            if title_overlap and re.search(r"照片|拍到|拍了|看见|看到|到达|走到|现场|进了|到了|拍的", episode.summary):
+                score += .18
+                if not re.search("路上|出发|途中|路口", date_query) and re.search("路上|出发|途中|路口", episode.summary[:70]):
+                    score -= .12
         if days and meal:
             recorded_slot = _meal_slot(text) or _meal_slot(episode.time_of_day)
             if (slot and slot != recorded_slot) or not _MEAL_RECORD.search(text) or _INCOMPLETE.search(text):
@@ -477,6 +536,10 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
         markers = [first.title, *(part for part in re.split(r"[，。！？、；,:;\s]+", first.summary[:180]) if len(part) >= 6)]
         repeated = first.id in recent_ids or any(marker and marker in text for marker in markers for text in recent_text)
         ambiguous = not overview and competing and score - competing[0] < 0.023
+        if ambiguous and not days and not explicit and len(cue) >= 4 and all(
+                cue.casefold() in e.title.casefold() for e in (first, competing[2])):
+            # The named topic is unambiguous even when several episodes mention it.
+            ambiguous = False
         if ambiguous:
             result.reason = "多个不同事件相近，未自动选取"
         if repeated and not (days or explicit or deliberate):
@@ -486,7 +549,8 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
             seen = {memory_text.fingerprint(first.summary)}
             for hit in related:
                 key = memory_text.fingerprint(hit[2].summary)
-                if key not in seen and score - hit[0] <= 0.13:
+                gap = .34 if event_query and hit[2].day == first.day else .13
+                if key not in seen and score - hit[0] <= gap:
                     selected.append(hit)
                     seen.add(key)
                 if len(selected) >= 3:
@@ -503,10 +567,15 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
         for item in found.facts:
             overlap = clues & _clues(item.text + " " + " ".join(item.tags))
             linked = item.source_episode_id in result.anchor_ids
+            if event_query and not linked:
+                if result.anchor_ids and item.day != result.entries[0]["date"]:
+                    continue
+                if re.search("约好|约定|想去|计划|准备去|打算|下周|明天", item.text):
+                    continue
             if (overview or linked or len(overlap) >= max(1, len(clues) * .4)
                     or (deliberate and not days and item.components.get("semantic", 0) >= 0.57)):
                 result.entries.append(_impression(item, None, query, expanded=deliberate))
-    if not days and result.entries and result.entries[0]["kind"] == "episode":
+    if (not days or event_query) and result.entries and result.entries[0]["kind"] == "episode":
         # Keep the primary event intact. Only verified paths can add another day.
         day = result.entries[0]["date"]
         result.entries = [e for e in result.entries if e["date"] == day]
@@ -561,7 +630,8 @@ def _associate(stack, result, found, now, deliberate, recent_ids):
             if not row:
                 continue
             item = RetrievedItem(
-                "fact", key, row["text"], row["importance"], row["created_at"], day=row["event_day"]
+                "fact", key, row["text"], row["importance"], row["created_at"], day=row["event_day"],
+                source_episode_id=row["source_episode_id"]
             )
         else:
             continue

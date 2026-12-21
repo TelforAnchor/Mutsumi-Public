@@ -86,7 +86,11 @@ async def test_milestone_outside_recent_pool(db, store, profile, state, source, 
     db.execute("UPDATE episodes SET hit_count=200, created_at='2025-01-01' WHERE id<>?", (key,))
     newest = episode(store, day="2026-12-10", title="闲聊", summary="散步到车站")
     result = await stack.retriever.retrieve("散步", episode_limit=2)
-    assert [item.id for item in result.episodes] == [key, newest]
+    # R50 protects retention without pushing unrelated milestones into a walk.
+    assert key not in {item.id for item in result.episodes}
+    assert newest in {item.id for item in result.episodes}
+    direct = await stack.retriever.retrieve("一起搬家", episode_limit=1)
+    assert [item.id for item in direct.episodes] == [key]
 
 
 async def test_pending_honors_clock_batch_cap_and_partition_settings(tmp_path, db):

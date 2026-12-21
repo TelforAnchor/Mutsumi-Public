@@ -160,11 +160,58 @@ async def packet_index(
             "snapshotAt": datetime.now().isoformat(timespec="seconds")}
 
 
+@router.get("/reviews/recent")
+async def recent_reviews(context: Ctx, world: str = "", status: Literal["all", "matched", "pending", "applied", "suggested", "reverted"] = "all",
+                         offset: int = Query(default=0, ge=0)) -> dict[str, Any]:
+    from app.memory.summary_review import policy
+
+    stack = context.memory.for_world(world) if world else context.memory
+    rows = stack.db.query(
+        "SELECT e.id,e.title,e.day,r.status,r.created_at FROM summary_reviews r JOIN episodes e ON e.id=r.episode_id"
+        " WHERE e.world_id=? AND (?='all' OR r.status=?) ORDER BY e.id DESC LIMIT 11 OFFSET ?",
+        (stack.world_id, status, status, offset),
+    )
+    return dict(policy=policy(stack.consolidator.models), items=[dict(row) for row in rows[:10]], more=len(rows)>10)
+
+
+@router.post("/{packet_id}/review/undo")
+async def undo_review(context: Ctx, packet_id: int, world: str = "") -> dict[str, Any]:
+    from app.memory.store import vec_to_blob
+    from app.memory.summary_review import details
+
+    stack, packet = _owned_packet(context, packet_id, world)
+    review = details(stack, packet)
+    if not review or not review["canUndo"]:
+        raise HTTPException(409, "摘要已变更、固定、归档或已撤销，请刷新后核对")
+    before = review["before"]
+    vectors = await stack.consolidator._embed([f"{packet['title']} {before}"])
+    with stack.db.write():
+        _, current = _owned_packet(context, packet_id, world)
+        latest = details(stack, current)
+        if latest != review or current["title"] != packet["title"]:
+            raise HTTPException(409, "记忆包已变化，未覆盖新内容")
+        stack.store.update_episode(packet_id, summary=before)
+        portrait_key = f"portrait:{stack.world_id}"
+        if packet_id in json.loads(stack.db.get_meta(portrait_key + ":source_ids") or "[]"):
+            stack.db.set_meta(portrait_key + ":input", "")
+            stack.db.set_meta(portrait_key + ":source_ids", "[]")
+            stack.refresh_portrait()
+        if vectors:
+            stack.db.execute("UPDATE episodes SET embedding=? WHERE id=? AND world_id=?",
+                             (vec_to_blob(vectors[0]), packet_id, stack.world_id))
+        stack.db.execute("UPDATE summary_reviews SET status='reverted',reverted_at=? WHERE episode_id=?",
+                         (datetime.now().isoformat(timespec="seconds"), packet_id))
+    return {"ok": True, "embeddingReady": bool(vectors)}
+
+
 @router.get("/{packet_id}")
 async def packet_detail(context: Ctx, packet_id: int, world: str = Query(default="")) -> dict[str, Any]:
     stack, row = _owned_packet(context, packet_id, world)
     db = stack.db
+    from app.memory.summary_review import details
+
     data = _summary(row)
+    data["review"] = details(stack, row)
     data["eventElements"] = json.loads(row["event_elements"] or "{}")
     data["quotes"] = _tags(row["quotes_json"])
     data["unresolved"] = _tags(row["unresolved_json"])

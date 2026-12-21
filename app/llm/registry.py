@@ -205,6 +205,13 @@ class ModelRegistry:
         return out
 
     # ------------------------------------------------------------------- chat
+    async def review_summary(self, messages, model: str) -> ChatResult:
+        from app.llm.budget import thinking_profile
+
+        with thinking_profile("short"):
+            return await self._request("chat", messages, json_mode=True, temperature=0.0,
+                                       max_tokens=1500, timeout=24, retries=0, review_model=model)
+
     async def chat_director(self, messages, *, escalate=False) -> ChatResult:
         from app.llm.budget import thinking_profile
 
@@ -228,11 +235,16 @@ class ModelRegistry:
         tool_choice: str | None = None,
         retries: int = 2,
         director_stage: str = "",
+        review_model: str = "",
     ) -> ChatResult:
         slot = self.slot(name)
         from app.llm.budget import budgeted_slot
 
-        if director_stage:
+        if review_model:
+            director_stage = "summary_review"
+            slot = slot.model_copy(update={"model": review_model, "reasoning_effort": "",
+                                           "thinking_budget": None, "enable_thinking": None})
+        elif director_stage:
             model = (self.settings.llm_director_escalation_model if director_stage == "review"
                      else self.settings.llm_director_model)
             slot = slot.model_copy(update={"model": model.strip() or slot.model})

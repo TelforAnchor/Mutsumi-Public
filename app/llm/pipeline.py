@@ -664,7 +664,11 @@ class DialogPipeline:
         recall_start = time.perf_counter()
         recalled = ""
         if mode == "legacy":
-            recalled = await self._recall(frame.query(turn.user_content), stack=stack, decision=decision)
+            from app.companion.recollection import current_only
+
+            query = (turn.user_content if self.settings.resource_game_mode or current_only(turn.user_content)
+                     else frame.query(turn.user_content))
+            recalled = await self._recall(query, stack=stack, decision=decision, frame=frame)
         elif mode == "hybrid" and isinstance(stack, MemoryStack):
             recent_ids, recent_text = recent_associations(stack, turn.conversation_id)
             memory = await recollect(stack, message.text or "", now=frame.now, conversation=turn.conversation_id,
@@ -808,10 +812,6 @@ class DialogPipeline:
             "角色生活与日程": "\n\n".join(p for p in (life_info, boundary_hint) if p),
             "相关历史证据": "\n\n".join(p for p in (recalled, resurface_hint) if p),
         }
-        if stack is not None and mode == "legacy":
-            debug = getattr(stack.retriever, 'last_debug', {}) or {}
-            frame.recall = {key: debug.get(key) for key in
-                            ("semantic", "elapsedMs", "facts", "episodes", "chain")}
         recalled = frame.render()
         turn.recalled = recalled
 
@@ -1375,18 +1375,17 @@ class DialogPipeline:
         *,
         stack: MemoryStack | None,
         decision: Any | None = None,
+        frame=None,
     ) -> str:
-        """召回这一轮要带的记忆。
-
-        群聊时如果配了「群里额外读谁的记忆」，那个人的私人记忆会**并进同一块**——
-        沿用原有的几个小节（你记得的关于他的事 / 你现在想起来的事），
-        不新增 prompt 结构。她要做的只是「记得你」，而不是被额外告知一段元信息。
-        """
+        """本轮独立持有检索结果，避免并发的后台检索覆盖来源编号。"""
         if stack is None or not query:
             return ""
 
         options = {"compact": True} if self.settings.resource_game_mode else {}
         result = await stack.recall(query, budget_tokens=self.settings.recall_budget_tokens, **options)
+        if frame is not None:
+            frame.recall = {k: result.debug.get(k) for k in ("semantic", "elapsedMs", "facts", "episodes", "chain")}
+            frame.recall["refs"] = [{"kind": item.kind, "id": item.id} for item in (*result.episodes, *result.facts)]
         if result.is_empty():
             return ""
 

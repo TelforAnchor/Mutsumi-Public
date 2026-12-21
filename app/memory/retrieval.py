@@ -3,7 +3,7 @@
 打分公式（权重可在后台调）：
 
     score = 0.35·语义相似 + 0.20·词法命中 + 0.20·重要度
-          + 0.15·时间新鲜度 + 0.10·命中历史
+          + 0.15·时间新鲜度 + 0.10·命中历史·时间新鲜度·词法命中
 
 语义分依赖 embedding 槽位；没配就自动把权重按比例分给其余项——**记忆系统
 必须能在没有 embedding 的情况下工作**，否则第一次跑起来就是坏的。
@@ -278,8 +278,21 @@ class Retriever:
                 if query.casefold() in item.text.casefold():
                     item.components["lexical"] = 1.0
 
-        scored_facts = self._score_all(fact_pool, weights, relevant=relevant)
-        scored_episodes = self._score_all(episode_pool, weights, relevant=relevant)
+        from app.companion.recollection import current_only
+
+        skip_event = bool(query and not relevant and not days and current_only(query))
+
+        def rank(pool):
+            if skip_event:
+                return []
+            if query and not relevant and not days:
+                # Retention is independent of the present cue. Never fill empty slots by popularity.
+                pool = [item for item in pool if item.components["lexical"] > 0
+                        or item.components.get("semantic", 0) >= .60]
+            return self._score_all(pool, weights, relevant=relevant, browsing=not query)
+
+        scored_facts = rank(fact_pool)
+        scored_episodes = rank(episode_pool)
 
         fuse(scored_facts, fc)
         fuse(scored_episodes, ec)
@@ -306,6 +319,8 @@ class Retriever:
             )
 
         if result.episodes and not relevant:
+            included = {e.id: e.text for e in result.episodes}
+            result.facts = [f for f in result.facts if f.text not in included.get(f.source_episode_id, "")]
             from app.memory.experience import feeling_line
 
             top = result.episodes[0]
@@ -317,7 +332,7 @@ class Retriever:
                 if note and int(len(note) / CHARS_PER_TOKEN) + 1 <= available:
                     top.text += note
 
-        # 命中计数：既参与后续的「命中历史」权重，也告诉后台哪些记忆真的在用
+        # 记录检索命中。进入请求与实际引用分别统计。
         if track_usage:
             self.store.record_hits("fact", [item.id for item in result.facts])
             self.store.record_hits("episode", [item.id for item in result.episodes])
@@ -570,7 +585,7 @@ class Retriever:
 
     # -------------------------------------------------------------------- 打分
     def _score_all(
-        self, pool: list[RetrievedItem], weights: dict[str, float], *, relevant: bool = False
+        self, pool: list[RetrievedItem], weights: dict[str, float], *, relevant: bool = False, browsing: bool = False
     ) -> list[RetrievedItem]:
         if not pool:
             return []
@@ -582,19 +597,20 @@ class Retriever:
             item.components["history"] = history
             item.components["importance"] = item.importance
             protected = item.pinned or item.source == "main_arc_milestone"
+            bonus = _PINNED_BOOST if browsing else .015
             if relevant:
                 item.score = (0.72 * item.components.get("semantic", 0.0)
                               + 0.24 * item.components.get("lexical", 0.0)
                               + 0.025 * item.importance + 0.045 * recency
-                              + (0.12 if protected else 0))
+                              + (0.015 if protected else 0))
                 continue
             item.score = (
                 weights.get("semantic", 0.0) * item.components.get("semantic", 0.0)
                 + weights.get("lexical", 0.0) * item.components.get("lexical", 0.0)
                 + weights.get("importance", 0.0) * item.importance
                 + weights.get("recency", 0.0) * recency
-                + weights.get("history", 0.0) * history * recency
-                + (_PINNED_BOOST if protected else 0.0)
+                + weights.get("history", 0.0) * history * recency * min(1.0, item.components.get("lexical", 0.0))
+                + (bonus if protected else 0.0)
             )
         return sorted(pool, key=lambda entry: entry.score, reverse=True)
 

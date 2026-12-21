@@ -40,6 +40,11 @@ class Database:
         ensure_r40_schema(self)
         ensure_r41_feedback_schema(self)
         with self.write() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS summary_reviews ("
+                "episode_id INTEGER PRIMARY KEY REFERENCES episodes(id) ON DELETE CASCADE,"
+                "status TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL, reverted_at TEXT)"
+            )
             if not any(row[1] == "stages_json" for row in conn.execute("PRAGMA table_info(benchmark_logs)")):
                 conn.execute("ALTER TABLE benchmark_logs ADD COLUMN stages_json TEXT NOT NULL DEFAULT '{}'")
         from app.life.migrate import ensure_progression_schema

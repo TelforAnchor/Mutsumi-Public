@@ -274,6 +274,10 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         options=(("legacy", "原有召回"), ("ondemand", "按需查阅"), ("hybrid", "按需查阅与自然联想"))),
             ConfigField("history_turns", "回传上下文条数", type="number", minimum=2, maximum=80),
             ConfigField("recall_budget_tokens", "单次召回正文预算（估算 token）", type="number", minimum=200, maximum=8000, hint="候选检索与历史印象按此预算控制。主动联系最多 2400，游戏观察最多 900。固定记忆、画像、原文和工具额外开销另计。"),
+            ConfigField("summary_review_mode", "新增摘要独立核验", type="select",
+                        options=(("off", "关闭"), ("suggest", "只给建议"), ("auto", "证据通过后自动更正")),
+                        hint="每个新增对话包最多两次额外模型请求。查看依据与撤销请到记忆索引。"),
+            ConfigField("summary_review_model", "独立核验模型", hint="使用聊天接口。须与归纳模型不同，留空时只记录待核。"),
             ConfigField("system_summary_enabled", "自动维护系统长期摘要", type="bool",
                         hint="有足够新原话时低频更新，不覆盖手工固定内容，可在固定记忆页撤销。"),
             ConfigField("recall_fact_limit", "单次召回事实上限（深查最多 4 条）", type="number", minimum=1, maximum=40),
@@ -1245,6 +1249,8 @@ class Settings(BaseSettings):
     weather_lon: float = 116.40
     emotion_half_life_minutes: int = 180
     # 回传给模型的最近多少条原始消息
+    summary_review_mode: Literal["off", "suggest", "auto"] = "off"
+    summary_review_model: str = ""
     companion_memory_mode: Literal["legacy", "ondemand", "hybrid"] = "legacy"
     history_turns: int = 30
     # ------------------------------------------------------------- 调试
