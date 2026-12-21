@@ -267,9 +267,13 @@ def _save_message(
 
 async def _sync_models(context, applied):
     mode_keys = {"voice_cloud_only", "resource_game_mode", "companion_watch_enabled", "companion_watch_activity"}
-    if (mode_keys | {"asr_enabled", "tts_enabled"}) & set(applied):
-        from app.companion.modes import activity, game_budget
+    if (mode_keys | {"asr_enabled", "tts_enabled", "companion_watch_video_voice", "companion_watch_autoplay"}) & set(applied):
+        from app.companion.modes import activity, game_budget, video_voice
         game = game_budget(context.settings)
+        if hasattr(context.tts, "interrupt_video"):
+            context.tts.interrupt_video()
+        if not context.settings.cloud_brain_mode and hasattr(context.tts, "maintain_video"):
+            await context.tts.maintain_video(video_voice(context.settings))
         if getattr(context, "desktop", None) is not None:
             context.desktop.set_game_mode(game)
         if (game or context.settings.voice_cloud_only) and not context.settings.cloud_brain_mode:
@@ -282,7 +286,8 @@ async def _sync_models(context, applied):
                 await context.tts.cancel_warmup()
         await context.release_resources(force=game)
         if activity(context.settings) == "video" and not context.settings.cloud_brain_mode:
-            context.tts.warm_in_background()
+            if video_voice(context.settings) and not hasattr(context.tts, "maintain_video"):
+                context.tts.warm_in_background()
             if context.asr.available() and (not context._asr_task or context._asr_task.done()):
                 context._asr_task = asyncio.create_task(context.asr.preload())
 

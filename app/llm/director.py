@@ -64,6 +64,9 @@ class DirectorPlan:
     tools: list[ToolIntent] = field(default_factory=list)
     avoid: list[str] = field(default_factory=list)
     conflict: bool = False
+    habit_ids: list[int] = field(default_factory=list)
+    journey_change: dict = field(default_factory=dict)
+    object_changes: list[dict] = field(default_factory=list)
 
 
 _PLAN = TypeAdapter(DirectorPlan)
@@ -100,6 +103,15 @@ def parse_plan(raw: str) -> DirectorPlan:
     data = json.loads(extracted)
     if not isinstance(data, dict):
         raise ValueError("invalid plan object")
+    # A bad optional selection must never invalidate the rest of a director plan.
+    if not isinstance(data.get("journey_change"), dict):
+        data.pop("journey_change", None)
+    changes = data.get("object_changes")
+    if not isinstance(changes, list) or len(changes) > 2 or not all(isinstance(x, dict) for x in changes):
+        data.pop("object_changes", None)
+    ids = data.get("habit_ids")
+    if not isinstance(ids, list) or any(type(n) is not int for n in ids):
+        data.pop("habit_ids", None)
     appraisal = data.get("appraisal")
     if isinstance(appraisal, dict):
         for key in ("mood_delta", "tension_delta"):
@@ -178,7 +190,17 @@ async def direct(models, settings, turn, **inputs):
     metrics = turn.diagnostics
     try:
         facts = objective(turn=turn, **inputs)
-        messages = [{"role": "system", "content": _RULE},
+        rule = _RULE
+        if "objects" in facts["working_card"]:
+            from app.life.belongings import RULE as object_rule
+            rule += object_rule
+        if "journey" in facts["working_card"]:
+            from app.life.journey import RULE
+            rule += RULE
+        if facts["working_card"].get("habits"):
+            rule += ("\nworking_card.habits 是习惯候选资料。附加 habit_ids 数组，按本轮话题选不超过 slots 个编号。"
+                     "核对主体、时态、否定、例外与当前意愿；近义只选一项，冲突或无关返回空数组。")
+        messages = [{"role": "system", "content": rule},
                     {"role": "user", "content": json.dumps(facts, ensure_ascii=False)}]
 
         async def request(review=False):

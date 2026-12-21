@@ -186,7 +186,7 @@ def intentions(stack, now, limit):
             continue
         current.append({"id": row["id"], "reason": row["reason"], "due": when.isoformat(),
                         "created": row["created_at"]})
-    return current[:limit]
+    return current if limit is None else current[:limit]
 
 
 def relationship(stack, conversation, now):

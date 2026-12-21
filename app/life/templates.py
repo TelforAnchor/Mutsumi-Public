@@ -261,6 +261,15 @@ def _day_conditions(db, day, world_id):
                     notes.append(str(layer["occasion"]))
     entry["occasion"] = "".join(dict.fromkeys(notes))
     date_type = entry.get("date_type") or ("节假日" if day.strftime("%m-%d") == "01-01" else "休息日" if day.weekday() >= 5 else "上学日")
+    from app.life.school import label
+    school = label(db, day)
+    if school:
+        if school in {"返校", "考试"}:
+            date_type = "上学日"
+        else:
+            date_type = "节假日" if date_type == "节假日" else "休息日"
+            entry["occasion"] = entry["occasion"].replace("周末调休补班，今天按上学日安排。", "")
+        entry["occasion"] += school + "。"
     condition = entry.get("condition") or rng.choices(["平常","空闲","繁忙","疲惫","轻微不适"], [48,25,17,8,2])[0]
     weather = _json_object(db.get_meta("weather_cache"))
     weather_text = str(weather.get("text") or "") if weather.get("forecast_date") == day.isoformat() else ""
@@ -274,7 +283,9 @@ def _day_conditions(db, day, world_id):
               rng.choices(["无","集体活动"], [99,1])[0])
     weekdays = weekly_rehearsal.get("weekdays")
     rehearsal = entry.get("rehearsal", weekly_rehearsal if isinstance(weekdays, list) and day.weekday() in weekdays else None)
-    return dict(date_type=date_type, condition=condition, special=special, weather=weather_text,
+    if school and special == "集体活动" and not entry.get("special"):
+        special = "无"
+    return dict(date_type=date_type, school=school, condition=condition, special=special, weather=weather_text,
                 occasion=str(entry.get("occasion") or ""), rehearsal=rehearsal if date_type == "上学日" and special == "无" else None)
 
 
@@ -532,6 +543,8 @@ def context_line(db: Any, world_id: str, now: datetime, *, own_phase=None, resol
     c = (plan or {}).get("conditions") or _day_conditions(db, now.date(), world_id)
     c = dict(c)
     background = "，".join(str(c[k]) for k in ("date_type","occasion","condition","special") if c.get(k) and c[k] != "无")
+    if phase and phase.get("journey"):
+        return f"【同行】{phase['location']}，{phase['event']}。沿用已知环境，等他说明下一站。"
     if phase and phase.get("autonomous"):
         own_phase = {"activity": phase["event"], "location": phase["location"]}
     if own_phase:

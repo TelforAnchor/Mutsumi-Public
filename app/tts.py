@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from app.companion.modes import activity, game_budget
+from app.companion.modes import autoplay, game_budget, video_voice
 from app.core.logging import get_logger
 from app.memory.db import Database
 
@@ -177,6 +177,7 @@ class TTSResult:
     ok: bool
     audio: bytes = b""
     error: str = ""
+    playback: tuple[str, str] | None = None
 
 
 class TTSService:
@@ -193,6 +194,15 @@ class TTSService:
         self._server_lock = asyncio.Lock()
         self._synthesis_lock = asyncio.Lock()
         self._last_used = 0.0
+        self._synth_since = 0.0
+        self._last_metrics = {}
+        self._retry_after = 0.0
+        self._resident = None
+        self._ready = False
+        self._video_player = None
+        self._watch_generation = 0
+        self._watch_turns = {}
+        self._ptt_onset_ms = None
         self._closed = False
         self._warm_task: asyncio.Task | None = None
         self._log_handle = None
@@ -249,6 +259,8 @@ class TTSService:
     async def _wait_port(self, timeout: float = 60.0) -> bool:
         deadline = asyncio.get_event_loop().time() + timeout
         while asyncio.get_event_loop().time() < deadline:
+            if self._server is not None and self._server.returncode is not None:
+                return False
             try:
                 reader, writer = await asyncio.wait_for(
                     asyncio.open_connection("127.0.0.1", self.server_port), timeout=1.0
@@ -283,6 +295,11 @@ class TTSService:
         """启动本程序拥有的服务；已存在的外部服务不会被接管。"""
         if self._local_port_open():
             return {"ok": True, "started": False, "message": "服务已在运行", **self.status()}
+        if self._server is not None:
+            # A failed health probe must never spawn a second model on top of a live one.
+            if self._server.returncode is None:
+                return {"ok": False, "error": "语音进程仍在运行，等待端口恢复"}
+            await self._stop_server()
         python = Path(self.server_python)
         workdir = self.server_workdir
         script = workdir / "api_v2.py"
@@ -322,8 +339,9 @@ class TTSService:
         if await self._wait_port(timeout=90.0):
             return {"ok": True, "started": True, "message": "语音服务已启动", **self.status()}
         tail = self._log_tail()
+        failed = self._server is not None and self._server.returncode is not None
         await self._stop_server()
-        return {"ok": False, "error": "服务启动超时", "detail": tail, **self.status()}
+        return {"ok": False, "error": "语音进程已退出" if failed else "服务启动超时", "detail": tail, **self.status()}
 
     async def stop_server(self) -> dict[str, Any]:
         async with self._synthesis_lock, self._server_lock:
@@ -331,6 +349,7 @@ class TTSService:
 
     async def _stop_server(self) -> dict[str, Any]:
         proc = self._server
+        self._ready = False
         self._server = None
         if proc is not None and proc.returncode is None:
             with contextlib.suppress(Exception):
@@ -351,13 +370,14 @@ class TTSService:
             return False
         minutes = max(0, int(getattr(self.settings, "tts_idle_minutes", 5)))
         expired = minutes > 0 and time.monotonic() - self._last_used >= minutes * 60
-        if not force and self.enabled and (not expired or activity(self.settings) == "video"):
+        if not force and self.enabled and (not expired or self.resident):
             return False
         await self.stop_server()
         return True
 
     async def shutdown(self) -> None:
         self._closed = True
+        self.interrupt_video()
         await self.cancel_warmup()
         await self.stop_server()
 
@@ -369,7 +389,7 @@ class TTSService:
 
     def warm_in_background(self) -> None:
         if self._closed or not self._local_enabled or (
-            activity(self.settings) != "video" and not getattr(self.settings, "tts_on_demand", False)
+            not self.resident and not getattr(self.settings, "tts_on_demand", False)
         ):
             return
         if self._warm_task is None or self._warm_task.done():
@@ -378,7 +398,11 @@ class TTSService:
     async def _warm_safely(self) -> None:
         try:
             result = await self.start_server()
-            if not result.get('ok'):
+            self._ready = bool(result.get("ok"))
+            if self._ready:
+                self._retry_after = 0.0
+            else:
+                self._retry_after = time.monotonic() + 30
                 self._last_error = str(result.get('error', '语音预热失败'))[:600]
         except Exception as exc:
             self._last_error = f'{type(exc).__name__}: {exc}'[:600]
@@ -462,15 +486,100 @@ class TTSService:
                     return str(text)
         return ""
 
-    async def synthesize(self, text: str, *, emotion: str = "calm") -> TTSResult:
+    @property
+    def resident(self):
+        return video_voice(self.settings) and self._resident is not False
+
+    async def maintain_video(self, active):
+        """Retry failed starts with backoff. Never take ownership of an external service."""
+        leaving = self._resident and not active
+        self._resident = active
+        if leaving:
+            self.interrupt_video()
+            await self.cancel_warmup()
+            await self.release_idle(force=True)
+        if self._closed or not self.resident or not self._local_enabled or self.transport is not None:
+            return
+        if self._server_lock.locked() or self._synthesis_lock.locked():
+            return
+        if self._warm_task and not self._warm_task.done():
+            return
+        self._ready = await asyncio.to_thread(self._local_port_open, 0.25)
+        if self._ready:
+            self._retry_after = 0.0
+        elif time.monotonic() >= self._retry_after and self.resident:
+            self._retry_after = time.monotonic() + 30
+            self.warm_in_background()
+
+    def watch_status(self):
+        elapsed = round((time.monotonic() - self._synth_since) * 1000) if self._synth_since else 0
+        return {"ready": self._ready, "warming": bool(self._warm_task and not self._warm_task.done()),
+                "playing": bool(self._video_player and self._video_player.active),
+                "pttOnsetMs": self._ptt_onset_ms,
+                "retrying": bool(not self._ready and self._retry_after and self.resident),
+                "elapsedMs": elapsed, "last": dict(self._last_metrics),
+                "playError": self._video_player.error if self._video_player else ""}
+
+    @property
+    def watch_generation(self):
+        return self._watch_generation
+
+    def interrupt_video(self):
+        self._watch_generation += 1
+        if self._video_player:
+            self._video_player.stop()
+
+    def remember_watch_input(self, key, released_at=None):
+        # Monotonic clocks stay on the capturing PC. No transcript or audio goes into diagnostics.
+        if len(self._watch_turns) >= 32:
+            self._watch_turns.pop(next(iter(self._watch_turns)))
+        self._watch_turns[key] = (self.watch_generation, released_at, time.monotonic())
+
+    def watch_turn(self, key, continuation):
+        if key not in self._watch_turns:
+            if continuation:
+                return -1, None
+            self.remember_watch_input(key)
+        generation, released, at = self._watch_turns[key]
+        if continuation:
+            self._watch_turns.pop(key, None)
+        if time.monotonic() - at > 180:
+            return -1, None
+        return generation, None if continuation else released
+
+    def play_video(self, audio, released_at=None):
+        if self._closed or not self.resident or not autoplay(self.settings):
+            return
+        from app.companion.watch_audio import VideoPlayer
+        if not self._video_player:
+            self._video_player = VideoPlayer()
+        def onset(first):
+            if released_at is not None and first >= released_at:
+                self._ptt_onset_ms = round((first - released_at) * 1000)
+
+        self._video_player.enqueue(audio, onset if released_at is not None else None)
+
+    def confirm_watch(self, result):
+        if result.playback:
+            self.remote_bridge.confirm_watch_voice(*result.playback)
+        elif not self.remote_bridge:
+            self.play_video(result.audio)
+
+    async def synthesize(self, text: str, *, emotion: str = "calm", watch_key="", continuation=False) -> TTSResult:
+        queued = time.monotonic()
         async with self._synthesis_lock:
-            self._last_used = time.monotonic()
+            self._last_used = self._synth_since = time.monotonic()
+            self._last_metrics = {"lockMs": round((self._synth_since - queued) * 1000)}
             try:
-                return await self._synthesize(text, emotion=emotion)
+                result = await self._synthesize(text, emotion=emotion, watch_key=watch_key, continuation=continuation)
+                self._last_metrics["ok"] = result.ok
+                return result
             finally:
                 self._last_used = time.monotonic()
+                self._last_metrics["elapsedMs"] = round((self._last_used - self._synth_since) * 1000)
+                self._synth_since = 0.0
 
-    async def _synthesize(self, text: str, *, emotion: str = "calm") -> TTSResult:
+    async def _synthesize(self, text: str, *, emotion: str, watch_key: str, continuation: bool) -> TTSResult:
         remote_enabled = self.remote_enabled
         if self._closed or not (remote_enabled or self._local_enabled):
             return TTSResult(ok=False, error="TTS 未启用")
@@ -483,15 +592,22 @@ class TTSService:
             return TTSResult(ok=False, error="没有要说的内容")
         if remote_enabled:
             try:
+                metrics = {}
+                extra = {}
+                if hasattr(self.remote_bridge, "confirm_watch_voice"):
+                    extra = {"metrics": metrics, "play": bool(watch_key and autoplay(self.settings)),
+                             "watch_key": watch_key, "continuation": continuation}
                 ok, audio, error = await asyncio.to_thread(
                     self.remote_bridge.request_remote_tts, cleaned, emotion,
-                    float(getattr(self.settings, "remote_tts_timeout_seconds", 90)),
+                    float(getattr(self.settings, "remote_tts_timeout_seconds", 90)), **extra,
                 )
+                playback = metrics.pop("playback", None)
+                self._last_metrics.update(metrics)
                 if ok:
                     read_wav(audio)
                     self._last_error = ""
                     self.stats["ok"] += 1
-                    return TTSResult(ok=True, audio=audio)
+                    return TTSResult(ok=True, audio=audio, playback=playback)
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
             self._last_error = error or "remote_tts_failed"
@@ -502,9 +618,12 @@ class TTSService:
             self.stats["failed"] += 1
             self._last_error = f"参考音频不存在: {self.ref_dir}"
             return TTSResult(ok=False, error=self._last_error)
-        if bool(getattr(self.settings, "tts_on_demand", False)) and self.transport is None and not self._local_port_open():
+        if (self.resident or getattr(self.settings, "tts_on_demand", False)) and self.transport is None and not self._local_port_open():
+            warming = time.monotonic()
             started = await self.start_server()
-            if not started.get("ok"):
+            self._last_metrics["startupMs"] = round((time.monotonic() - warming) * 1000)
+            self._ready = bool(started.get("ok"))
+            if not self._ready:
                 return TTSResult(ok=False, error=str(started.get("error") or "语音服务启动失败"))
         payload = {
             "text": cleaned,
@@ -526,6 +645,7 @@ class TTSService:
         payload.update(self.inference_options())
         timeout = float(getattr(self.settings, "tts_timeout_seconds", 60) or 60)
         try:
+            inference = time.monotonic()
             async with httpx.AsyncClient(trust_env=False, timeout=timeout, transport=self.transport) as client:
                 for attempt in range(2):
                     request_payload = dict(payload)
@@ -539,6 +659,8 @@ class TTSService:
                         issue = quality_error(parsed, cleaned)
                         if issue:
                             raise ValueError(issue)
+                        self._last_metrics["inferenceMs"] = round((time.monotonic() - inference) * 1000)
+                        self._last_metrics["attempts"] = attempt + 1
                         audio = prepare_audio(audio, padding_seconds=float(getattr(self.settings, 'tts_padding_seconds', .75)))
                         break
                     except ValueError as exc:

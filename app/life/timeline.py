@@ -39,6 +39,12 @@ def own_intervals(db, day, zone):
 
 
 def effective_day(db, plan, zone="Asia/Shanghai", *, autonomous=True):
+    from app.life.journey import overlay
+    result = _with_local_activities(db, plan, zone, autonomous=autonomous)
+    return overlay(db, result, zone)
+
+
+def _with_local_activities(db, plan, zone, *, autonomous):
     if not plan or not autonomous:
         return plan
     intervals = list(own_intervals(db, plan["date"], zone))
@@ -95,6 +101,7 @@ class RoleSnapshot:
                 "location": self.character.location,
                 "scene": self.scene["scene"], "scene_source": self.scene.get("scene_source"),
                 "presence": self.scene["presence"], "co_location": self.scene["co_location"],
+                **({"journey_revision": self.phase["journey"]} if (self.phase or {}).get("journey") else {}),
                 "availability": self.availability,
                 "mood_baseline": self.character.mood_baseline,
                 "relationship_score": self.character.relationship_score,
@@ -109,6 +116,15 @@ def resolve(db, world_id, at, settings, schedule=None):
     templates = enabled and getattr(settings, "life_schedule_templates_enabled", False)
     base = get_plan(db, world_id, now.date()) if templates else None
     schedule = schedule or load_schedule(db.path.parent, create=False)
+    # Template gaps and the routine-only path must not reintroduce classes on a school break.
+    if enabled:
+        from app.life.school import label
+        school_day = (base or {}).get("conditions", {}).get("school")
+        if school_day is None:
+            school_day = label(db, now.date())
+        if school_day and hasattr(schedule, "weekend"):
+            ordinary = schedule.weekday if school_day in {"返校", "考试"} else schedule.weekend
+            schedule = replace(schedule, weekday=ordinary, weekend=ordinary, overrides={})
     phases = list(base["phases"]) if base else []
     points = {0, 1440}
     for phase in phases:
@@ -179,6 +195,8 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
     if not enabled:
         plan, phase, key = None, None, "manual"
     availability = phase_status({**(phase or {}), "event": state.activity, "location": state.location}, state.is_free)
+    if (phase or {}).get("sleeping"):
+        availability = "sleeping"
     if availability == "sleeping":
         state = replace(state, is_free=False)
     role_update = json.loads(stack.db.get_meta(ROLE_UPDATE_KEY) or "{}")
@@ -189,6 +207,12 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
         lambda start: _boundaries(stack, start, now, plan, settings, schedule) if enabled else (),
         persist=persist,
     )
+    if (phase or {}).get("journey") and scene.get("scene_source") != "web":
+        presence = "together" if phase["together"] else "remote"
+        scene.update(scene=presence, presence=presence, scene_source="journey",
+                     co_location=phase["location"] if phase["together"] else "",
+                     scene_note="", binding={"active": phase["together"]})
+        role_update = {}
     if role_update:
         availability = role_update["availability"]
         state = replace(state, activity=role_update["activity"], location=role_update["location"],
@@ -351,6 +375,8 @@ def phase_rows(db, plan, now, world_id="default"):
         ended = evidence.get(key + ":ended", "")
         status = ("已结束" if ended else "尚未开始" if day < plan["date"] or day == plan["date"] and minute < phase["start"]
                   else "进行中" if day == plan["date"] and minute < phase["end"] else "等待结算")
+        if phase.get("journey") and status == "等待结算":
+            status = "已结束"
         stage = ("future" if status == "尚未开始" else "current" if status == "进行中" else "frozen")
         place = phase_location(phase, plan["template_id"])
         if phase.get("interrupted"):

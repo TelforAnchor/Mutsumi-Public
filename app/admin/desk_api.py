@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.admin.api import Ctx
 from app.companion import desk
+from app.life import belongings
 
 router = APIRouter(prefix="/api/desk", tags=["desk"])
 PREFS = ("event_autonomy_enabled","autonomy_limits_enabled","autonomy_album_enabled",
@@ -60,3 +61,21 @@ def device(context: Ctx, body: DeviceStatus):
         return desk.dispatch(context.memory, body.id, body.revision, body.state, context.clock.now())
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/objects")
+def objects(context: Ctx, history: bool = False):
+    return belongings.view(context.memory, context.clock.now(), history=history)
+
+
+@router.post("/objects")
+def save_object(context: Ctx, body: belongings.Observation):
+    from uuid import uuid4
+
+    now = context.clock.now()
+    stack = context.memory
+    try:
+        belongings.observe(stack, stack.role_snapshot(now), now, body, f"web:{uuid4().hex}", origin="后台")
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return belongings.view(stack, now)

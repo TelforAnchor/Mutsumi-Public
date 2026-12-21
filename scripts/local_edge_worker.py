@@ -407,17 +407,35 @@ def _mirror_latest_backup(client: PinnedClient, backup: Path) -> dict[str, int]:
 
 
 async def tts_loop(client: PinnedClient, service: TTSService) -> None:
+    # Keep only short-lived, unconfirmed audio in memory. Old servers never issue a play receipt.
+    pending = {}
     while True:
         try:
             await service.release_idle()
-            job = (await asyncio.to_thread(client.post, "/worker/tts/poll", {"wait": 15}))["job"]
+            tick = time.monotonic()
+            pending = {k: v for k, v in pending.items() if v[0] > tick and v[1] == service.watch_generation}
+            response = await asyncio.to_thread(client.post, "/worker/tts/poll", {"wait": 15, "playback": True})
+            if isinstance(response.get("play"), str):
+                saved = pending.pop(response["play"], None)
+                if saved and saved[0] > time.monotonic() and saved[1] == service.watch_generation:
+                    service.play_video(saved[2], saved[3])
+            job = response["job"]
             if job is None:
                 continue
             result = {"id": job["id"], "ok": False, "audio_b64": "", "error": ""}
             try:
+                if job.get("watch"):
+                    generation, released = service.watch_turn(job.get("watchKey") or job["id"], job.get("continuation"))
+                start = time.monotonic()
                 speech = await service.synthesize(job["text"], emotion=job["emotion"])
+                result["timing"] = {**service.watch_status()["last"],
+                                    "workerMs": round((time.monotonic() - start) * 1000)}
                 if speech.ok and len(speech.audio) <= MAX_TTS_AUDIO_BYTES:
                     result.update(ok=True, audio_b64=base64.b64encode(speech.audio).decode("ascii"))
+                    if job.get("watch") and service.resident and generation == service.watch_generation:
+                        if len(pending) >= 3:
+                            pending.pop(next(iter(pending)))
+                        pending[job["id"]] = (time.monotonic() + 20, generation, speech.audio, released)
                 else:
                     result["error"] = speech.error or "本地语音超过 12 MiB"
             except Exception as exc:

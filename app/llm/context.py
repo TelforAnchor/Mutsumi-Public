@@ -177,7 +177,10 @@ def history_window(stack: Any, conversation_id: str, *, limit: int, receipts: li
         bubbles = metadata.get('delivered_bubbles')
         if row['role'] == 'assistant' and isinstance(bubbles, list) and all(isinstance(b, str) for b in bubbles) and '\n'.join(bubbles) == row['content']:
             for index, body in enumerate(bubbles):
-                entries.append(HistoryEntry('assistant', body, row['iso'], 'delivered_bubble', f"{row['id']}:{index}", row['id'], '', float(row['epoch']), int(row['id'])*100+index, metadata.get('actual_channel', ''),
+                channel = metadata.get("actual_channel", "")
+                if channel == "mixed":
+                    channel = "voice" if index == 0 else "text"
+                entries.append(HistoryEntry('assistant', body, row['iso'], 'delivered_bubble', f"{row['id']}:{index}", row['id'], '', float(row['epoch']), int(row['id'])*100+index, channel,
                                             scene, action if index == 0 else ""))
         else:
             entries.append(HistoryEntry(row['role'], row['content'], row['iso'], 'message', row['id'], row['id'], '',

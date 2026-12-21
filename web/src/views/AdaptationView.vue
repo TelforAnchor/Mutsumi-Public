@@ -121,7 +121,7 @@ onMounted(load)
       <div>
         <div class="page-head"><h2>相处习惯</h2></div>
         <p class="muted">共同经历形成候选，你也可以在这里直接修改相处方式。</p>
-        <p class="muted">阶段印记优先进入二级人设，最多两项。{{ snapshot.auto_apply ? '新习惯通过复核后自动启用。' : '新习惯需要手动启用。' }}加锁后不参与自动维护、整理与淡出。</p>
+        <p class="muted">阶段印记随长期认识呈现，不占本轮习惯名额。{{ snapshot.auto_apply ? '新习惯通过复核后自动启用。' : '新习惯需要手动启用。' }}加锁后不参与自动维护、整理与淡出。</p>
       </div>
       <NSpace align="center" wrap>
         <NButton type="primary" :disabled="loading" @click="openEditor()">新增习惯</NButton>
@@ -134,7 +134,7 @@ onMounted(load)
       </NSpace>
       <NAlert v-if="notice" type="info" closable @close="notice = ''">{{ notice }}</NAlert>
       <NCard title="生效与复盘状态" size="small">
-        <p>已养成 {{ activeCount }} 项，其中 {{ effectiveCount }} 项可供选取。回复和主动联系按本轮情境选取 0～{{ snapshot.max_per_turn || 4 }} 项，没有匹配就不使用。</p>
+        <p>已养成 {{ activeCount }} 项，其中 {{ effectiveCount }} 项可供选取。回复和主动联系按本轮情境选取<span v-if="snapshot.max_per_turn"> 0～{{ snapshot.max_per_turn }} 项</span>，没有匹配就不使用。</p>
         <p class="muted">上次尝试：{{ epochTime(snapshot.last_attempt_epoch) }}；上次成功：{{ epochTime(snapshot.last_success_epoch) }}。</p>
         <p v-if="snapshot.last_review_status">{{ reviewNames[snapshot.last_review_status] || snapshot.last_review_status }}：{{ snapshot.last_review_reason }}</p>
         <NAlert v-if="snapshot.last_error" type="warning" title="上次复盘未完成">

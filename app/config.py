@@ -120,6 +120,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("autonomy_depth", "阅读深度", type="number", minimum=1, maximum=5),
             ConfigField("autonomy_share", "公开分享倾向", type="number", minimum=1, maximum=5),
             ConfigField("autonomy_care", "主动关心倾向", type="number", minimum=1, maximum=5),
+            ConfigField("life_objects_enabled", "物品与场景连续性", type="bool", hint="记录已发生的位置和使用变化，离场后只保留最后见到的位置。关闭后保留记录。"),
             ConfigField("day_assistant_enabled", "对话事务助手", type="bool"),
             ConfigField("day_infer_enabled", "从明确计划自动记普通待办", type="bool"),
             ConfigField("initiative_enabled", "自然亲密与独立探索", type="bool",
@@ -583,6 +584,14 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         hint="按本机授权观察画面和播放声音，接管游戏读屏。麦克风需另行按键开启。"),
             ConfigField("companion_watch_activity", "陪伴活动", type="select",
                         options=(("video", "一起看视频"), ("game", "一起玩游戏"))),
+            ConfigField("companion_watch_video_voice", "陪看视频时持续使用语音", type="bool",
+                        hint="保持电脑合成服务就绪，有对白就合成发送。关闭后按通常语音偏好处理。"),
+            ConfigField("companion_watch_split_voice", "陪看长对白分两段发送", type="bool",
+                        hint="先发完整首句，播放时合成余下对白。每轮最多两段，短句和需要连读的内容整条发送。"),
+            ConfigField("companion_watch_autoplay", "陪看语音送达后在电脑自动播放", type="bool",
+                        hint="由合成这段音频的电脑播放一次。手机和网页保留手动播放。"),
+            ConfigField("companion_watch_instant_ptt", "陪看时按键说话直接提交", type="bool",
+                        hint="只在一起看视频时跳过麦克风转写后的文字合并等待。"),
             ConfigField("companion_watch_title", "视频或游戏名称", hint="可留空，最多 120 字。"),
             ConfigField("companion_watch_interval_seconds", "观察间隔（秒）", type="number", minimum=15, maximum=180,
                         hint="观察越频繁，视觉和声音模型用量越大。"),
@@ -1110,6 +1119,7 @@ class Settings(BaseSettings):
     autonomy_depth: int = Field(3, ge=1, le=5)
     autonomy_share: int = Field(2, ge=1, le=5)
     autonomy_care: int = Field(4, ge=1, le=5)
+    life_objects_enabled: bool = True
     day_assistant_enabled: bool = True
     day_infer_enabled: bool = True
     initiative_enabled: bool = False
@@ -1201,6 +1211,10 @@ class Settings(BaseSettings):
     game_voice_input: Literal["pause", "local", "cloud"] = "pause"
     game_screen_frequency: Literal["low", "high"] = "low"
     companion_watch_enabled: bool = False
+    companion_watch_instant_ptt: bool = True
+    companion_watch_video_voice: bool = True
+    companion_watch_split_voice: bool = True
+    companion_watch_autoplay: bool = True
     companion_watch_activity: Literal["video", "game"] = "video"
     companion_watch_title: str = Field("", max_length=120)
     companion_watch_interval_seconds: int = 30

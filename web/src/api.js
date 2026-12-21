@@ -76,6 +76,8 @@ const q = (params) => ({ query: params })
 
 export const api = {
   desk: {
+    objects: history => request('/api/desk/objects?history=' + Boolean(history)),
+    object: body => request('/api/desk/objects', { method: 'POST', body }),
     get: () => request('/api/desk'),
     update: body => request('/api/desk', { method: 'POST', body }),
     device: body => request('/api/desk/device', { method: 'POST', body }),
@@ -89,6 +91,7 @@ export const api = {
   desktopPtt: {
     status: () => request('/api/desktop/ptt'),
     update: (body) => request('/api/desktop/ptt', { method: 'PUT', body }),
+    stopPlayback: () => request('/api/desktop/ptt/stop-playback', { method: 'POST', body: {} }),
     toggle: () => request('/api/desktop/ptt/toggle', { method: 'POST', body: {} }),
   },
   voiceInput: (pcm) => request('/api/clients/voice-input', { method: 'POST', body: { pcm } }),
@@ -425,6 +428,9 @@ export const api = {
 
   // ----------------------------------------------------------- 日程模板
   lifeTemplates: {
+    school: year => request(year ? `/api/life/school?year=${year}` : '/api/life/school'),
+    saveSchool: body => request('/api/life/school', { method: 'PUT', body }),
+    journey: (body, preview = false) => request(`/api/life/journey?preview=${preview}`, { method: 'POST', body }),
     options: () => request('/api/life/template-editor-options'),
     versions: (id) => request(`/api/life/templates/${id}/versions`),
     restore: (id, version) => request(`/api/life/templates/${id}/restore-draft`, { method: 'POST', body: { version } }),

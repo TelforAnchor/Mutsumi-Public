@@ -12,6 +12,14 @@ def game_budget(settings):
     return current == "game" if current else bool(getattr(settings, "resource_game_mode", False))
 
 
+def video_voice(settings):
+    return activity(settings) == "video" and getattr(settings, "companion_watch_video_voice", True)
+
+
+def autoplay(settings):
+    return video_voice(settings) and getattr(settings, "companion_watch_autoplay", True)
+
+
 def cloud_only(settings):
     return bool(getattr(settings, "voice_cloud_only", False))
 
@@ -27,6 +35,8 @@ def voice_route(settings):
 def policy(settings):
     return {
         "activity": activity(settings),
+        "videoVoice": video_voice(settings),
+        "autoplay": autoplay(settings),
         "gameBudget": game_budget(settings),
         "voiceRoute": voice_route(settings),
         "cloudOnly": cloud_only(settings),

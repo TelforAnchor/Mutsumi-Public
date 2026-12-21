@@ -21,7 +21,24 @@ def signals(stack, now):
         (stack.world_id,))
     # A conversation is one event once it quiets down, not one per bubble.
     settled = row["id"] if row and now.timestamp() - row["epoch"] >= 300 else None
-    return [settled, desk.trigger(stack, now)]
+    from app.companion.initiative import intentions
+    from app.memory.compiler import contact_material
+
+    ready = [[i["id"], i["due"]] for i in intentions(stack, now, None)]
+    concern = contact_material(stack.db, stack.world_id, now)
+    return [settled, desk.trigger(stack, now), ready, concern["id"] if concern else None]
+
+
+def changed(signature, previous):
+    """Closing a task is not an invitation to start a new activity."""
+    if not previous or len(previous) != 3 or signature[:2] != previous[:2]:
+        return True
+    current, old = signature[2], previous[2]
+    if len(old) != len(current) or current[0] != old[0]:
+        return True
+    return (any(row not in old[k] for k in (1, 2) for row in current[k])
+            or bool(current[3] and current[3] != old[3]))
+
 
 
 def context(stack, now):

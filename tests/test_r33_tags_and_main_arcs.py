@@ -66,16 +66,16 @@ async def test_selection_priority_throttle_and_read_only(contact_rig):
         manual(store, f"阶段{index}", tier="milestone")
         manual(store, f"日常{index}")
     before = store.snapshot()
-    assert TURN_LIMIT == 4
+    assert TURN_LIMIT == 2
     for hours, read_only in ((12, True), (12, False), (13, False)):
-        models.script = ['{"ids":[1,2,3]}']
+        models.script = ['{"ids":[1,2]}']
         with decision(stack, NOW):
             prompt = await choose(
                 stack, "练琴", mode="回复", now=NOW + timedelta(hours=hours), read_only=read_only
             )
-            assert "【二级人设补丁 · 相处习惯与阶段印记】" in prompt
-            assert prompt.index("阶段2") < prompt.index("日常0")
-            assert prompt.count("\n- ") == 4 and "日常2" not in prompt and "阶段0" not in prompt
+            assert "【相处习惯】" in prompt
+            assert "阶段2" in stack.key_info() and "阶段" not in prompt
+            assert prompt.count("\n- ") == 2 and "日常2" not in prompt and "阶段0" not in prompt
         if read_only:
             assert before == store.snapshot()
     assert (
@@ -83,7 +83,7 @@ async def test_selection_priority_throttle_and_read_only(contact_rig):
             i["last_triggered_at"] == (NOW + timedelta(hours=12)).isoformat()
             for i in store.snapshot()["items"]
         )
-        == 4
+        == 2
     )
 
 

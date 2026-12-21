@@ -358,3 +358,22 @@ def test_dynamic_residence_and_dorm_departure(rig):
     assert any("套话" in msg for msg in issues(ai_like))
     natural = parse_reply('{"reply_bubbles":["先坐。","早上那件事，想说再说。"]}')
     assert not issues(natural)
+
+
+async def test_director_shortlist_and_joint_proposal_do_not_call_another_model(rig):
+    from test_adaptation import _payload
+    from app.memory.adaptation import AdaptationStore
+    from app.life import journey
+    from datetime import timedelta
+
+    store = AdaptationStore(rig.stack.db, rig.stack.world_id)
+    item = store.create_manual({**_payload([]), "trigger": "一起出门", "behavior": "先问清时间"}, activate=True)
+    raw = "明天晚上六点我们一起出门旅行"
+    start = (rig.time.now + timedelta(days=1)).replace(hour=18,minute=0,second=0)
+    setup_models(rig, habit_ids=[1], journey_change=dict(action="propose", revision=0, quote=raw, start=start.isoformat()))
+    await chain.say(rig, raw, message_id=707)
+    report = manifest(rig)
+    assert report["selected_habit_ids"] == [item["id"]]
+    assert journey.view(rig.stack.db, rig.time.now)["state"] == "待商量"
+    assert rig.models.chat.await_count == 1
+    assert "先问清时间" in str(rig.models.chat.await_args)

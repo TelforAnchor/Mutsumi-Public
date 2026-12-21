@@ -117,6 +117,8 @@ def change(stack: Any, value: Any, *, source: str, source_text: str, now: dateti
         finish = "24:00" if end.date() > start.date() else end.strftime("%H:%M")
         if not target["start"] <= start.strftime("%H:%M") < target["end"] or finish > target["end"]:
             raise ValueError("每次只修改一个阶段内的区间，较大调整请拆开")
+        if target.get("journey"):
+            raise ValueError("同行中请根据共同安排调整，不能让旧日程替代当前位置")
         if not template_slot(target).is_free and "练琴" not in target["event"]:
             raise ValueError("上课、通学等固定责任需要外部变更依据，本工具只调整自由时段")
         # 自主安排也必须参与同一冲突检查。
@@ -173,3 +175,42 @@ def set_current_activity(stack, activity, now):
     _, _, _, slot, key = resolve(stack.db, stack.world_id, now, stack.settings)
     stack.state.sync_schedule(slot, slot_key=key, now=role.now)
     return slot.activity
+
+
+def can_shift(role):
+    phase = role.phase or {}
+    return (bool(phase) and not any(phase.get(k) for k in ("journey", "adjustment", "autonomous"))
+            and (role.availability in {"free", "break"} or "练琴" in phase["event"])
+            and not (role.plan or {}).get("edited_at")
+            and role.scene.get("scene_source") != "web"
+            and role.scene.get("presence") != "together")
+
+
+def shift(stack, role, now, decision):
+    """A voluntary activity can only use time still available here, never move the user."""
+    from app.companion.capabilities import LifeChange
+    import re
+    from app.life.templates import plan_revision
+
+    activity, minutes = decision.get("activity"), decision.get("minutes")
+    if not can_shift(role) or type(minutes) is not int or minutes <= 0:
+        raise ValueError("当前没有可用的活动时段")
+    from app.life.arrangements import classify_arrangement
+    from app.life.director import _private_text
+    if (not isinstance(activity, str) or not activity.strip() or len(activity) > 50
+            or _private_text(activity, [])
+            or classify_arrangement(activity) == "tool"
+            or re.search(r"出门|出发|前往|离开|去往|回家|一起|同处|和他|陪他|见面|上课|排练|请假|发给|买到|查到|已经|完成了|[。！？\n]", activity)):
+        raise ValueError("只能决定当前地点自己的活动，不能代替工具执行或预写结果")
+    start = now.replace(second=0, microsecond=0)
+    if start < now:
+        start += timedelta(minutes=1)
+    hour, minute = map(int, role.phase["end"].split(":"))
+    limit = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(hours=hour, minutes=minute)
+    end = min(start + timedelta(minutes=min(1440, minutes)), limit)
+    if end <= start:
+        raise ValueError("时段已经结束")
+    value = LifeChange(phase_id=role.phase["phase_id"], expected_revision=plan_revision(role.plan),
+                       start=start.isoformat(), end=end.isoformat(), activity=activity.strip(),
+                       location=role.character.location, reason=decision.get("reason") or "想换件事做")
+    return change(stack, value, source="interest:" + role.key, source_text="", now=now, conversation="")

@@ -109,7 +109,7 @@ class PttController:
     """All state transitions run on the gateway loop. Only blocking device I/O runs off-loop."""
 
     def __init__(self, path, *, transcriber, submitter, key_poller=key_down, recorder=None,
-                 unlocked=desktop_unlocked, clock=time.monotonic):
+                 unlocked=desktop_unlocked, clock=time.monotonic, before_record=None, on_input=None):
         self.path = Path(path)
         try:
             self.config = PttConfig.model_validate_json(self.path.read_text("utf-8"))
@@ -118,6 +118,8 @@ class PttController:
         self.transcriber, self.submitter = transcriber, submitter
         self.key_poller, self.recorder = key_poller, recorder or Microphone()
         self.unlocked, self.clock = unlocked, clock
+        self.before_record = before_record
+        self.on_input = on_input
         self.state = "idle"
         self.last_error = self.transcript = self.source = ""
         self.last_at = None
@@ -161,6 +163,8 @@ class PttController:
         self._started, self._manual = self.clock(), manual
         try:
             revision = self._revision
+            if self.before_record:
+                self.before_record()
             self.recorder.start(lambda: revision == self._revision and self._allowed())
             self.state = "recording"
         except Exception:
@@ -173,16 +177,17 @@ class PttController:
             self.state = "idle"
 
     def _end(self, discard=False):
-        elapsed = self.clock() - self._started
+        released_at = self.clock()
+        elapsed = released_at - self._started
         self.state = "transcribing"
         try:
             pending = self.recorder.stop()
             self._closing_stream = True
-            self._task = asyncio.create_task(self._finish(pending, self._revision, discard or elapsed < 0.25))
+            self._task = asyncio.create_task(self._finish(pending, self._revision, discard or elapsed < 0.25, released_at))
         except Exception:
             self.state, self.last_error = "error", "麦克风关闭失败"
 
-    async def _finish(self, pending, revision, discard):
+    async def _finish(self, pending, revision, discard, released_at=None):
         def current():
             return revision == self._revision and self._allowed()
 
@@ -213,7 +218,10 @@ class PttController:
             self.transcript, self.source = text, result.get("source", "")
             if self.config.auto_send:
                 stage = "发送"
-                await self.submitter(dict(id=str(uuid4()), scene="auto", source="companion_ptt",
+                key = str(uuid4())
+                if self.on_input:
+                    self.on_input(key, released_at)
+                await self.submitter(dict(id=key, scene="auto", source="companion_ptt",
                                           text=text, at=self.last_at))
         except Exception as exc:
             if current():

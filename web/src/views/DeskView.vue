@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api'
+import ObjectLog from '../components/ObjectLog.vue'
 
 let saved = {}
 const data = ref(null), prefs = ref({}), busy = ref(false), info = ref(''), filter = ref('open')
@@ -64,6 +65,7 @@ onMounted(() => run())
 <template>
   <main class="daybook">
     <header><h2>事务与自主生活</h2><button :disabled="busy" @click="run()">刷新</button></header>
+    <ObjectLog />
     <p v-if="info" role="status">{{ info }}</p>
     <div v-if="data" class="columns">
       <section>

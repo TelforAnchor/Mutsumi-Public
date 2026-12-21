@@ -23,6 +23,10 @@ def sync(stack: Any, plan: dict[str, Any] | None, now: datetime, *, resolved=Fal
     phases = (plan if resolved else effective_day(db, plan, zone, autonomous=getattr(settings, "companion_enabled", True)))["phases"]
     count = 0
     for index, phase in enumerate(phases):
+        if phase.get("journey"):
+            # The itinerary already records each revision privately. Never publish a location
+            # or fabricate an experience at a clock boundary.
+            continue
         original_candidate = phase
         if not phase.get("autonomous") and not result_applicable(phase):
             phase = {**phase, "result_text": "这一阶段告一段落，旧候选与活动不相符，具体进展未确认", "mood_label": "", "mood_text": ""}

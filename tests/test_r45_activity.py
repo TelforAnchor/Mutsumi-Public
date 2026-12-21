@@ -89,3 +89,81 @@ def test_android_moment_bounds_and_retry():
     assert "image.uploadedKey == null" in source and "peer.uploadPicture(momentPayload(image.uri))" in source
     assert "catch (Peer.SizeLimitException" in source and "decodePhoto(uri, 2560)" in source
     assert "out.size() <= limit" in source and "Peer.read(stream, 8 * 1024 * 1024)" not in source
+
+
+async def test_resident_retries_after_failure_and_restarts_after_exit(monkeypatch, tmp_path):
+    from app.tts import TTSService
+
+    settings = Settings(_env_file=None, data_dir=tmp_path, tts_enabled=True,
+                        companion_watch_enabled=True, companion_watch_activity="video")
+    service = TTSService(None, settings)
+    probe = Mock(return_value=False)
+    monkeypatch.setattr(service, "_local_port_open", probe)
+    start = AsyncMock(side_effect=[{"ok": False}, {"ok": True}, {"ok": True}])
+    monkeypatch.setattr(service, "start_server", start)
+    await service.maintain_video(True)
+    await service._warm_task
+    await service.maintain_video(True)
+    assert start.await_count == 1
+    service._retry_after = 0
+    await service.maintain_video(True)
+    await service._warm_task
+    probe.return_value = True
+    await service.maintain_video(True)
+    assert start.await_count == 2 and service.watch_status()["ready"]
+    probe.return_value = False
+    await service.maintain_video(True)
+    await service._warm_task
+    assert start.await_count == 3
+    await service.maintain_video(False)
+    assert not service.resident and service.watch_generation == 1
+
+
+async def test_stopped_player_drops_old_queue_and_allows_new_audio(monkeypatch):
+    from app.companion import watch_audio
+
+    played = []
+    started = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def write(audio, stop, onset):
+        played.append(audio)
+        if audio == b"first":
+            loop.call_soon_threadsafe(started.set)
+            assert stop.wait(2)
+
+    monkeypatch.setattr(watch_audio, "_write", write)
+    player = watch_audio.VideoPlayer()
+    player.enqueue(b"first")
+    player.enqueue(b"old")
+    await asyncio.wait_for(started.wait(), 2)
+    assert player.active
+    player.stop()
+    player.enqueue(b"new")
+    await asyncio.gather(*player._tasks)
+    assert played == [b"first", b"new"] and not player.error
+
+
+def test_voice_key_interrupts_before_recording(tmp_path):
+    events = []
+    controller = PttController(tmp_path / "mic.json", transcriber=AsyncMock(), submitter=AsyncMock(),
+                               unlocked=lambda: True, key_poller=lambda key: False,
+                               recorder=NS(start=lambda allowed: events.append("mic")),
+                               before_record=lambda: events.append("interrupt"))
+    controller._begin()
+    assert not events
+    controller.configure({"enabled": True})
+    controller._begin()
+    assert events == ["interrupt", "mic"]
+
+
+async def test_press_to_talk_maps_release_to_same_submitted_id(tmp_path):
+    submit = AsyncMock()
+    clocked = Mock()
+    ptt = PttController(tmp_path / "ptt.json", unlocked=lambda: True, key_poller=lambda key: False,
+                        submitter=submit, on_input=clocked,
+                        transcriber=AsyncMock(return_value={"text": "继续。"}))
+    ptt.configure({"enabled": True, "auto_send": True})
+    pending = asyncio.sleep(0, result=(b"\x44\x20" * 8000, 16000, 1))
+    await ptt._finish(pending, ptt._revision, False, 123.4)
+    clocked.assert_called_once_with(submit.await_args.args[0]["id"], 123.4)

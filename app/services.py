@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from app import monitor
-from app.companion.modes import activity, cloud_only, game_budget
+from app.companion.modes import activity, cloud_only, game_budget, video_voice
 from app.access import AccessControl
 from app.asr import ASRService
 from app.audio_tags import AudioTagger
@@ -251,7 +251,7 @@ class AppContext:
         if (self.settings.asr_prewarm or activity(self.settings) == "video") and not (cloud_only(self.settings) or game_budget(self.settings)):
             self._asr_task = asyncio.create_task(self._warm_asr())
         self._napcat_task = asyncio.create_task(self._auto_start_napcat())
-        if (getattr(self.settings, "tts_autostart", False) or (activity(self.settings) == "video" and self.tts.enabled)) and not game_budget(self.settings) and not self.settings.cloud_brain_mode:
+        if (getattr(self.settings, "tts_autostart", False) or (video_voice(self.settings) and self.tts.enabled)) and not game_budget(self.settings) and not self.settings.cloud_brain_mode:
             self._tts_task = asyncio.create_task(self._start_tts())
         # Qt 在独立进程；测试与非 Windows 服务器不会自动弹出窗口。
         if os.name == "nt" and not os.environ.get("PYTEST_CURRENT_TEST"):
@@ -784,6 +784,8 @@ class AppContext:
                 log.exception("桌宠心情同步失败（不影响资源管理）")
         if self._stopping:
             return "正在停机"
+        if isinstance(self.tts, TTSService) and not self.settings.cloud_brain_mode:
+            await self.tts.maintain_video(video_voice(self.settings))
         released = await self.release_resources(force=game_budget(self.settings))
         return "已释放：" + "、".join(released) if released else "模型未闲置或由外部管理"
 

@@ -92,3 +92,14 @@ def test_media_followed_by_text_retains_recognition_on_last_original_message(db)
     entries = window(db)
     assert len(entries) == 2 and entries[0].content == '[图片]'
     assert entries[1].content.startswith('看看这个') and '黄色黄瓜玩偶' in entries[1].content
+
+
+def test_video_fallback_keeps_only_first_action_and_real_channels(db):
+    bubbles = ["车开走了。", "他的围巾还在窗台上。"]
+    add_message(db, "a", "assistant", "\n".join(bubbles), "2026-11-04T00:00:12",
+                {"actual_channel": "mixed", "action": "转头看你", "delivered_bubbles": bubbles})
+    receipt(db, "current", "2026-11-04T00:01:20", "刚才呢", state="processing")
+    entries = window(db)
+    assert [e.content for e in entries] == bubbles
+    assert [e.delivery for e in entries] == ["voice", "text"]
+    assert [e.action for e in entries] == ["转头看你", ""]

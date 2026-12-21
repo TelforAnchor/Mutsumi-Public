@@ -128,7 +128,7 @@ class Control:
             return row["id"],json.loads(row["body"])
     def claim_batch(
         self, debounce_seconds: float = 0.0, *, now: float | None = None,
-        max_wait: float | None = None,
+        max_wait: float | None = None, instant_ptt: bool = False,
     ) -> list[tuple[str, dict]] | None:
         with self.transaction() as db:
             control = db.execute("SELECT owner,phase FROM control").fetchone()
@@ -145,7 +145,8 @@ class Control:
                 received.append(row["received_at"] or body.get("at", 0))
             if not items:
                 return None
-            if debounce_seconds > 0:
+            # Preserve queue order and handshake gate. Only a ready microphone batch skips typing delay.
+            if debounce_seconds > 0 and not (instant_ptt and items[0][1].get("source") == "companion_ptt"):
                 now = time.time() if now is None else now
                 if max_wait is None:
                     max_wait = max(debounce_seconds * 2.5, debounce_seconds + 15.0)

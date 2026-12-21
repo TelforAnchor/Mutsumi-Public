@@ -355,8 +355,13 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
             raise ValueError("时间需要时区且必须在未来；歧义请询问")
 
         if getattr(getattr(stack, "settings", None), "day_assistant_enabled", False) and re.search(desk.WAKE, value.quote):
-            return desk.apply(stack, conversation, desk.Entry(action="add", kind="wake", title=value.text,
+            item = desk.apply(stack, conversation, desk.Entry(action="add", kind="wake", title=value.text,
                               at=value.at, quote=value.quote), now, text=user_words, source=source)
+            if not item.get("reminder"):
+                return item
+            # Legacy callers use id with the reminder API. The phone needs the daybook ID too.
+            return {"status": "remembered", "id": item["reminder"], "daybook_id": item["id"],
+                    "at": item["at"], "text": item["title"], "wake": True, "device": item["device"]}
         operation = hashlib.sha256(f"{at.timestamp()}|{value.text}".encode()).hexdigest()
         key = f"companion:reminder:{stack.world_id}:{source}:{operation}"
         with stack.db.write():

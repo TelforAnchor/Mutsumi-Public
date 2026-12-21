@@ -12,16 +12,17 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from app.companion.state import contact_scene, message_scene
-from app.companion.modes import game_budget
+from app.companion.modes import autoplay, game_budget, video_voice
 from app.desktop.reactions import LABELS, reply_signal
 from app.llm.finalize import voice_script
 from app.llm.output import normalize_reply
 from app.llm.protocol import RECORDING_ACTION, voice_action
 from app.qq.models import Segment, image_segment, text_segment
 from app.qq.sender import Sender, sanitize_outgoing
-from app.tts import TTSService
+from app.tts import TTSService, has_spoken_content
 from app.voice_policy import VoicePreferences
 from clients.sync.pictures import picture_path
 
@@ -38,6 +39,7 @@ class Delivery:
     action: str = ""
     audio: bytes = field(default=b"", repr=False)
     tts_ms: int = 0
+    first_voice_ms: int | None = None
     picture_key: str = ""
     visual: dict = field(default_factory=dict)
     event_id: str = ""
@@ -75,25 +77,23 @@ def denies_voice(reply: Any) -> bool:
 
 @contextmanager
 def _reply_metadata(sender: Any, reply: Any, scene: str, *,
-                    voice_text: str = "", reading_id: int | None = None, result=None, visual=None):
+                    reading_id: int | None = None, result=None, visual=None):
     channels = getattr(sender, "companion_channels", None)
     reply_meta = getattr(channels, "reply_meta", None)
     if reply_meta is None:
-        yield
+        yield {}
         return
 
     signal = reply_signal(reply, reply.outgoing())
     metadata = {"scene": scene, "action": reply.action, "emotion": signal["emotion"], "gesture": signal["gesture"],
                 "mood": LABELS.get(signal["emotion"], "平静")}
-    if voice_text:
-        metadata["voice_text"] = voice_text
     if reading_id is not None:
         metadata["reading_id"] = reading_id
     if visual:
         metadata["visual"] = visual
     token = reply_meta.set(metadata)
     try:
-        yield
+        yield metadata
     finally:
         reply_meta.reset(token)
         if result is not None:
@@ -107,7 +107,7 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
                reply_to: Any = None, preflight: Any = None, text_mode: str = "text",
                max_bubbles: int = 4, delay_mult: float = 1.0, prepare_only: bool = False,
                event: Any = None, reading_id: int | None = None, scene: str | None = None,
-               progress: Delivery | None = None, ticket=None, proactive: bool = False, picture_key: str = "") -> Delivery:
+               progress: Delivery | None = None, watch_input=None, allow_split=True, ticket=None, proactive: bool = False, picture_key: str = "") -> Delivery:
     scene_context = getattr(getattr(sender, "companion_channels", None), "scene", None)
     recorded = scene or (scene_context.get() if scene_context is not None else None)
     if (proactive or recorded is None) and hasattr(stack, "role_snapshot"):
@@ -122,6 +122,11 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
     normalize_reply(reply)
     result = progress if progress is not None else Delivery(reply.delivery_channel)
     result.scene = message_scene(recorded)
+    object_role = None
+    if reply.action and not prepare_only and getattr(settings, "life_objects_enabled", False) and hasattr(stack, "role_snapshot"):
+        from app.life import belongings
+        object_role = stack.role_snapshot(now)
+        reply.action = belongings.guard(stack, object_role, reply.action, now, recipient.conversation_id)
     result.action = reply.action
     visuals = getattr(sender, "visuals", None)
     snapshot = None
@@ -147,11 +152,20 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
             await _send(result=result, sender=sender, recipient=recipient, reply=reply, stack=stack, settings=settings,
                         now=now, tts=tts, user_text=user_text, message_id=message_id, reply_to=reply_to,
                         preflight=preflight, text_mode=text_mode, max_bubbles=max_bubbles,
-                        prepare_only=prepare_only, picture_key=picture_key, event=event, delay_mult=delay_mult, reading_id=reading_id, ticket=ticket, exits=exits)
+                        prepare_only=prepare_only, picture_key=picture_key, watch_input=watch_input, allow_split=allow_split, event=event, delay_mult=delay_mult, reading_id=reading_id, ticket=ticket, exits=exits)
     except asyncio.CancelledError:
         if result.delivered:
             result.status = "partial"
         raise
+    if object_role and result.action and result.status == "confirmed":
+        from app.life import belongings
+        try:
+            current = stack.role_snapshot(stack.clock.now())
+            if belongings.scene(current) == belongings.scene(object_role):
+                source = "reply:" + str(result.event_id or message_id or uuid4().hex)
+                belongings.after_reply(stack, current, result.action, current.now, source)
+        except Exception:
+            logging.getLogger(__name__).exception("未记录物品变化，保留已送达的回复")
     if visuals and not prepare_only:
         try:
             if result.choice:
@@ -169,8 +183,6 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
         if label:
             ticket.coordinator.events.checkpoint(label)
     if not prepare_only and hasattr(stack, "role_snapshot"):
-        from uuid import uuid4
-
         from app.life.receipts import record
         key = str(message_id or uuid4().hex)
         tone = {"sad": "安静一些", "worried": "语气稍紧", "annoyed": "语气稍紧", "happy": "轻快一些"}.get(reply.emotion, "") if result.status == "confirmed" and reply.affection_signal else ""
@@ -224,11 +236,27 @@ async def _send_photo(sender, recipient, settings, picture_key, caption, reply_t
         return await sender.send_segments(recipient, segments, typing=False)
 
 
+def _watch_parts(script: str) -> tuple[str, ...]:
+    """Only cut a checked reply once, at an unambiguous complete sentence."""
+    if len(script) < 28 or re.search(
+        r'[0-9“”「」『』《》"【】]|https?://|但是|可是|并非|不是|其实不|除非|如果|改成|提醒|已经为你',
+        script,
+    ):
+        return (script,)
+    for end in re.finditer(r"[。！？!?]+", script):
+        cut = end.end()
+        if 8 <= cut <= 70 and len(script) - cut >= 8:
+            left, right = script[:cut], script[cut:]
+            if has_spoken_content(left) and has_spoken_content(right):
+                return left, right
+    return (script,)
+
+
 async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, stack: Any, settings: Any,
                now: Any, tts: Any = None, user_text: str = "", message_id: Any = "",
                reply_to: Any = None, preflight: Any = None, text_mode: str = "text",
                max_bubbles: int = 4, delay_mult: float = 1.0, prepare_only: bool = False,
-               event: Any = None, reading_id: int | None = None, ticket=None, exits=None, picture_key: str = "") -> Delivery:
+               event: Any = None, reading_id: int | None = None, ticket=None, exits=None, watch_input=None, allow_split=True, picture_key: str = "") -> Delivery:
     pref = VoicePreferences(stack.db, getattr(stack, "world_id", "default"), recipient.conversation_id) if getattr(stack, "db", None) is not None else None
     if pref and user_text:
         pref.request(user_text, message_id, now)
@@ -239,12 +267,21 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         from app.memory.adaptation import AdaptationStore
         habit = AdaptationStore.voice_requested(decision_notes(stack).get("habits", []),
                                                 user_text or "\n".join(reply.outgoing_bubbles()))
-    requested = intended or habit or bool(pref and pref.active_request(now))
-    allowed = reply.delivery_channel != "text" or bool(pref and pref.active_request(now))
+    # A watch session changes delivery, never the persisted conversation preference.
+    watching = video_voice(settings) and (not pref or pref.state()["mode"] != "text_only")
+    generation = getattr(tts, "watch_generation", None)
+
+    def watch_current():
+        return video_voice(settings) and getattr(tts, "watch_generation", None) == generation
+
+    requested = watching or intended or habit or bool(pref and pref.active_request(now))
+    allowed = watching or reply.delivery_channel != "text" or bool(pref and pref.active_request(now))
     result.requested = "voice" if requested and allowed else reply.delivery_channel
     result.selection_reason = ("user_request" if pref and pref.active_request(now) else
                                "role_choice" if intended else "habit" if habit else "ordinary_preference")
-    chosen = allowed and bool(pref and pref.choose(reply, settings, now, habit_request=intended or habit))
+    if watching:
+        result.selection_reason = "watch_video"
+    chosen = watching or (allowed and bool(pref and pref.choose(reply, settings, now, habit_request=intended or habit)))
     if game_budget(settings) or picture_key or (result.choice and result.choice.item) or denies_voice(reply):
         chosen = False
     if preflight and not preflight():
@@ -252,33 +289,56 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         return result
     audio = b""
     script = ""
+    parts = ()
+    watch_key = ""
+    began = time.perf_counter()
+
+    async def synthesize(part, index):
+        if event:
+            event("tts_start", reason=result.selection_reason)
+        started = time.perf_counter()
+        try:
+            opts = {"watch_key": watch_key, "continuation": bool(index)} if watch_key else {}
+            speech = await tts.synthesize(part, emotion=reply.emotion, **opts)
+            if event:
+                event("tts_result", ok=bool(speech.ok and speech.audio))
+            if speech.ok and speech.audio:
+                return speech
+            result.fallback_reason = "synthesis_failed"
+        except Exception:
+            result.fallback_reason = "synthesis_error"
+        finally:
+            result.tts_ms += round((time.perf_counter() - started) * 1000)
+
     if chosen:
         try:
             script = voice_script(reply, full=True)
             if tts is None or not tts.enabled:
                 result.fallback_reason = "voice_unavailable"
+            elif watching and re.search(r"https?://|www[.]", script, re.I):
+                result.fallback_reason = "link_in_dialogue"
             elif not script or len(script) > 180:
                 result.fallback_reason = "no_speech_or_too_long"
             elif not requested and isinstance(tts, TTSService) and not tts.port_open():
                 tts.warm_in_background()
                 result.fallback_reason = "warming"
             else:
-                if event:
-                    event("tts_start", reason=result.selection_reason)
-                started = time.perf_counter()
-                try:
-                    synthesis = await tts.synthesize(script, emotion=reply.emotion)
-                finally:
-                    result.tts_ms = round((time.perf_counter() - started) * 1000)
-                audio = synthesis.audio if synthesis.ok else b""
-                if event:
-                    event("tts_result", ok=bool(audio))
-                if not audio:
-                    result.fallback_reason = "synthesis_failed"
+                parts = (script,)
+                if watching and not prepare_only:
+                    if isinstance(tts, TTSService):
+                        watch_key = watch_input or uuid4().hex
+                    if (allow_split and max_bubbles > 1 and not reading_id and not reply.material_ids
+                            and getattr(settings, "companion_watch_split_voice", True)):
+                        parts = _watch_parts(script)
+                synthesis = await synthesize(parts[0], 0)
+                audio = synthesis.audio if synthesis else b""
         except Exception:
             result.fallback_reason = "synthesis_error"
     elif requested:
         result.fallback_reason = "photo_caption" if picture_key else "text_preference_or_cooldown"
+    if watching and not watch_current():
+        result.status = "cancelled"
+        return result
     if prepare_only:
         result.audio = b'' if game_budget(settings) else audio
         return result
@@ -290,27 +350,62 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
     if preflight and not preflight():
         result.status = "cancelled"
         return result
+    if watching and not watch_current():
+        result.status = "cancelled"
+        return result
     if audio and not game_budget(settings):
-        if event:
-            event("delivery_start", channel="voice")
-        voice_options = {"reply_to": reply_to}
-        if isinstance(sender, Sender):
-            voice_options["preflight"] = preflight
-        with _reply_metadata(sender, reply, result.scene, voice_text=script, reading_id=reading_id, result=result):
-            sent = await sender.send_voice(recipient, audio, **voice_options)
-        if sent:
-            result.actual, result.status = "voice", "confirmed"
-            result.delivered.append(script)
-            if pref:
-                pref.delivered(now)
-            return result
-        if getattr(sender, "delivery_status", "") == "unknown":
-            result.actual, result.status = "voice", "unknown"
-            return result
-        if getattr(sender, "delivery_status", "") == "cancelled":
-            result.status = "cancelled"
-            return result
-        result.fallback_reason = "voice_send_failed"
+        def valid():
+            return (not watching or watch_current()) and not game_budget(settings) and (not preflight or preflight())
+
+        options = {"preflight": valid} if isinstance(sender, Sender) else {}
+        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id, result=result) as meta:
+            for index, part in enumerate(parts):
+                if index:
+                    result.status = "partial"
+                    if not valid():
+                        return result
+                    synthesis = await synthesize(part, index)
+                if not valid():
+                    result.status = "partial" if result.delivered else "cancelled"
+                    return result
+                if synthesis:
+                    if event:
+                        event("delivery_start", channel="voice")
+                    meta["voice_text"] = part
+                    sent = await sender.send_voice(recipient, synthesis.audio, reply_to=None if index else reply_to, **options)
+                    if sent:
+                        result.actual, result.status = "voice", "confirmed"
+                        result.delivered.append(part)
+                        if not index:
+                            result.first_voice_ms = round((time.perf_counter() - began) * 1000)
+                            if pref and (not watching or pref.active_request(now)):
+                                pref.delivered(now)
+                        if watching and watch_current() and autoplay(settings) and isinstance(tts, TTSService):
+                            try:
+                                tts.confirm_watch(synthesis)
+                            except Exception:
+                                logging.getLogger(__name__).warning("语音已送达，自动播放未启动", exc_info=True)
+                        continue
+                    status = getattr(sender, "delivery_status", "")
+                    if status in {"unknown", "cancelled"}:
+                        result.status = "partial" if index and status == "cancelled" else status
+                        if status == "unknown":
+                            result.actual = "voice"
+                        return result
+                    result.fallback_reason = "voice_send_failed"
+                if not index:
+                    break
+                # Never replay the confirmed prefix, even when the next synthesis fails.
+                meta.pop("voice_text", None)
+                reply.memory_note = ""
+                if valid() and await sender.send_text(recipient, part, typing=False, **options):
+                    result.delivered.append(part)
+                    result.actual, result.status = "mixed", "confirmed"
+                elif getattr(sender, "delivery_status", "") == "unknown":
+                    result.status = "unknown"
+                return result
+            else:
+                return result
     if intended or voice_action(reply):
         text_fallback(reply)
         result.action = reply.action

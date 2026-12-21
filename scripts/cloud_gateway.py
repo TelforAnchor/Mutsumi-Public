@@ -168,6 +168,8 @@ class GatewayRuntime:
         self.ptt = PttController(
             self.settings.data_dir / "local-ptt.json", transcriber=self._transcribe_ptt,
             submitter=lambda body: self.outbox.submit(self, body),
+            before_record=lambda: self.tts.interrupt_video(),
+            on_input=lambda key, t: self.tts.remember_watch_input(key, t),
         )
         self._tts_db = Database(Path(":memory:"))
         self.tts = TTSService(self._tts_db, self.settings)
@@ -206,6 +208,13 @@ class GatewayRuntime:
             for settings in (self.settings, self.asr.settings):
                 settings.companion_watch_enabled = bool(current)
                 settings.companion_watch_activity = current or "video"
+            self.settings.companion_watch_video_voice = mode.get("videoVoice", True)
+            self.settings.companion_watch_autoplay = mode.get("autoplay", False)
+            resident = current == "video" and mode["ready"] and mode["ttsAllowed"] and self.settings.companion_watch_video_voice
+            if isinstance(self.tts, TTSService):
+                if previous.get("autoplay") and not self.settings.companion_watch_autoplay and resident:
+                    self.tts.interrupt_video()
+                await self.tts.maintain_video(resident)
             if game != previous.get("gameBudget"):
                 self.pet.set_game_mode(game)
             if game or cloud_only:
@@ -218,7 +227,7 @@ class GatewayRuntime:
                 await self.tts.cancel_warmup()
                 await self.tts.release_idle(force=True)
             elif current == "video" and mode != previous and mode["ready"]:
-                if mode["ttsAllowed"]:
+                if resident and not isinstance(self.tts, TTSService):
                     self.tts.warm_in_background()
                 if not cloud_only and mode["voiceEnabled"] and self.asr.available() and (
                         self._asr_preload is None or self._asr_preload.done()):
@@ -236,6 +245,7 @@ class GatewayRuntime:
             "voiceRoute": self._policy.get("voiceRoute"),
             "asrLoaded": self.asr.status()["worker"],
             "ttsLoaded": server is not None and server.returncode is None,
+            "synthesis": self.tts.watch_status() if isinstance(self.tts, TTSService) else {},
         }
 
     async def _watch_policy(self):
@@ -244,6 +254,8 @@ class GatewayRuntime:
                 await self._sync_policy()
             except Exception as exc:
                 log.debug("陪伴策略同步暂不可用 · %s", type(exc).__name__)
+                if time.monotonic() - self._policy_at > 12 and isinstance(self.tts, TTSService):
+                    await self.tts.maintain_video(False)
             await asyncio.sleep(3)
 
     async def _transcribe_ptt(self, body):
@@ -614,6 +626,12 @@ def create_gateway_app(runtime: GatewayRuntime) -> FastAPI:
             return runtime.ptt.configure(payload)
         except ValueError:
             raise HTTPException(422, "按键开麦设置无效") from None
+
+    @app.post("/api/desktop/ptt/stop-playback")
+    async def stop_playback(request: Request, payload: dict):
+        local_only(request)
+        runtime.tts.interrupt_video()
+        return {"ok": True}
 
     @app.post("/api/desktop/ptt/toggle")
     async def ptt_toggle(request: Request):

@@ -8,6 +8,8 @@ _CAMPUS = {"琴房外", "教室", "食堂", "图书馆", "天台", "花坛", "�
 _ROOMS = {"玄关", "沙发旁", "沙发边", "窗边", "餐桌旁", "门廊", "公寓门口", "客厅沙发旁", "卧室", "客厅", "厨房", "阳台", "家门口", "自己的房间", "餐桌边", "家中琴房"}
 
 def area(place: str) -> str:
+    if re.search(r"酒店|旅馆|民宿", place):
+        return place.split("窗边")[0].split("沙发")[0]
     if re.search(r"路上|通勤|通学路|公交|车上|车站", place):
         return "transit"
     if place.startswith(("公园", "便利店")):

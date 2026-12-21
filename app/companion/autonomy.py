@@ -260,13 +260,8 @@ def _contact_option(ctx, now, *, cooling):
         " AND at BETWEEN ? AND ? AND retry_at<=? ORDER BY at",
         (stack.world_id, target.key, (now - timedelta(days=2)).timestamp(), now.timestamp(), now.timestamp()),
     )]
-    tasks = [dict(row) for row in db.query(
-        "SELECT id,reason FROM companion_tasks WHERE world_id=? AND status='ready' AND at<=? ORDER BY at LIMIT 3",
-        (stack.world_id, now.timestamp()),
-    )]
-    if getattr(ctx.settings, "initiative_enabled", False):
-        from app.companion.initiative import intentions
-        tasks = intentions(stack, now, 3)
+    from app.companion.initiative import intentions
+    tasks = intentions(stack, now, 3)
     caring, blocked = care_state(stack, target.key, chain, now)
     eligible = quota and not blocked and chain["lease_until"] <= now.timestamp()
     time_due = now.timestamp() >= chain["next_at"]
@@ -336,7 +331,9 @@ async def check(ctx, *, now=None):
                 signature[-1][0] = prior[0]
         retry = (last.get("status") == "deferred" or
                  (last.get("status") in {"decision_failed", "execution_failed"} and last.get("idle_checks", 0) < 2))
-        cooling = signature == last.get("signature") and not (retry and last.get("next", 0) <= now.timestamp())
+        due_defer = 0 < last.get("defer_until", 0) <= now.timestamp()
+        cooling = (not rhythm.changed(signature, last.get("signature"))
+                   and not due_defer and not (retry and last.get("next", 0) <= now.timestamp()))
     target, contact, chain, followups = _contact_option(ctx, now, cooling=cooling)
     if rhythm.active(settings) and not target and cooling and chain and last.get("contact_at"):
         # A specific return chosen during contact can be considered once.
@@ -397,6 +394,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         recent, _ = history(stack, now)
         hooks = carryover_threads(recent)
         if target and (initiative.enabled(ctx) or rhythm.active(settings)):
+            from app.memory.compiler import contact_material
+            if not chain["unanswered"]:
+                contact["concern"] = contact_material(stack.db, stack.world_id, now)
             contact["relationship"] = initiative.relationship(stack, target.key, now)
             contact["scene"] = (getattr(role, "scene", {}) or {}).get("scene")
             contact["mood"] = role.character.mood_text()
@@ -435,6 +435,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 if private_life:
                     attention["可留影"] = private_life[:3]
                     options.add("keep_photo")
+        if phase.get("journey"):
+            options.difference_update({"post_brief", "post_image", "keep_photo", "capture_note", "close_note"})
         if options == {"pass", "defer"}:
             action, status, reason = "pass", "skipped", "当前没有可执行的自主动作"
             return action
@@ -443,6 +445,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         if "capture_note" in options and not busy:
             options.add("interest")
             goals = interests.brief(stack, recent)
+        from app.life.adaptive import can_shift
+        if attention and not settings.resource_game_mode and settings.life_schedule_enabled and can_shift(role):
+            options.add("shift")
         count, last_read_at = learning.reading_activity(stack, now)
         decision = await ask(
             ctx.models,
@@ -458,9 +463,12 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             "发图优先选已有 photo_cue 的 highlight 生活素材。只有文字也可以分享具体的生活瞬间，配图额度只影响 post_image。"
             "已经记入私人生活记录的瞬间，仍可以选择分享给对方。短动态引用素材编号，不预写台词。"
             "当前时段的 micro_hook 是可能惦记的问题，不是已发生事实。所有素材仅供参考。"
+            "若可选 shift，想换件事才附 activity 和分钟数 minutes。只在原地做个人活动，例如读书、画画、休息。"
+            "实际查资料选阅读动作；想到新事不等于完成，也无需告诉他。"
             '只输出 JSON：{"action":"pass","next_check_at":null,"next_minutes":null,"topic":"","reason":"","event_id":null,"reading_id":null}。'
             "next_check_at 填带时区的 ISO 时间，或用 next_minutes 填大于 0 且不超过 180 的分钟数。没有固定联系间隔，自行判断何时有话想说。"
             "reason 用一句短语说明取舍，尤其是 pass 或 defer 的原因。"
+            "仅在决定就 contact.concern 联系时附 use_concern=true。私下挂念不能用作动态或搜索素材。"
             "topic 只填值得记下的念头、具体公开阅读问题或联系缘由，不写发给用户的话。" + (rhythm.DIRECTION if attention else "") + (interests.DIRECTION if "interest" in options else ""),
             {"attention": attention, "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
              "location": role.character.location, "minutes_left": minutes_left,
@@ -507,6 +515,13 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         elif action == "dismiss":
             if not desk.close_thought(stack, decision.get("task_id"), current, "cancelled"):
                 status, execution_reason = "execution_skipped", "念头已失效"
+        elif action == "shift":
+            from app.life.adaptive import shift
+            try:
+                shift(stack, role, current, decision)
+                execution_reason = decision["activity"]
+            except ValueError:
+                status, execution_reason = "execution_skipped", "当前意向与可用时间或场景不符"
         elif action == "interest":
             if not interests.apply(stack, current, decision.get("goal"), offered=goals):
                 status, execution_reason = "execution_skipped", "目标状态已变、重复或没有相符的经历"
@@ -566,7 +581,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         elif target:
             outcome = await run(ctx.proactive, stack, target.key, send=True, force=True,
                                 effort="brief" if action == "contact_brief" else "full", selected_topic=topic,
-                                daily_max=ctx.access.proactive_quota(target), expected_version=chain["version"])
+                                daily_max=ctx.access.proactive_quota(target), expected_version=chain["version"],
+                                concern=contact.get("concern") if decision.get("use_concern") is True else None)
             if (outcome.details or {}).get("superseded"):
                 superseded = True
                 return "时机已变更"
@@ -629,7 +645,12 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                             (stack.world_id,))
                 contact_at = (outcome.details or {}).get("nextAt") if handled_contact else None
                 contact_at = datetime.fromisoformat(contact_at).timestamp() if isinstance(contact_at, str) else None
-                db.set_meta(key, json.dumps({"contact_at": contact_at, "signature": signature, "next": next_at.timestamp(), "action": action,
+                deferred = last.get("defer_until", 0)
+                if status == "deferred":
+                    deferred = next_at.timestamp()
+                elif deferred <= now.timestamp() or handled_contact:
+                    deferred = 0
+                db.set_meta(key, json.dumps({"contact_at": contact_at, "defer_until": deferred, "signature": signature, "next": next_at.timestamp(), "action": action,
                                              "next_evaluation_at": evaluation, "idle_checks": idle,
                                              "at": now.isoformat(), "reason": reason, "status": status,
                                              "execution_reason": execution_reason}, ensure_ascii=False))

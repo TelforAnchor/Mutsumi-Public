@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
@@ -171,6 +171,7 @@ class DeviceSnapshot:
 class TTSWorkerActivity:
     last_seen: float = -math.inf
     polls: int = 0
+    playback: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -180,6 +181,11 @@ class RemoteTTSJob:
     deadline: float
     worker: str | None = None
     result: tuple[bool, bytes, str] | None = None
+    play: bool = False
+    watch_key: str = ""
+    continuation: bool = False
+    queued: float = field(default_factory=time.monotonic)
+    timing: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -635,12 +641,24 @@ class Link:
                 for device_id, worker in self._tts_workers.items()
             )
 
-    def request_remote_tts(self, text: str, emotion: str = "calm", timeout: float = 20.0) -> tuple[bool, bytes, str]:
+    def confirm_watch_voice(self, device_id, job_id):
+        # A playback receipt expires quickly and cannot be claimed by another device.
+        with self._tts_condition:
+            worker = self._tts_workers.get(device_id)
+            if worker and not self._closed:
+                now = time.monotonic()
+                worker.playback = {k: v for k, v in worker.playback.items() if v > now}
+                worker.playback[job_id] = now + 12
+                self._tts_condition.notify_all()
+
+    def request_remote_tts(self, text: str, emotion: str = "calm", timeout: float = 20.0,
+                           *, metrics=None, play=False, watch_key="", continuation=False) -> tuple[bool, bytes, str]:
         with self._tts_condition:
             if not self.worker_online():
                 return False, b"", "no_remote_tts_worker"
             job_id = secrets.token_hex(16)
-            job = RemoteTTSJob(text, emotion, time.monotonic() + timeout)
+            job = RemoteTTSJob(text, emotion, time.monotonic() + timeout, play=play,
+                               watch_key=watch_key, continuation=continuation)
             self._tts_jobs[job_id] = job
             self._tts_condition.notify_all()
             try:
@@ -649,13 +667,17 @@ class Link:
                     if remaining <= 0:
                         break
                     self._tts_condition.wait(remaining)
+                if metrics is not None:
+                    metrics.update(job.timing)
+                    if job.play and job.worker and job.result and job.result[0]:
+                        metrics["playback"] = (job.worker, job_id)
                 if job.result is not None:
                     return job.result
                 return False, b"", "remote_tts_closed" if self._closed else "remote_tts_timeout"
             finally:
                 del self._tts_jobs[job_id]
 
-    def _poll_tts(self, device_id: str, worker: TTSWorkerActivity, wait: float) -> dict:
+    def _poll_tts(self, device_id: str, worker: TTSWorkerActivity, wait: float, *, playback=False) -> dict:
         deadline = time.monotonic() + wait
         with self._tts_condition:
             worker.last_seen = time.monotonic()
@@ -665,10 +687,17 @@ class Link:
                     if self._tts_workers.get(device_id) is not worker:
                         raise PermissionError("设备已解除配对")
                     now = time.monotonic()
+                    while playback and worker.playback:
+                        key = next(iter(worker.playback))
+                        if worker.playback.pop(key) > now:
+                            return {"job": None, "play": key}
                     for job_id, job in self._tts_jobs.items():
                         if job.worker is None and job.deadline > now:
                             job.worker = device_id
-                            return {"job": {"id": job_id, "text": job.text, "emotion": job.emotion}}
+                            job.timing["queueMs"] = round((now - job.queued) * 1000)
+                            return {"job": {"id": job_id, "text": job.text, "emotion": job.emotion,
+                                            **({"watch": True, "watchKey": job.watch_key, "continuation": job.continuation}
+                                               if playback and job.play else {})}}
                     if deadline <= now:
                         break
                     self._tts_condition.wait(deadline - now)
@@ -701,6 +730,14 @@ class Link:
             if self._closed or job is None or job.worker != device_id or job.result is not None or job.deadline <= now:
                 raise Conflict("语音任务不存在、已过期或不属于本设备")
             worker.last_seen = now
+            timing = body.get("timing")
+            if isinstance(timing, dict):
+                for key in ("startupMs", "inferenceMs", "workerMs", "attempts"):
+                    if type(timing.get(key)) is int and 0 <= timing[key] <= 600000:
+                        job.timing[key] = timing[key]
+                if "workerMs" in job.timing:
+                    job.timing["bridgeMs"] = max(0, round((now - job.queued) * 1000) -
+                                                  job.timing.get("queueMs", 0) - job.timing["workerMs"])
             job.result = result
             self._tts_condition.notify_all()
         return {"ok": True}
@@ -854,7 +891,8 @@ class Link:
             wait = float(body.get("wait", 15))
             if math.isnan(wait):
                 raise ValueError("等待时间无效")
-            return self._poll_tts(device_id, worker, max(0.0, min(25.0, wait)))
+            return self._poll_tts(device_id, worker, max(0.0, min(25.0, wait)),
+                                  playback=body.get("playback") is True)
         return self._submit_tts(device_id, worker, body)
 
     def read_history(self, body, *, completed=False):

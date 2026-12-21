@@ -532,3 +532,88 @@ def test_worker_remains_online_while_inflight_tts_cold_starts(cloud):
         assert cloud.link.worker_online(now=now)
     finally:
         cloud.link._tts_jobs.pop("cold-job", None)
+
+
+async def test_watch_video_plays_only_confirmed_current_voice(cloud, tmp_path, pcm_wav):
+    from unittest.mock import Mock
+
+    from app.voice_policy import VoicePreferences
+
+    context = cloud.context
+    context.channels = HostedChannels(context, cloud.link)
+    settings = context.settings
+    settings.companion_watch_enabled = True
+    settings.companion_watch_activity = "video"
+    settings.tts_auto_normal_percent = 0
+    worker = pair(cloud.link, "worker")
+    recipient = Recipient(user_id=1)
+    pref = VoicePreferences(cloud.db, "default", recipient.conversation_id)
+    pref.save({**pref.state(), "last_success": datetime.now(UTC).timestamp()})
+    ref = tmp_path / "watch-refs" / "reference.wav"
+    ref.parent.mkdir()
+    ref.write_bytes(pcm_wav)
+    local = Settings(_env_file=None, data_dir=tmp_path, tts_ref_dir=str(ref.parent),
+                     tts_enabled=True, companion_watch_enabled=True, companion_watch_activity="video")
+    # A longer second sentence must clear the real duration check as well.
+    from app.tts_audio import read_wav, write_wav
+    sample = read_wav(pcm_wav)
+    longer = write_wav(sample, sample.frames * 3)
+    service = TTSService(cloud.db, local, transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, content=longer)))
+    service.play_video = Mock()
+    task = asyncio.create_task(tts_loop(worker, service))
+
+    async def dialogue(event=None):
+        return await send(sender=context.sender, recipient=recipient, stack=context.memory,
+                          settings=settings, tts=cloud.tts, now=datetime.now(UTC), event=event,
+                          reply=parse_reply('{"delivery_channel":"text","text":"刚才那一段。"}'))
+
+    try:
+        await wait_for_long_poll(cloud.link)
+        for n in (1, 2):
+            result = await dialogue()
+            assert (result.actual, result.status, result.selection_reason) == ("voice", "confirmed", "watch_video")
+            async with asyncio.timeout(2):
+                while service.play_video.call_count < n:
+                    await asyncio.sleep(.01)
+        last = cloud.tts.watch_status()["last"]
+        assert all(last[k] >= 0 for k in ("queueMs", "bridgeMs", "workerMs", "inferenceMs", "elapsedMs"))
+        assert "playback" not in last
+        assert pref.state()["mode"] == "auto"
+        settings.companion_watch_autoplay = False
+        assert (await dialogue()).actual == "voice"
+        settings.companion_watch_autoplay = True
+
+        def interrupted(name, **kw):
+            if name == "tts_result":
+                cloud.tts.interrupt_video()
+
+        assert (await dialogue(interrupted)).status == "cancelled"
+        pref.set_enabled(False)
+        assert (await dialogue()).actual == "text"
+        assert service.play_video.call_count == 2
+        assert cloud.tts.stats["ok"] == 4
+        pref.set_enabled(True)
+        phone = pair(cloud.link, "client")
+        head = "刚才窗边的那个人回头了。"
+        tail = "你看，他把没用完的那张车票夹进书里了。"
+        key = str(uuid4())
+        release = time.monotonic()
+        service.remember_watch_input(key, release)
+        # As soon as the first receipt arrives, simulate another F8 press on the PC.
+        service.play_video.side_effect = lambda *args: service.interrupt_video()
+        result = await send(sender=context.sender, recipient=recipient, stack=context.memory,
+                            settings=settings, tts=cloud.tts, now=datetime.now(UTC), watch_input=key,
+                            reply=parse_reply(json.dumps({"text": head + tail, "action": "抬头"})))
+        assert result.actual == "voice" and result.delivered == [head, tail] and result.first_voice_ms is not None
+        await wait_for_long_poll(cloud.link)
+        assert service.play_video.call_count == 3 and service.play_video.call_args.args[1] == release
+        events = json.loads(await asyncio.to_thread(get, phone, "/events"))["events"]
+        first, second = [e["body"] for e in events[-2:]]
+        assert first["voice_text"] == head and second["voice_text"] == tail
+        assert first["cue"]["action"] and "cue" not in second
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        await asyncio.to_thread(cloud.link.close)

@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from app.admin.api import Ctx
+from app.life import journey, school
 from app.life.dashboard import director_view
 from app.life.facts import aware
 from app.life.templates import (
@@ -256,3 +257,29 @@ async def edit_today(context: Ctx, payload: TodayBody) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"ok": True, "plan": plan}
+
+
+@router.get("/school")
+async def read_term(context: Ctx, year: int | None = Query(None, ge=2000, le=2199)):
+    now = aware(context.clock.now(), context.settings.timezone)
+    return {"term": school.term(context.memory.db, year or now.year), "now": now.isoformat(),
+            "zone": context.settings.timezone,
+            "trip": journey.view(context.memory.db, now, context.memory.world_id)}
+
+
+@router.put("/school")
+async def write_term(context: Ctx, payload: school.Term):
+    now = aware(context.clock.now(), context.settings.timezone)
+    try:
+        return school.save(context.memory.db, payload, now, context.memory.world_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/journey")
+async def edit_journey(context: Ctx, payload: journey.Change, preview: bool = False):
+    now = aware(context.clock.now(), context.settings.timezone)
+    try:
+        return journey.apply(context.memory, payload, now, preview=preview, manual=True)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc

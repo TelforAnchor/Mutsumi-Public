@@ -228,6 +228,8 @@ class MemoryStack:
         from app.life.templates import template_slot
         view = self.role_snapshot()
         template_context = f"【生活背景】现在正在{view.character.activity or '休息'}，地点：{view.character.location or '未确定'}。"
+        if (view.phase or {}).get("journey"):
+            return template_context + "同行中。按已知场景行动，不替他安排下一站或补写沿途经历。"
         autonomous_outcomes = getattr(self.settings, "life_autonomous_outcomes", True)
         if view.scene.get("scene_source") == "web":
             template_context += "\n后台确认的当前场景优先：地点" + (view.scene.get("location") or "未指定") + "。"
@@ -320,7 +322,9 @@ class MemoryStack:
             from app.onboarding import background
 
             opening = background(self.db, self.world_id)
-            return "\n\n".join(part for part in (base, opening, portrait, habits, system_summary) if part)
+            from app.memory.habit_selection import recognition
+            changes = recognition(self, base + opening + portrait + system_summary)
+            return "\n\n".join(part for part in (base, opening, portrait, changes, habits, system_summary) if part)
         except Exception:
             log.exception("关键信息拼装失败，本轮跳过")
             return ""

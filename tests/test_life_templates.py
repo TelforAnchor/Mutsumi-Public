@@ -84,7 +84,7 @@ def test_festivals_and_adjusted_school_days(store: MemoryStore) -> None:
 
     for year in (2026, 2027):
         valentine = _day_conditions(store.db, date(year, 2, 14), "default")
-        assert valentine["date_type"] == "上学日" and "情人节" in valentine["occasion"]
+        assert valentine["school"] == "寒假" and valentine["date_type"] != "上学日" and "情人节" in valentine["occasion"]
         halloween = _day_conditions(store.db, date(year, 10, 31), "default")["occasion"]
         assert "生日" not in halloween and "万圣节前夜" in halloween
         assert "若叶睦自己的生日" in _day_conditions(store.db, date(year, 1, 14), "default")["occasion"]

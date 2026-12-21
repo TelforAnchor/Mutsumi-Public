@@ -99,6 +99,10 @@ class LocalCapture:
         key = capability(kind)
         revision = self.revision
         def allowed():
+            if key != "screen":
+                from app.companion.watch_audio import playing
+                if playing():
+                    return False
             return self.running and self.revision == revision and self.grants[key] and desktop_unlocked()
         if not allowed():
             raise ValueError("本机未授权、屏幕已锁定或桌面不可用")

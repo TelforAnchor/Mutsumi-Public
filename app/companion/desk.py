@@ -56,9 +56,22 @@ def keep_photo(stack, ref, idea, picture, now):
         stack.db.set_meta(f"album:{stack.world_id}", json.dumps(rows, ensure_ascii=False))
 
 
-def brief(stack, now, limit=12):
+def brief(stack, now, limit=12, *, topic=""):
+    """Project current work first. Keep drafts searchable but never executable."""
+    from app.memory.habit_selection import grams
+
+    query = grams(topic)
+    def priority(t):
+        at = datetime.fromisoformat(t["at"]) if t["at"] else None
+        delta = (at - now).total_seconds() if at else None
+        relevant = len(query & grams(t["title"]))
+        near = delta is not None and -86400 <= delta <= 86400
+        stale = delta is not None and delta < -86400
+        return (t["status"] == "draft", not near, -relevant, stale,
+                abs(delta) if delta is not None else float("inf"),
+                -datetime.fromisoformat(t["updated"]).timestamp() if t.get("updated") else 0)
     rows = [t for t in entries(stack) if t["status"] in ("active", "draft")]
-    rows.sort(key=lambda t: (t["kind"] != "thought", t["at"] or "9999"))
+    rows.sort(key=priority)
     return [{k: t[k] for k in ("id","title","kind","owner","at","repeat","status","device","revision")}
             for t in rows[:limit]]
 

@@ -10,6 +10,25 @@ const live = ref(null)
 const config = computed(() => live.value?.config)
 const capture = computed(() => store.status?.localCapture)
 const local = ref(null)
+const synth = computed(() => live.value?.synthesis || {})
+const engine = computed(() => local.value?.synthesis || synth.value)
+const synthStatus = computed(() => {
+  if (!config.value?.enabled) return '开启陪看后生效'
+  if (!live.value?.policy?.ttsAllowed) return '合成服务未开启'
+  if (local.value?.policyFresh === false) return '正在等待电脑连接'
+  if (synth.value.elapsedMs >= 10000) return '还在准备声音，完成后直接发送'
+  if (synth.value.elapsedMs) return '正在合成'
+  if (engine.value.warming) return '模型正在预热'
+  if (engine.value.retrying) return '预热未成功，等待重试，请检查电脑语音服务'
+  if (engine.value.ready) return '合成服务已就绪'
+  return local.value ? '等待本机服务就绪' : '等待电脑状态'
+})
+const synthesisTimes = computed(() => {
+  const last = synth.value.last || {}
+  return Object.entries({ queueMs: '等电脑', startupMs: '启动', inferenceMs: '合成', bridgeMs: '传输等', elapsedMs: '总耗时' })
+    .filter(([key]) => Number.isFinite(last[key]))
+    .map(([key, label]) => label + ' ' + (last[key] / 1000).toFixed(2) + ' 秒').join(' · ')
+})
 const title = ref('')
 const editing = ref(false)
 const draft = ref('')
@@ -136,6 +155,9 @@ async function convert(blob) {
 async function begin(event) {
   if (session || waiting.value || event.button !== 0 || !event.isPrimary) return
   event.currentTarget.setPointerCapture(event.pointerId)
+  if (local.value?.synthesis && config.value?.activity === 'video' && config.value.autoplay) {
+    api.desktopPtt.stopPlayback().catch(() => notify('未能停止电脑播放，请注意扬声器串音', 'warning'))
+  }
   const item = { id: event.pointerId, send: autoSend.value, chunks: [] }
   session = item
   item.timer = setTimeout(() => finish(), 60000)
@@ -224,8 +246,8 @@ onUnmounted(() => {
             <button v-for="(label, key) in activities" :key="key" type="button" :aria-pressed="config.activity === key"
               :disabled="live.running && config.activity === key" @click="config.activity !== key && update({ activity: key })">
               <b>{{ label }}</b>
-              <span>{{ key === 'game' ? '暂停语音回复 · 电脑卸载语音模型' : live.voice.cloudOnly ? '预热语音合成 · 云端转写' : '预热已开启的语音服务 · 优先电脑识别' }}</span>
-              <small>{{ key === 'game' ? '按键录音直接交云端转写，可能计费' : '是否发语音仍遵循角色语音设置' }}</small>
+              <span>{{ key === 'game' ? '暂停语音回复 · 电脑卸载语音模型' : live.voice.cloudOnly ? '按键开麦 · 云端转写' : '按键开麦 · 优先电脑识别' }}</span>
+              <small>{{ key === 'game' ? '按键录音直接交云端转写，可能计费' : config.video_voice ? '对白合成后直接发送' : '依照普通聊天语音偏好' }}</small>
             </button>
           </div>
           <NInput v-model:value="title" maxlength="120" placeholder="正在看或玩什么？如 MyGO 第7集" clearable
@@ -233,6 +255,17 @@ onUnmounted(() => {
         </div>
         <div class="row">
           <label><NSwitch :value="config.audio_capture_enabled" @update:value="v => update({ audio_capture_enabled: v })" />采集内部音源</label>
+          <template v-if="config.activity === 'video'">
+            <label><NSwitch :value="config.video_voice" @update:value="v => update({ video_voice: v })" />常驻语音，合成后直接发出</label>
+            <label><NSwitch :value="config.split_voice" :disabled="!config.video_voice" @update:value="v => update({ split_voice: v })" />长对白先发完整首句，每次最多两段</label>
+            <label><NSwitch :value="config.autoplay" :disabled="!config.video_voice" @update:value="v => update({ autoplay: v })" />送达后在合成电脑播放一次，按键开麦时停播</label>
+            <small v-if="config.video_voice" class="muted">{{ synthStatus }} · 仅朗读对白，文字偏好优先。语音不可用时保留文字。</small>
+            <small v-if="config.video_voice && Number.isFinite(engine.pttOnsetMs)" class="muted">上次按键结束到首段人声写入电脑音频设备 {{ (engine.pttOnsetMs / 1000).toFixed(2) }} 秒，含转写和回复等待。</small>
+            <small v-if="config.video_voice && synthesisTimes" class="muted">上次合成{{ synth.last?.ok ? '' : '未成功' }} · {{ synthesisTimes }}</small>
+            <NButton v-if="local?.synthesis?.playing" size="small" @click="run(() => api.desktopPtt.stopPlayback())">停止本次播放</NButton>
+            <small v-if="engine.playError" class="muted">电脑未能播放，可在消息中手动播放。</small>
+          </template>
+          <label v-if="config.activity === 'video'"><NSwitch :value="config.instant_ptt" @update:value="v => update({ instant_ptt: v })" />按键说话转写后立即提交</label>
           <label><NSwitch :value="config.auto_speak" @update:value="v => update({ auto_speak: v })" />择机主动开口</label>
           <NSpace>
             <NButton :loading="busy || live.running" :disabled="!config.enabled" @click="tick">立即观察一次</NButton>

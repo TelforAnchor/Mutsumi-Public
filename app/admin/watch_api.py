@@ -20,6 +20,10 @@ class WatchConfig(BaseModel):
     audio_capture_enabled: bool | None = None
     audio_seconds: int | None = None
     auto_speak: bool | None = None
+    instant_ptt: bool | None = None
+    video_voice: bool | None = None
+    autoplay: bool | None = None
+    split_voice: bool | None = None
     min_speak_gap_seconds: int | None = None
 
 

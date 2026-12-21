@@ -25,6 +25,8 @@ def director_view(stack, role, *, weather=None, moments=None):
             settings.life_seasonal_search_enabled and cached_seed.get("expires", 0) > now.timestamp()
         ) else {},
     }
+    if (role.phase or {}).get("journey"):
+        seeds = {}
     return {
         "date": now.date().isoformat(),
         "timeline": phase_rows(stack.db, plan, now, stack.world_id),

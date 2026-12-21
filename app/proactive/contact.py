@@ -249,7 +249,7 @@ async def preview(planner: Any, active: Any, conversation: str) -> Any:
 
 async def run(planner: Any, stack: Any, conversation: str, *, send: bool, force: bool = False,
               effort: str = "", selected_topic: str = "", daily_max: int | None = None, source: str = "",
-              expected_version: int | None = None) -> Any:
+              expected_version: int | None = None, concern: dict | None = None) -> Any:
     from app.life.timeline import decision
     now = planner.clock.now()
     from contextlib import nullcontext
@@ -266,7 +266,7 @@ async def run(planner: Any, stack: Any, conversation: str, *, send: bool, force:
                 async with asyncio.timeout(CONTACT_TIMEOUT):
                     result = await _run(planner, stack, conversation, send=send, force=force, now=now,
                                         effort=effort, selected_topic=selected_topic, daily_max=daily_max, source=source,
-                                        expected_version=expected_version)
+                                        expected_version=expected_version, concern=concern)
                     if event and not event.result and not result.sent:
                         event.result = "保留机会" if result.details.get("superseded") else "本次未发言"
                     return result
@@ -281,7 +281,7 @@ async def run(planner: Any, stack: Any, conversation: str, *, send: bool, force:
                                 details={"retryable": not uncertain})
 
 
-async def _run(planner, stack, conversation, *, send, force, now, effort, selected_topic, daily_max, source, expected_version):
+async def _run(planner, stack, conversation, *, send, force, now, effort, selected_topic, daily_max, source, expected_version, concern=None):
     from app.companion.runtime import chat
     from app.companion.state import commit_reply, finish_ready
     from app.life.threads import mark_shared, recent_materials
@@ -382,7 +382,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         if not prompt.strip():
             raise ValueError("缺少完整角色提示词，停止生成")
         from app.memory.habit_selection import choose
-        topic = "\n".join([chain['reason'], *(r['topic'] for r in followups), *(r['reason'] for r in tasks), *(e.note for e in events[:3])])
+        topic = "\n".join([selected_topic, chain['reason'], *(r['topic'] for r in followups), *(r['reason'] for r in tasks), *(e.note for e in events[:3])])
         await choose(stack, topic, mode="主动联系", read_only=not send, now=now)
         life = stack.life_block(include_materials=False) if isinstance(stack, MemoryStack) else stack.life_block()
         from app.life.world_ledger import render_relationship, render_world_ledger
@@ -445,10 +445,16 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         from app.memory import compiler
 
         material = None
-        if send and (source == "window" or (not source and not force)) and not (quiet_block or quiet_recheck or chain["unanswered"] or effort):
+        eligible = not (quiet_block or quiet_recheck or chain["unanswered"])
+        if send and concern:
+            live = compiler.contact_material(stack.db, stack.world_id, now)
+            if not eligible or live != concern:
+                return outcome.supersede("挂念已更新")
+            material = live
+        elif send and eligible and not effort and (source == "window" or (not source and not force)):
             material = compiler.contact_material(stack.db, stack.world_id, now)
-            if material:
-                prompt += (f"\n{material['date']}，他说过「{material['quote']}」。你还记着。"
+        if material:
+            prompt += (f"\n{material['date']}，他说过「{material['quote']}」。你还记着。"
                            "也可以不提。若提到了，在 contact 中标记 concern_mentioned=true。")
         messages = [{"role": "system", "content": prompt}, *frame.messages,
                     {"role": "user", "content": "（这是你留给自己的联系机会；按此刻的生活与性格作决定。）"}]
@@ -567,6 +573,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         if not send:
             return outcome
         current = snapshot(stack, conversation)
+        if concern and compiler.contact_material(stack.db, stack.world_id, planner.clock.now()) != concern:
+            return outcome.supersede("挂念已更新")
         if current["lease"] != token or current["version"] != chain["version"] or input_stamp(stack, conversation) != stamp:
             return outcome.supersede("生成期间收到新输入或联系状态已更新，取消旧决定")
         from app.life.timeline import capture

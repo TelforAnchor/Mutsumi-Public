@@ -432,7 +432,12 @@ class HostedChannels:
                         log.exception("伴侣补发或问候任务失败")
                     if not self.ctx.settings.client_channel_enabled or not self.ctx.models.is_available("chat"):
                         continue
-                    items = self.link.control.claim_batch(max(0.0, float(self.ctx.settings.debounce_seconds)))
+                    from app.companion.modes import activity
+                    settings = self.ctx.settings
+                    items = self.link.control.claim_batch(
+                        max(0.0, float(settings.debounce_seconds)),
+                        instant_ptt=activity(settings) == "video" and settings.companion_watch_instant_ptt,
+                    )
                     if items:
                         try:
                             await self.process_batch(items)

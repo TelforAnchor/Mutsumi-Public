@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { NCheckboxGroup } from 'naive-ui'
 import { api } from '../api'
+import SchoolJourney from '../components/SchoolJourney.vue'
 import DirectorTimeline from '../components/DirectorTimeline.vue'
 import { useAsync } from '../useAsync'
 
@@ -147,6 +148,7 @@ onMounted(load)
   <div class="page">
     <div class="page-head"><h2>日程模板</h2><n-space><n-button size="small" @click="load()">刷新</n-button><n-button size="small" type="primary" @click="create">新建模板</n-button></n-space></div>
     <p class="page-hint">导演在作息锚点和校历上起草未来生活细节。模板权重影响当天采用哪组锚点。</p>
+    <SchoolJourney :plan="dayPlan" @updated="load()" />
     <div class="schedule-layout">
       <n-card size="small" title="模板">
         <n-space vertical>
