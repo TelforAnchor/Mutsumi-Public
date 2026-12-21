@@ -286,6 +286,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         options=(("provider", "模型默认"), ("on", "开启"), ("off", "关闭"))),
             ConfigField("summary_review_trigger", "复核条件", type="select",
                         options=(("dispute", "存疑与改口"), ("important", "另含重要及复杂内容"), ("all", "全部核验"))),
+            ConfigField("summary_review_topics", "长对话按话题分包", type="bool",
+                        hint="自动核验时，至少 12 条的对话可在明确换题处拆成两包。存疑时保持原样。"),
             ConfigField("summary_review_later", "跨包明确更正", type="bool", hint="仅附加有原话证据的更正，不覆盖历史原文。"),
             ConfigField("memory_care_continuation", "有新进展时延续挂念", type="bool", hint="已关心过的话题有新困扰时才可再次进入候选。"),
             ConfigField("system_summary_enabled", "自动维护系统长期摘要", type="bool",
@@ -1267,6 +1269,7 @@ class Settings(BaseSettings):
     summary_review_expert_tokens: int = Field(4096, ge=1024, le=32768)
     summary_review_thinking: Literal["provider", "on", "off"] = "provider"
     summary_review_trigger: Literal["dispute", "important", "all"] = "important"
+    summary_review_topics: bool = True
     summary_review_later: bool = False
     memory_care_continuation: bool = True
     companion_memory_mode: Literal["legacy", "ondemand", "hybrid"] = "legacy"

@@ -460,6 +460,7 @@ export const api = {
   packets: {
     reviews: (params) => request('/api/memory/packets/reviews/recent', q(params)),
     unlinkReview: (id) => request(`/api/memory/packets/${id}/review/unlink`, { method: 'POST' }),
+    confirmReview: (id, data) => request(`/api/memory/packets/${id}/review/confirm`, { method: 'POST', body: data }),
     undoReview: (id) => request(`/api/memory/packets/${id}/review/undo`, { method: 'POST' }),
     index: (params) => request('/api/memory/packets/index', q(params)),
     list: (params) => request('/api/memory/packets', q(params)),

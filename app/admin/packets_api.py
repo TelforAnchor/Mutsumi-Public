@@ -161,7 +161,7 @@ async def packet_index(
 
 
 @router.get("/reviews/recent")
-async def recent_reviews(context: Ctx, world: str = "", status: Literal["all", "matched", "pending", "applied", "suggested", "reverted"] = "all",
+async def recent_reviews(context: Ctx, world: str = "", status: Literal["all", "matched", "pending", "applied", "suggested", "reverted", "manual"] = "all",
                          offset: int = Query(default=0, ge=0)) -> dict[str, Any]:
     from app.memory.summary_review import policy
 
@@ -199,6 +199,56 @@ async def unlink_review(context: Ctx, packet_id: int, world: str = "") -> dict[s
     return {"ok": True}
 
 
+class ConfirmReview(BaseModel):
+    title: str = Field(min_length=1, max_length=60)
+    summary: str = Field(min_length=1, max_length=800)
+    expectedTitle: str
+    expectedSummary: str
+
+
+@router.post("/{packet_id}/review/confirm")
+async def confirm_review(context: Ctx, packet_id: int, payload: ConfirmReview, world: str = "") -> dict[str, Any]:
+    from app.memory import text as T
+    from app.memory.store import vec_to_blob
+
+    stack, packet = _owned_packet(context, packet_id, world)
+    title, summary = T.normalize(payload.title), T.normalize(payload.summary)
+    if not title or not summary or summary.startswith("〔待核"):
+        raise HTTPException(422, "请填写核对后的标题和经过")
+
+    def check(row):
+        record = stack.db.query_one("SELECT status,detail FROM summary_reviews WHERE episode_id=?", (packet_id,))
+        if (not record or record["status"] not in {"pending", "suggested"} or row["archived"]
+                or row["compression_level"] or row["pinned"] or row["title"] != payload.expectedTitle
+                or row["summary"] != payload.expectedSummary or not json.loads(record["detail"]).get("held")):
+            raise HTTPException(409, "记忆包已变化、已固定或无需确认，请刷新后核对")
+        return json.loads(record["detail"])
+
+    check(packet)
+    vectors = await stack.consolidator._embed([f"{title} {summary}"])
+    with stack.db.write():
+        _, current = _owned_packet(context, packet_id, world)
+        data = check(current)
+        data.update(held=False, manualAt=datetime.now().isoformat(timespec="seconds"),
+                    originalReason=data.get("reason"), reason="已按人工核对的经过更新")
+        stack.store.update_episode(packet_id, title=title, summary=summary)
+        if vectors:
+            stack.db.execute("UPDATE episodes SET embedding=? WHERE id=? AND world_id=?",
+                             (vec_to_blob(vectors[0]), packet_id, stack.world_id))
+        stack.db.execute("UPDATE summary_reviews SET status='manual',detail=? WHERE episode_id=?",
+                         (json.dumps(data, ensure_ascii=False), packet_id))
+        _invalidate_portrait(stack, packet_id)
+    return {"ok": True, "embeddingReady": bool(vectors)}
+
+
+def _invalidate_portrait(stack, packet_id):
+    key = f"portrait:{stack.world_id}"
+    if packet_id in json.loads(stack.db.get_meta(key + ":source_ids") or "[]"):
+        stack.db.set_meta(key + ":input", "")
+        stack.db.set_meta(key + ":source_ids", "[]")
+        stack.refresh_portrait()
+
+
 @router.post("/{packet_id}/review/undo")
 async def undo_review(context: Ctx, packet_id: int, world: str = "") -> dict[str, Any]:
     from app.memory.store import vec_to_blob
@@ -216,11 +266,7 @@ async def undo_review(context: Ctx, packet_id: int, world: str = "") -> dict[str
         if latest != review or current["title"] != packet["title"]:
             raise HTTPException(409, "记忆包已变化，未覆盖新内容")
         stack.store.update_episode(packet_id, summary=before)
-        portrait_key = f"portrait:{stack.world_id}"
-        if packet_id in json.loads(stack.db.get_meta(portrait_key + ":source_ids") or "[]"):
-            stack.db.set_meta(portrait_key + ":input", "")
-            stack.db.set_meta(portrait_key + ":source_ids", "[]")
-            stack.refresh_portrait()
+        _invalidate_portrait(stack, packet_id)
         if vectors:
             stack.db.execute("UPDATE episodes SET embedding=? WHERE id=? AND world_id=?",
                              (vec_to_blob(vectors[0]), packet_id, stack.world_id))

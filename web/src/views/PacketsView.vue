@@ -6,7 +6,7 @@ import { useUnsavedChanges } from '../useUnsavedChanges'
 
 const { loading, run } = useAsync()
 const items = ref([])
-const labels = { pending: '待核对', applied: '已自动更正', matched: '核对一致', suggested: '更正建议', reverted: '已撤销' }
+const labels = { manual: '已人工确认', pending: '待核对', applied: '已自动更正', matched: '核对一致', suggested: '更正建议', reverted: '已撤销' }
 const reviewOptions = Object.entries({ all: '全部记录', ...labels }).map(([value, label]) => ({ value, label }))
 const modes = [{ value: 'off', label: '关闭' }, { value: 'suggest', label: '只给建议' }, { value: 'auto', label: '自动更正' }]
 const reviews = ref(null)
@@ -15,7 +15,7 @@ const reviewModel = ref('')
 const tuning = ref({})
 const triggerOptions = [{ value: 'dispute', label: '存疑与改口' }, { value: 'important', label: '另含重要及复杂内容' }, { value: 'all', label: '全部复核' }]
 const thinkingOptions = [{ value: 'provider', label: '模型默认' }, { value: 'on', label: '开启思考' }, { value: 'off', label: '关闭思考' }]
-const steps = { evidence: '提取原话', check: '对照摘要', expert: '独立复核' }
+const steps = { topics: '话题与原话', evidence: '提取原话', check: '对照摘要', expert: '独立复核' }
 const filter = ref('all')
 const offset = ref(0)
 const revision = computed(() => detail.value?.review)
@@ -40,7 +40,7 @@ async function saveReview() {
     summary_review_expert: tuning.value.expert.trim(), summary_review_trigger: tuning.value.trigger,
     summary_review_max_tokens: tuning.value.tokens, summary_review_expert_tokens: tuning.value.expertTokens,
     summary_review_timeout: tuning.value.timeout, summary_review_thinking: tuning.value.thinking,
-    summary_review_later: tuning.value.later,
+    summary_review_later: tuning.value.later, summary_review_topics: tuning.value.topics,
   }))
   if (saved) await fetchReviews(0, true)
 }
@@ -189,12 +189,14 @@ async function loadBenchmark(event) {
   if (data) bench.value = data
 }
 
-function openEdit(item) {
+const confirming = ref(null)
+function openEdit(item, verify = false) {
+  confirming.value = verify ? { expectedTitle: item.title, expectedSummary: item.summary } : null
   editId = item.id
   editReflection.value = !!item.compressionLevel
   editForm.value = {
-    title: item.title,
-    summary: item.summary,
+    title: verify ? item.review.draftTitle : item.title,
+    summary: verify ? item.review.before : item.summary,
     thoughts: item.thoughts || '',
     tags: (item.tags || []).join(', '),
     importance: item.importance,
@@ -214,11 +216,14 @@ async function saveEdit() {
   for (const field of Object.keys(payload)) {
     if (editForm.value[field] === baseline[field]) delete payload[field]
   }
-  const ok = await run(() => api.packets.update(editId, payload), { success: '已保存' })
+  const ok = await run(() => confirming.value
+    ? api.packets.confirmReview(editId, { ...confirming.value, title: editForm.value.title, summary: editForm.value.summary })
+    : api.packets.update(editId, payload), { success: '已保存' })
   if (ok !== undefined) {
     showEditor.value = false
     await loadPage(page.value)
     await open({ id: editId }, false)
+    if (confirming.value && reviews.value) await fetchReviews(offset.value)
   }
 }
 
@@ -274,11 +279,13 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
           <label>每次超时（秒）<n-input-number v-model:value="tuning.timeout" size="small" :min="15" :max="180" /></label>
         </div>
         <n-space align="center">
+          <n-checkbox v-model:checked="tuning.topics">长对话独立换题时分包</n-checkbox>
           <n-checkbox v-model:checked="tuning.later">跨包明确更正 · 双模型确认后附注</n-checkbox>
           <n-button size="small" :loading="loading" @click="saveReview">保存设置</n-button>
         </n-space>
         <p class="muted">
-          当前 {{ modes.find(m => m.value === reviews.policy.mode)?.label }} · 归纳 {{ reviews.policy.writer }} · 核验 {{ reviews.policy.model || '未指定' }}
+          自动模式下，待核草稿只供检查，回忆仅保留原话。开启分包后，至少 12 条消息且前后各有完整交流时才拆分。
+          <br />当前 {{ modes.find(m => m.value === reviews.policy.mode)?.label }} · 归纳 {{ reviews.policy.writer }} · 核验 {{ reviews.policy.model || '未指定' }}
           · 复核 {{ reviews.policy.expert || '关闭' }}
           <span v-if="reviews.policy.expert && !reviews.policy.expertReady"> · 复核模型须与另两个模型不同</span>
           <span v-if="reviews.policy.later && !reviews.policy.expertReady"> · 暂无法关联更正</span>
@@ -414,7 +421,15 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
                 <n-button v-if="revision.later.active" size="tiny" @click="unlinkReview(detail.id)">撤回关联</n-button>
               </div>
               <strong>{{ labels[revision.status] }}</strong> · {{ revision.reason }}
-              <p v-if="revision.after">原摘要 · {{ revision.before }}</p>
+              <p v-if="revision.checkedCandidates">事实与画像候选有原话支持 {{ revision.supported?.length || 0 }} / {{ revision.checkedCandidates }} 项，存疑草稿不写入候选。</p>
+              <p v-if="revision.splitAt">已在消息 #{{ revision.splitAt }} 前分包，新话题单独归纳。</p>
+              <p v-if="revision.held" class="muted">下面的草稿未写入回忆、画像或计划。请先核对原始对话。</p>
+              <p v-if="revision.held || revision.after || revision.manualAt">原草稿 · {{ revision.before }}</p>
+              <p v-if="revision.manualAt">{{ revision.manualAt }} · 最初待核原因 · {{ revision.originalReason }}</p>
+              <n-button v-if="revision.held && !detail.compressionLevel && !detail.archived && !detail.pinned"
+                size="small" @click="openEdit(detail, true)">
+                核对并编辑草稿
+              </n-button>
               <p v-if="revision.after">核验建议 · {{ revision.after }}</p>
               <p v-if="revision.quote">依据 #{{ revision.source }} · {{ revision.quote }}</p>
               <p v-if="revision.reverted" class="muted">撤销于 {{ revision.reverted }}</p>
@@ -467,14 +482,16 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
       </n-card>
     </div>
 
-    <n-modal v-model:show="showEditor" preset="card" title="编辑记忆包" style="max-width: 680px">
+    <n-modal v-model:show="showEditor" preset="card" :title="confirming ? '人工核对记忆包' : '编辑记忆包'" style="max-width: 680px">
       <n-form label-placement="top">
+        <p v-if="confirming" class="muted">{{ confirming.expectedSummary }}<br />请修正下方草稿。确认后更新标题和经过，不补写画像或计划。</p>
         <n-form-item label="标题">
           <n-input v-model:value="editForm.title" />
         </n-form-item>
         <n-form-item label="事情经过">
           <n-input v-model:value="editForm.summary" type="textarea" :autosize="{ minRows: 4, maxRows: 12 }" />
         </n-form-item>
+        <template v-if="!confirming">
         <n-form-item :label="editReflection ? '合并时的回想' : '当时的我 · 感受和想法'">
           <n-input v-model:value="editForm.thoughts" type="textarea" placeholder="没有留下感受时可以留空" :autosize="{ minRows: 2, maxRows: 6 }" />
         </n-form-item>
@@ -484,11 +501,12 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
         <n-form-item label="重要度">
           <n-input-number v-model:value="editForm.importance" :min="0" :max="1" :step="0.05" style="width: 160px" />
         </n-form-item>
+        </template>
       </n-form>
       <template #footer>
         <n-space justify="end">
           <n-button @click="showEditor = false">取消</n-button>
-          <n-button type="primary" :loading="loading" @click="saveEdit">保存</n-button>
+          <n-button type="primary" :loading="loading" @click="saveEdit">{{ confirming ? '确认事实并保存' : '保存' }}</n-button>
         </n-space>
       </template>
     </n-modal>

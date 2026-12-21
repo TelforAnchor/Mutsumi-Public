@@ -44,8 +44,34 @@ def policy(models):
                 timeout=getattr(settings, "summary_review_timeout", 90),
                 thinking=getattr(settings, "summary_review_thinking", "provider"),
                 trigger=getattr(settings, "summary_review_trigger", "important"),
+                topics=getattr(settings, "summary_review_topics", False),
                 later=getattr(settings, "summary_review_later", False),
                 ready=bool(model and writer and _key(model) != _key(writer) and models.is_available("chat")))
+
+
+_DERIVED = """
+对 candidates 另逐项核对，附加 supported 字符串数组，仅列有明确原话支持的 key。
+原话必须支持完整含义、主体、否定、时间和确定程度。一次行为不能推断成稳定偏好，计划不能当成已完成。
+各项单独判断，不影响摘要 decision，拿不准就不列入。"""
+
+
+def _candidates(batch, payload, facts):
+    items = [dict(f, key=f"fact{i}") for i, f in enumerate(facts)]
+    for i, row in enumerate((payload.get("claims") or [])[:6]):
+        if not isinstance(row, dict):
+            continue
+        text = str(row.get("text") or "").strip()
+        quote = str(row.get("evidenceQuote") or "").strip()
+        matches = [m for m in batch if m.role == "user" and quote in m.content]
+        if text and len(quote) >= 4 and len(matches) == 1 and matches[0].delivery.get("actual_channel") != "voice":
+            items.append(dict(key=f"claim{i}", id=matches[0].id, text=text[:400], quote=quote,
+                              category=row.get("category", "stable")))
+    return items
+
+
+def _supported(decision):
+    keys = decision.get("supported")
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
 
 
 def _facts(batch, payload):
@@ -57,7 +83,8 @@ def _facts(batch, payload):
         quote = str(row.get("evidenceQuote") or "").strip()
         matches = [m for m in batch if m.role == "user" and quote and quote in m.content
                    and str(row.get("messageId") or m.id) == str(m.id)]
-        if text and len(matches) == 1 and factual(matches[0].content, quote.rstrip("。！!；;")):
+        if (text and len(matches) == 1 and matches[0].delivery.get("actual_channel") != "voice"
+                and factual(matches[0].content, quote.rstrip("。！!；;"))):
             result.append(dict(text=text, id=matches[0].id, quote=quote))
     return result
 
@@ -206,7 +233,72 @@ def _trigger(policy, payload, transcript, decision, later, evidence):
     return ""
 
 
-async def examine(models, batch, summary, payload, *, store=None):
+def _transcript(batch):
+    return [dict(id=m.id, time=m.iso, role=m.role, text=m.content, scene=m.delivery.get("scene", ""),
+                 channel=m.delivery.get("actual_channel", "")) for m in batch]
+
+
+_TOPICS = """
+仅当前一件事已经告一段落，且他另起了能独立理解的具体话题时，可另给 splitAt，值为新段第一条用户消息的整数编号。
+不拆问答、追问、指代、同一事件的进展、改口和同一场景下的连贯互动。前后都要有至少四条消息。
+只选最清楚的一处，必须也是 segments 的分界。拿不准时省略 splitAt。"""
+
+
+async def plan_topics(models, batch):
+    """Reuse the blind read unless we actually split. Never pass later evidence into an earlier packet."""
+    cfg = policy(models)
+    if (not cfg["topics"] or not cfg["ready"] or cfg["mode"] != "auto" or len(batch) < 12
+            or sum(len(m.content) for m in batch) > 16000
+            or any(m.role == "user" and _CHANGE.search(m.content) for m in batch)):
+        return None
+    plan = dict(calls=[], model=cfg["model"])
+    try:
+        result = await _call(models, cfg["model"], _BLIND + _TOPICS, _transcript(batch),
+                             plan, "topics", cfg["timeout"])
+        groups, evidence = _support(batch, result)
+    except Exception as exc:
+        plan["error"] = type(exc).__name__
+        return plan
+    plan["blind"] = result
+    start = result.get("splitAt")
+    if type(start) is not int or not any(g[0] == start for g in groups[1:]):
+        return plan
+    cut = next(i for i, m in enumerate(batch) if m.id == start)
+    if (cut < 4 or len(batch) - cut < 4 or batch[cut].role != "user"
+            or batch[cut-1].role != "assistant"):
+        return plan
+    for side in (batch[:cut], batch[cut:]):
+        speakers = {m.id: m.role for m in side}
+        if (set(speakers.values()) != {"user", "assistant"}
+                or not any(e["certain"] and speakers.get(e["id"]) == "user" for e in evidence)):
+            return plan
+    if cfg == policy(models):
+        plan.update(cut=cut, splitAt=start)
+        del plan["blind"]
+    return plan
+
+
+def evidence_only(batch, review):
+    """Keep the draft for inspection. Only complete, attributed messages can enter recall."""
+    ids = {e["id"] for e in review.get("evidence", [])}
+    lines = []
+    size = 0
+    for m in batch:
+        if ids and m.id not in ids:
+            continue
+        text = m.content.strip()
+        if not text or len(text) > 240 or size + len(text) > 540:
+            continue
+        speaker = "他" if m.role == "user" else "我"
+        channel = "语音转写" if m.delivery.get("actual_channel") == "voice" else "原话"
+        lines.append(f"{speaker}的{channel}「{text}」")
+        size += len(text)
+        if len(lines) == 4:
+            break
+    return "〔待核，仅据原话理解，不推定结果〕" + " ".join(lines or ["请查原始对话。"])
+
+
+async def examine(models, batch, summary, payload, *, store=None, plan=None):
     config = policy(models)
     if config["mode"] == "off":
         return None
@@ -216,21 +308,36 @@ async def examine(models, batch, summary, payload, *, store=None):
                   before=T.normalize(summary), facts=_facts(batch, payload))
     if not config["ready"] or not payload.get("_writer") or _key(writer) == _key(model):
         return review
-    transcript = [dict(id=m.id, time=m.iso, role=m.role, text=m.content, scene=m.delivery.get("scene", ""),
-                       channel=m.delivery.get("actual_channel", "")) for m in batch]
+    transcript = _transcript(batch)
     if sum(len(m.content) for m in batch) > 16000:
         return dict(review, reason="原文过长，未截断核验")
     timeout = config["timeout"]
     try:
         detect = store is not None and config["later"] and any(
             m.role == "user" and _CHANGE.search(m.content) for m in batch)
-        blind = await _call(models, model, _BLIND + (_LATER if detect else ""), transcript,
-                            review, "evidence", timeout)
+        blind = None
+        if plan and plan["model"] == model:
+            review["calls"].extend(plan["calls"])
+            if plan.get("error"):
+                return dict(review, reason=f"话题与证据核验未完成（{plan['error']}）")
+            if "splitAt" in plan:
+                review["splitAt"] = plan["splitAt"]
+            elif config["topics"]:
+                blind = plan["blind"]
+        if blind is None:
+            blind = await _call(models, model, _BLIND + (_LATER if detect else ""), transcript,
+                                review, "evidence", timeout)
         segments, evidence = _support(batch, blind)
         review.update(segments=segments, evidence=evidence, reason="证据不足或存在冲突")
         later = _prior(store, batch, blind.get("later")) if detect else None
         data = dict(messages=transcript, evidence=evidence, summary=review["before"])
-        decision = await _call(models, model, _COMPARE, data, review, "check", timeout) if evidence else {}
+        instruction = _COMPARE
+        candidates = _candidates(batch, payload, review["facts"])
+        if candidates:
+            data["candidates"] = candidates
+            instruction += _DERIVED
+        decision = await _call(models, model, instruction, data, review, "check", timeout) if evidence else {}
+        review["decision"] = decision.get("decision")
         reason = _trigger(config, payload, transcript, decision, later, evidence)
         judge = decision
         if reason and config["expert"]:
@@ -238,7 +345,6 @@ async def examine(models, batch, summary, payload, *, store=None):
             if not config["expertReady"] or _key(config["expert"]) == _key(writer):
                 return dict(review, reason="复核模型与归纳或初核相同")
             # Do not prime the independent judge with the initial verdict or proposed rewrite.
-            instruction = _COMPARE
             if later:
                 data["earlier"] = dict(id=later["priorId"], date=later["date"], text=later["original"])
                 instruction += (
@@ -255,6 +361,10 @@ async def examine(models, batch, summary, payload, *, store=None):
                     and policy(models) == config):
                 later.pop("original")
                 review["later"] = later
+        if candidates:
+            accepted = _supported(decision) & _supported(judge)
+            review["supported"] = [item["key"] for item in candidates if item["key"] in accepted]
+            review["checkedCandidates"] = len(candidates)
         if detect and not review.get("later") and (later or blind.get("later")):
             review["reason"] = ("同一事件的新旧说法未获两次确认，未关联" if later
                                 else "原话未能唯一指向可核对的旧包，未关联")
@@ -272,7 +382,7 @@ async def examine(models, batch, summary, payload, *, store=None):
                 if decision.get("decision") == "correct":
                     _correction(batch, first, decision, payload)
                 agree = first.get("after") == review["after"] and first.get("source") == review["source"]
-                if not agree and decision.get("decision") != "uncertain":
+                if not agree:
                     review["reason"] = "两次判断不一致，保留建议"
                 elif config["mode"] == "auto" and policy(models) == config:
                     review["status"] = "applied"

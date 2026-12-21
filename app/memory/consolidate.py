@@ -258,6 +258,12 @@ class Consolidator:
 
         report = ConsolidationReport(messages_consumed=len(batch))
         try:
+            from app.memory.summary_review import plan_topics
+
+            plan = await plan_topics(self.models, batch) if pending is None else None
+            if plan and plan.get("cut"):
+                batch = self._queue_topics(batch, plan["cut"])
+                report.messages_consumed = len(batch)
             payload = await self._ask_model(batch)
         except Exception as exc:
             detail = exc.diagnostic() if isinstance(exc, LLMError) else str(exc)
@@ -270,7 +276,7 @@ class Consolidator:
             return report
 
         try:
-            await self._persist(batch, payload, report)
+            await self._persist(batch, payload, report, plan=plan)
         except Exception as exc:
             report.error = f"写入失败 {type(exc).__name__}: {exc}"
             self.stats["failures"] += 1
@@ -287,6 +293,24 @@ class Consolidator:
             **{"标题": " / ".join(report.titles[:3]), "消息区间": f"{batch[0].iso} ~ {batch[-1].iso}"},
         )
         return report
+
+    def _queue_topics(self, batch, cut):
+        """Replace the uncommitted window with two durable jobs before either can be archived."""
+        world = self.store.world_id
+        left, right = batch[:cut], batch[cut:]
+        with self.store.db.write() as db:
+            left_key = batch_identity(world, left)
+            changed = db.execute(
+                "UPDATE consolidation_batches SET batch_id=?, input_hash=?, source_ids=? "
+                "WHERE batch_id=? AND world_id=? AND status='pending' AND episode_id IS NULL",
+                (left_key, left_key, json.dumps([m.id for m in left]),
+                 batch_identity(world, batch), world))
+            if changed.rowcount != 1:
+                raise ValueError("归纳窗口已变化，未拆分")
+            key = batch_identity(world, right)
+            db.execute("INSERT INTO consolidation_batches(batch_id,world_id,source_ids,input_hash) VALUES(?,?,?,?)",
+                       (key, world, json.dumps([m.id for m in right]), key))
+        return left
 
     def _remember_report(self, report: ConsolidationReport, *, retry_seconds: int = 0) -> None:
         self.last_report = report
@@ -403,7 +427,7 @@ class Consolidator:
 
     # ------------------------------------------------------------------ 写入
     async def _persist(
-        self, batch: list[StoredMessage], payload: dict[str, Any], report: ConsolidationReport
+        self, batch: list[StoredMessage], payload: dict[str, Any], report: ConsolidationReport, *, plan=None
     ) -> None:
         episode_data = payload.get("episode") or {}
         fact_rows = payload.get("facts") or []
@@ -418,20 +442,33 @@ class Consolidator:
         if not summary:
             summary = T.truncate("；".join(m.content for m in batch[-4:]), 400)
 
-        from app.memory.summary_review import examine, persist_review
+        from app.memory.summary_review import evidence_only, examine, persist_review, policy
 
-        review = await examine(self.models, batch, summary, payload, store=self.store)
+        cfg = policy(self.models)
+        review = await examine(self.models, batch, summary, payload, store=self.store, plan=plan)
         if review and review["status"] == "applied":
             summary = review["after"]
 
-        # Private experience never enters the factual prompt, raw archive or embedding.
-        thoughts = await experience.compose(self.models, summary, experience.notes_for_batch(self.store, batch))
+        # Keep an unverified draft out of the graph, profile, plans, vectors and private reflections.
+        held = review and cfg["mode"] == "auto" and review["status"] in {"pending", "suggested"}
+        if held:
+            review.update(held=True, draftTitle=title)
+            title = f"待核对话 · {first.iso[11:16]}"
+            summary = evidence_only(batch, review)
+            episode_data = {"importance": 0.2}
+            fact_rows, claim_rows, payload = [], [], {}
+            thoughts = ""
+        else:
+            thoughts = await experience.compose(self.models, summary, experience.notes_for_batch(self.store, batch))
 
         # 先把文本攒起来，统一做一次 embedding（一次 API 调用而不是 N 次）
-        embed_texts = [f"{title} {summary}"]
-        for row in fact_rows:
-            if isinstance(row, dict) and row.get("text"):
-                embed_texts.append(str(row["text"]))
+        if review:
+            allowed = {(f["text"], f["quote"]) for i, f in enumerate(review["facts"])
+                       if cfg["mode"] != "auto" or f"fact{i}" in review.get("supported", [])}
+            fact_rows = [row for row in fact_rows[:8] if isinstance(row, dict)
+                         and (str(row.get("text") or "").strip(), str(row.get("evidenceQuote") or "").strip()) in allowed]
+        fact_rows = [row for row in fact_rows[:8] if isinstance(row, dict) and str(row.get("text") or "").strip()]
+        embed_texts = [f"{title} {summary}", *(str(row["text"]) for row in fact_rows)]
         vectors = await self._embed(embed_texts)
 
         identity = batch_identity(self.store.world_id, batch)
@@ -464,13 +501,8 @@ class Consolidator:
                                          delivery_metadata(r["meta_json"])) for r in rows]
                 if batch_identity(self.store.world_id, current) != identity:
                     raise ValueError("核验期间原话有变化，未提交旧批次")
-                if review["status"] == "applied":
-                    from app.memory.summary_review import policy
-
-                    active = policy(self.models)
-                    if (active["mode"] != "auto" or active["model"] != review["model"]
-                            or active["expert"] != review.get("expert", "")):
-                        raise ValueError("核验设置已变化，将按最新设置重试")
+                if policy(self.models) != cfg:
+                    raise ValueError("核验设置已变化，将按最新设置重试")
             importance = _clamp(episode_data.get("importance"), 0.5)
             elements = episode_data.get("event_elements")
             episode_id = self.store.add_episode(
@@ -501,11 +533,8 @@ class Consolidator:
                 ),
             )
             if review:
-                from app.memory.summary_review import policy
-
-                latest = policy(self.models)
-                activate = (latest["mode"] == "auto" and latest["later"] and latest["expertReady"]
-                            and latest["expert"] == review.get("expert") and latest["model"] == review["model"])
+                activate = (cfg["mode"] == "auto" and cfg["later"] and cfg["expertReady"]
+                            and cfg["expert"] == review.get("expert") and cfg["model"] == review["model"])
                 persist_review(self.store, episode_id, review, batch, activate_link=activate)
             self.stats["episodes"] += 1
             report.episode_id = episode_id
@@ -514,18 +543,10 @@ class Consolidator:
             from app.memory.hygiene import explicit_statement, factual, unsupported_home
 
             original = "。".join(m.content for m in batch if m.role == "user")
-            vector_offset = 1
-            for row in fact_rows[:8]:
-                if not isinstance(row, dict):
-                    continue
-                text = str(row.get("text") or "").strip()
-                if not text:
-                    continue
+            for vector_offset, row in enumerate(fact_rows, 1):
+                text = str(row["text"]).strip()
                 vector = vectors[vector_offset] if vectors and vector_offset < len(vectors) else None
-                vector_offset += 1
                 quote = str(row.get("evidenceQuote") or "").strip()
-                if review and not any(f["text"] == text and f["quote"] == quote for f in review["facts"]):
-                    continue
                 if unsupported_home(text, original) or (quote and not factual(original, quote)):
                     continue
                 if any(
@@ -553,7 +574,9 @@ class Consolidator:
 
             batch_id = f"compression|{day}|{episode_id}"
             user_evidence = [m.content for m in batch if m.role == "user"]
-            for row in claim_rows[:6]:
+            for i, row in enumerate(claim_rows[:6]):
+                if review and cfg["mode"] == "auto" and f"claim{i}" not in review.get("supported", []):
+                    continue
                 if not isinstance(row, dict):
                     continue
                 text = str(row.get("text") or "").strip()

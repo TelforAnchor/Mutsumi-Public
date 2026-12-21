@@ -228,17 +228,24 @@ class ProfileStore:
                 ),
                 None,
             )
-            if message_id is not None and (not multi or not explicit):
+            if message_id is not None and (not multi or not explicit or same):
                 prior = self.db.query_one(
-                    "SELECT c.claim_id FROM memory_sources s JOIN claims c ON c.id=cast(s.item_id as integer) AND c.world_id=s.world_id WHERE s.kind='claim' AND s.world_id=? AND s.message_id=? AND c.slot_key=?",
-                    (self.world_id, message_id, slot_key),
+                    "SELECT c.claim_id FROM memory_sources s JOIN claims c ON c.id=cast(s.item_id as integer) "
+                    "AND c.world_id=s.world_id WHERE s.kind='claim' AND s.world_id=? AND s.message_id=? "
+                    "AND c.slot_key=? AND (?=0 OR c.text=?)",
+                    (self.world_id, message_id, slot_key, int(multi and explicit), cleaned),
                 )
                 if prior:
                     return ClaimOutcome(claim_id=prior[0], action="unchanged", claim=self.get_claim(prior[0]))
+            conflicts = [r for r in rows if not multi and r != same and visible_for_prompt(r, stamp)
+                         and (r["status"] == STATUS_CONFIRMED or r["pinned"])]
+            if any(r["pinned"] for r in conflicts):
+                # A later statement needs manual resolution before displacing a pinned value.
+                explicit = False
             claim_id = same["claim_id"] if same else T.new_id("claim")
             replaced = ""
             for r in rows:
-                if multi or r == same or (not explicit and (same or r["status"] == "confirmed")):
+                if multi or r == same or r["pinned"] or (not explicit and (same or r["status"] == "confirmed")):
                     continue
                 replaced = replaced or r["claim_id"]
                 revise(
@@ -257,7 +264,9 @@ class ProfileStore:
             if same:
                 key = same["id"]
                 support = same["support_score"] + 1
-                promote = same["status"] == "candidate" and (explicit or support >= REINFORCE_THRESHOLD)
+                promote = same["status"] == "candidate" and (
+                    explicit or (not conflicts and not same["dispute_score"] and support >= REINFORCE_THRESHOLD)
+                )
                 bounds.update(last_seen=now, support_score=support)
                 if same["valid_from"] is not None:
                     bounds["valid_from"] = same["valid_from"]
@@ -391,13 +400,13 @@ class ProfileStore:
         return self._row_to_claim(row) if row else None
 
     def _active_claim_for_slot(self, category: str, slot_key: str, persona_scope: str) -> Claim | None:
-        row = self.db.query_one(
-            "SELECT * FROM claims WHERE world_id = ? AND category = ? AND slot_key = ?"
-            " AND persona_scope = ? AND status IN ('confirmed','candidate')"
-            " ORDER BY pinned DESC, last_seen DESC LIMIT 1",
-            (self.world_id, category, slot_key, persona_scope),
+        rows = self.db.query(
+            "SELECT * FROM claims WHERE world_id=? AND category=? AND (slot_key=? OR canonical_slot=?)"
+            " AND persona_scope=? AND status='confirmed' ORDER BY pinned DESC, last_seen DESC",
+            (self.world_id, category, slot_key, canonical(slot_key, category), persona_scope),
         )
-        return self._row_to_claim(row) if row else None
+        now = epoch()
+        return next((self._row_to_claim(r) for r in rows if visible_for_prompt(r, now)), None)
 
     def evidence_for(self, claim_id: str, limit: int = 20) -> list[Evidence]:
         rows = self.db.query(
@@ -600,7 +609,7 @@ class ProfileStore:
                 evidence_kind="compression",
                 batch_id=batch_id,
             )
-            if not outcome.claim_id:
+            if not outcome.claim_id or (outcome.claim and outcome.claim.dispute_score):
                 continue
             self._manual(
                 outcome.claim_id, dict(status=STATUS_CONFIRMED, confirmed_reason="promoted_from_candidates")
