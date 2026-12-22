@@ -375,7 +375,7 @@ final class Peer {
             throw new InvalidInput("单条消息最多 100000 字，请分开发送");
         }
     }
-    private void markSendFailed(String id) {
+    void markSendFailed(String id) {
         db.execSQL("UPDATE journal SET state=? WHERE id=? AND local=1 AND state='queued'",
             new Object[]{SEND_FAILED, id});
     }
@@ -693,6 +693,8 @@ final class Peer {
             if (revision == avatarUploadRevision) saveAvatarVersions(status.optJSONObject("avatars"));
         }
         String presence = status.optString("presence", "");
+        String glance = status.optString("outward", "");
+        if (!glance.equals(pref.getString("outward", ""))) pref.edit().putString("outward",glance).apply();
         if (!presence.equals(pref.getString("livePresence", ""))) {
             pref.edit().putString("livePresence", presence).apply();
         }

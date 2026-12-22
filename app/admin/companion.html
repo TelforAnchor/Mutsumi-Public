@@ -850,6 +850,21 @@ input[type="checkbox"] {
   .bubble { max-width: min(90%, calc(100% - 69px)); }
 }
 </style>
+<style>
+#encounter:not([hidden]){display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+#encounter button,#positionOps button{padding:5px 10px;font-size:13px;border-radius:13px}
+#outwardLine{flex:1 1 12em;line-height:1.6;font-size:13px;opacity:.84;overflow-wrap:anywhere}
+#encounterDialog{width:min(410px,88vw);padding:20px;border-radius:18px}
+#encounterDialog textarea{width:100%;margin:12px 0;min-height:88px;padding:10px;border-radius:10px}
+#positionOps{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+#positionOps[hidden]{display:none}
+.encounter-line{font-size:14px;text-align:center;opacity:.85;line-height:1.8;max-width:82%;margin:9px auto;overflow-wrap:anywhere}
+@media(max-width:580px){
+  #outwardLine{flex-basis:100%}
+  #encounter button{flex:1}
+}
+#encounterText[hidden]{display:none}
+</style>
 </head>
 <body>
 <main>
@@ -916,10 +931,26 @@ input[type="checkbox"] {
       <div id="momentsFeed"></div>
     </div>
   </section>
+  <dialog id="encounterDialog">
+    <strong id="encounterLabel"></strong>
+    <div id="positionOps" hidden>
+      <button data-op="visit">去找她</button><button data-op="near">坐到身旁</button>
+      <button data-op="away">暂时离开</button><button data-op="back">回到身边</button>
+      <button data-op="leave">已分开</button><button data-op="wake">叫醒她</button>
+    </div>
+    <textarea id="encounterText" maxlength="600" rows="3"></textarea>
+    <div><button id="cancelEncounter">取消</button> <button class="primary" id="applyEncounter"></button></div>
+    <small role="status" id="encounterError"></small>
+  </dialog>
   <footer id="chatComposer">
     <div class="composer">
       <div id="quotePreview" class="composer-preview" hidden></div>
       <div id="picturePreview" class="composer-preview" hidden></div>
+      <div id="encounter" hidden>
+        <span id="outwardLine"></span>
+        <button data-kind="action">动作</button><button data-kind="observe">观察</button>
+        <button data-kind="position">位置</button><button data-kind="thought">内心</button>
+      </div>
       <textarea id="draft" rows="2" maxlength="32000" placeholder="说点什么，或粘贴图片…（Enter 发送，Shift+Enter 换行）"></textarea>
       <div class="composer-bar">
         <div class="composer-tools">
@@ -1094,6 +1125,7 @@ function syncPresence(presence) {
   const wasShown = showStage();
   livePresence = presence;
   scene = filterMode === "all" ? (livePresence || latestScene || "remote") : filterMode;
+  el("encounter").hidden = scene !== "together";
   if (showStage() !== wasShown) void mountStage();
 }
 
@@ -1943,6 +1975,15 @@ function assistantText(body) {
 
 function message(event, date, today) {
   const body = event.body, mine = body.role === "user";
+  if (body.interaction || body.source === "scene_result") {
+    const label = body.interaction === "observe" ? "观察 · " : body.interaction === "action" ? "动作 · " : "位置 · ";
+    const line = node("div","encounter-line"), foot = node("span"), badge = node("small");
+    const value = (mine ? label : "") + body.text, caption = node("span","",value);
+    foot.append(badge); line.append(caption,foot);
+    const row = {line,foot,badge,searchable:[[caption,value]],bubble:line};
+    updateMessageState(row,event.state);
+    return row;
+  }
   const together = recordedScene(body) === "together";
   const line = node("div", "bubble-line" + (mine ? " mine" : ""));
   const bubble = node("article", "bubble" + (mine ? " mine" : ""));
@@ -2084,9 +2125,13 @@ async function refresh() {
       const previous = rows.get(event.id);
       rows.set(event.id, event);
       if (!previous) {
-        if (primed) syncPresence(recordedScene(event.body));
-        latestScene = recordedScene(event.body);
-        if (primed && showStage() && event.body.role === "assistant") {
+        const ambient = event.body.interaction || event.body.source === "scene_result";
+        if (primed && event.body.source === "scene_result") void refreshLife().catch(() => {});
+        if (!ambient) {
+          if (primed) syncPresence(recordedScene(event.body));
+          latestScene = recordedScene(event.body);
+        }
+        if (!ambient && primed && showStage() && event.body.role === "assistant") {
           reactOnStage({kind: "reply", action: event.body.cue?.action, ...event.body.reaction});
         }
         appendMessage(fragment, event, today);
@@ -2168,6 +2213,8 @@ function renderLife({current, day_theme, timeline, phases = []}) {
   const place = current?.location;
   const presence = current?.presence || current?.scene;
   syncPresence(presence);
+  el("outwardLine").textContent = presence === "together"
+    ? [current.proximity, current.outward || current.activity].filter(Boolean).join(" · ") : "还没碰面 · 可在位置确认抵达";
   el("lifeSummary").title = [current?.co_location, current?.scene_note].filter(Boolean).join(" · ");
   const summary = [presence === "together" ? "同处" : presence === "remote" ? "隔屏" : "",
     place, lifeAvailability[current?.availability], current?.activity].filter(Boolean).join(" · ");
@@ -2723,6 +2770,39 @@ if (recoveredInput) {
     label: recoveredInput.original ? "合照" : "照片",
   }, false);
 }
+let encounterKind = "", privateThought = "", encounterBusy = false;
+const panel = el("encounterDialog"), encounterText = el("encounterText");
+el("encounter").onclick = e => {
+  const kind = e.target.dataset.kind;
+  if (!kind || encounterBusy) return;
+  encounterKind = kind;
+  el("encounterLabel").textContent = kind === "thought" ? "内心 · 只留在本页，不发送" : e.target.textContent;
+  encounterText.value = kind === "thought" ? privateThought : "";
+  encounterText.placeholder = kind === "action" ? "递给她一杯水，或（递过水）喝一点？" : kind === "observe" ? "留空看看此刻的她" : "离开本页后清除";
+  encounterText.hidden = el("applyEncounter").hidden = kind === "position";
+  el("positionOps").hidden = kind !== "position";
+  el("applyEncounter").textContent = kind === "thought" ? "仅本页保留" : e.target.textContent;
+  el("encounterError").textContent = "";
+  panel.showModal();
+};
+el("cancelEncounter").onclick = () => panel.close();
+panel.onclose = () => {encounterText.value = "";};
+async function submitEncounter(kind, text) {
+  if (encounterBusy) return;
+  if (kind === "thought") { privateThought = text; panel.close(); return; }
+  if (scene !== "together") {panel.close(); return;}
+  if (!text && kind !== "observe") {el("encounterError").textContent = "请先填写动作"; return;}
+  encounterBusy = true;
+  try {
+    const result = await api("input","POST",{id:crypto.randomUUID(),scene:"together",interaction:kind,text:text || "看看她",at:Math.floor(Date.now()/1000)});
+    if (!result.ok && !result.queuedLocal) throw Error("本次操作尚未确认");
+    panel.close();
+    void refresh();
+  } catch(err) {el("encounterError").textContent = err.message;}
+  finally {encounterBusy = false;}
+}
+el("positionOps").onclick = e => {if (e.target.dataset.op) void submitEncounter(e.target.dataset.op,e.target.textContent);};
+el("applyEncounter").onclick = () => submitEncounter(encounterKind,encounterText.value.trim());
 action("send", async () => {
   const draft = el("draft"), value = draft.value, text = value.trim();
   const quote = activeQuote, picture = stagedPicture, targetScene = inputScene();

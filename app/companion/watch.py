@@ -302,6 +302,8 @@ class CompanionWatchService:
     async def tick(self, *, force=False):
         if not self.screen_permitted():
             return "实时陪伴未开启"
+        if self.clock.moment().is_sleeping:
+            return "已经入睡，暂停采集"
         if self._running or self.context._game_running:
             return "上一轮观察尚未完成"
         now = self.clock.now()
@@ -317,7 +319,7 @@ class CompanionWatchService:
                                cfg["activity"], cfg["title"])
 
         def valid():
-            return (self.screen_permitted() and revision == self._revision
+            return (self.screen_permitted() and not self.clock.moment().is_sleeping and revision == self._revision
                     and generation == getattr(self.remote_bridge, "generation", 0))
 
         meaningful = False
@@ -372,7 +374,10 @@ class CompanionWatchService:
         finally:
             obs.total_ms = round((time.monotonic() - started) * 1000)
             self._running = False
-        if valid():
+        if valid() and not self.clock.moment().is_sleeping:
+            if meaningful:
+                from app.core.rest import signal
+                signal(self.clock, cfg["activity"])
             self._record(obs, meaningful)
         return obs.reason
 

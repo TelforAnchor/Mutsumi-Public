@@ -67,7 +67,7 @@ def _portable_objects(state: dict) -> list[str]:
 def _closed(state: dict, at: datetime, reason: str) -> dict:
     binding = state.get("binding") or {}
     note = "已经分开，转为线上联系。" if reason == "user_departure" else "日程已变，转为线上联系。"
-    return {"scene_note": note, "scene": "remote", "presence": "remote", "co_location": "", "scene_phase": "",
+    return {"proximity": "", "scene_note": note, "scene": "remote", "presence": "remote", "co_location": "", "scene_phase": "",
             "location": "", "activity_location": "", "ongoing_action": "", "farewell_at": "",
             "scene_quote": "", "scene_confirmed_at": "",
             "scene_source": reason, "binding": {**binding, "active": False,
@@ -95,7 +95,7 @@ def resolve_scene(stack: Any, now: datetime, key: str, location: str,
             moved = (field == "web_override" and place and started and any(
                 other and not same_place(place, other) for _, other in boundaries(started)
             ))
-            if expired or moved:
+            if expired or (moved and not layer.get("locked")):
                 changes[field] = None
             continue
         binding = dict(layer.get("binding") or {})
@@ -115,18 +115,23 @@ def resolve_scene(stack: Any, now: datetime, key: str, location: str,
             end, reason = _time(layer.get("until"), now) or now, "override_ended"
         else:
             farewell = _time(layer.get("farewell_at"), now)
-            for at, scheduled_place in boundaries(start):
+            night = getattr(getattr(stack, "clock", None), "night", None)
+            continuing = night and night.status(now).get("extended")
+            for at, scheduled_place in (() if layer.get("locked") else boundaries(start)):
                 if farewell and farewell.date() < at.date():
                     end, reason = at, "overnight_farewell"
                     break
+                if continuing and night.status(at).get("extended") and area(place) == area(scheduled_place or "") == "home":
+                    continue
                 if scheduled_place and not same_place(place, scheduled_place):
                     end = at
                     break
-            if (end is None and ((binding.get("phase") and binding["phase"] != key) or (start.date() < now.date() and key != "manual"))
-                    and location and not same_place(place, location)):
+            if (not layer.get("locked") and end is None and ((binding.get("phase") and binding["phase"] != key) or (start.date() < now.date() and key != "manual"))
+                    and location and not same_place(place, location)
+                    and not (continuing and area(place) == area(location) == "home")):
                 end = now
         farewell = _time(layer.get("farewell_at"), now)
-        if end is None and farewell and farewell.date() < now.date():
+        if not layer.get("locked") and end is None and farewell and farewell.date() < now.date():
             end, reason = now, "overnight_farewell"
         if end is None:
             patch = {"binding": binding, "presence": "together", "co_location": place}
@@ -185,7 +190,7 @@ def user_evidence(stack: Any, role: Any, *, text: str, conversation: str, source
         binding = state.get("binding") or {}
         if binding.get("active") and binding.get("conversation") not in (None, "", conversation):
             return None
-        if arrived and role.scene.get("scene_source") == "web":
+        if role.scene.get("locked") or (arrived and role.scene.get("scene_source") == "web"):
             return None
         previous = state.get("user_position") or {}
         if previous.get("conversation") == conversation and (_time(previous.get("at"), now) or received) > received:
@@ -222,7 +227,7 @@ def user_evidence(stack: Any, role: Any, *, text: str, conversation: str, source
             present_action = state.get("ongoing_action", "") if continuing else ""
             if not continuing:
                 binding = _binding(user_place, role, now, source=source, conversation=conversation, quote=evidence)
-            changes = {"scene_note": f"已在{user_place}碰面。", "scene": "together", "presence": "together", "co_location": user_place,
+            changes = {"proximity": "同处", "scene_note": f"已在{user_place}碰面。", "scene": "together", "presence": "together", "co_location": user_place,
                        "location": user_place, "scene_phase": role.key, "scene_source": "user_evidence",
                        "scene_confirmed_at": now.isoformat(), "scene_quote": evidence, "farewell_at": "",
                        "binding": binding, "objects": list(dict.fromkeys([*present_objects, *(objects or [])]))[:12],
@@ -261,7 +266,7 @@ def apply_director_scene(stack, role, proposal, *, text, conversation, source, r
                 or binding.get("active") and binding.get("conversation") not in (None, "", conversation)):
             return None
         event, place = proposal.event, proposal.location
-        if is_web and event == "arrived":
+        if is_web and (event == "arrived" or role.scene.get("locked")):
             return None
         expected = "remote" if event == "departed" else "together"
         if event == "none":
@@ -493,6 +498,8 @@ def commit_reply(stack: Any, base: Any, proposal: Any, now: datetime, *, convers
             stack.db.set_meta(ROLE_UPDATE_KEY, json.dumps(payload, ensure_ascii=False))
             stack.db.bump_revision()
             changed = True
+        if farewell and (night := getattr(getattr(stack, "clock", None), "night", None)):
+            night.signal(now, "rest")
         if farewell and shared_here and current.scene.get("scene_source") != "web":
             update(stack, {"farewell_at": current.now.isoformat()}, source="mutual_goodnight", now=current.now)
             changed = True

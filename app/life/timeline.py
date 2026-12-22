@@ -97,7 +97,8 @@ class RoleSnapshot:
     pace: dict = field(default_factory=dict)
 
     def public(self):
-        return {"as_of": self.now.isoformat(), "pace": self.pace, "phase_key": self.key,
+        return {"proximity": self.scene.get("proximity", ""), "outward": self.scene.get("outward", ""),
+                "rest": self.scene.get("rest", {}), "as_of": self.now.isoformat(), "pace": self.pace, "phase_key": self.key,
                 "plan_revision": plan_revision(self.plan), "event_cursor": self.event_cursor, "tone": self.tone, "activity": self.character.activity,
                 "location": self.character.location,
                 "scene": self.scene["scene"], "scene_source": self.scene.get("scene_source"),
@@ -209,6 +210,8 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
     role_update = json.loads(stack.db.get_meta(ROLE_UPDATE_KEY) or "{}")
     if role_update.get("key") != key or role_update.get("at", "") > now.isoformat():
         role_update = {}
+    night = getattr(getattr(stack, "clock", None), "night", None)
+    rest = night.status(now) if night else {}
     scene = resolve_scene(
         stack, now, key, state.location,
         lambda start: _boundaries(stack, start, now, plan, settings, schedule) if enabled else (),
@@ -228,6 +231,18 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
         state = replace(state, location=scene.get("co_location") or scene.get("location") or state.location)
     if scene.get("scene_source") == "web" and scene.get("activity"):
         state = replace(state, activity=scene["activity"])
+    if rest.get("asleep"):
+        availability = "sleeping"
+        state = replace(state, activity="睡眠", is_free=False)
+    elif rest.get("extended"):
+        availability = "free"
+        state = replace(state, activity=rest["activity"] or "睡前休息", is_free=True,
+                        location=scene.get("co_location") or rest["place"] or state.location)
+    elif (night and availability == "sleeping" and not (phase or {}).get("journey")
+          and not role_update and not any(t in state.activity for t in ("午睡", "睡午觉"))):
+        availability = "free"
+        state = replace(state, activity="休息", is_free=True)
+    scene["rest"] = rest
     slot = replace(slot, activity=state.activity, location=state.location, is_free=state.is_free)
     scene = {k: v for k, v in scene.items() if k not in {"history", "scene_quote", "daily_plan", "activity", "activity_location", "phase_key"}}
     scene.update(activity=state.activity, location=state.location, activity_location=state.location,
@@ -236,8 +251,12 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
     cursor = int(stack.db.scalar("SELECT COALESCE(MAX(id),0) FROM life_events") or 0)
     from app.life.pace import snapshot
     pace = snapshot(stack, settings, now, plan, phase, availability, persist=persist)
-    return RoleSnapshot(now, plan, phase, slot, key, state, scene, outward_tone(stack.db, now), cursor,
-                        availability, role_update, pace)
+    result = RoleSnapshot(now, plan, phase, slot, key, state, scene, outward_tone(stack.db, now), cursor,
+                          availability, role_update, pace)
+    if scene.get("presence") == "together":
+        from app.companion.encounter import outward
+        scene["outward"] = outward(stack, result)
+    return result
 
 
 def settle(stack, at, *, schedule=None, settings=None, record_events=True, resolved=None):

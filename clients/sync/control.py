@@ -138,6 +138,8 @@ class Control:
             received = []
             for row in db.execute("SELECT id,body,received_at FROM events WHERE state='queued' ORDER BY seq"):
                 body = json.loads(row["body"])
+                if items and (body.get("interaction") or items[0][1].get("interaction")):
+                    break
                 if items and (body.get("scene", "remote") != items[0][1].get("scene", "remote")
                               or body.get("source", "companion") != items[0][1].get("source", "companion")):
                     break
@@ -146,7 +148,7 @@ class Control:
             if not items:
                 return None
             # Preserve queue order and handshake gate. Only a ready microphone batch skips typing delay.
-            if debounce_seconds > 0 and not (instant_ptt and items[0][1].get("source") == "companion_ptt"):
+            if debounce_seconds > 0 and not items[0][1].get("interaction") and not (instant_ptt and items[0][1].get("source") == "companion_ptt"):
                 now = time.time() if now is None else now
                 if max_wait is None:
                     max_wait = max(debounce_seconds * 2.5, debounce_seconds + 15.0)

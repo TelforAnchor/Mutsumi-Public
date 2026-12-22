@@ -349,6 +349,15 @@ class AppContext:
             return
 
         try:
+            night = getattr(self.clock, "night", None)
+            if night and (not message.companion_meta.get("face_action") or message.companion_meta.get("spoken")):
+                # A last line may spend a few seconds in the typing batch across midnight.
+                now = self.clock.now()
+                received = datetime.fromtimestamp(message.timestamp, self.clock.tz) if message.timestamp else now
+                if 0 <= (now - received).total_seconds() < 90 and not night.status(received)["asleep"]:
+                    role = self.memory.role_snapshot(received)
+                    night.signal(received, "talk", place=role.character.location,
+                                 tired=role.pace.get("energy") == "疲惫")
             self.life.tick()
         except Exception:
             log.exception("入站前同步生活状态失败，继续正常回复")
@@ -1051,6 +1060,7 @@ class AppContext:
             "cooldowns": self.cooldown.snapshot(),
             "now": moment.short_line(),
             "sleeping": moment.is_sleeping,
+            "rest": self.clock.night.status(moment.dt) if getattr(self.clock, "night", None) else {},
             "resources": self.resource_status(),
             "watch": self.watch.summary(),
         }

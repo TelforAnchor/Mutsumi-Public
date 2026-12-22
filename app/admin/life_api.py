@@ -54,6 +54,7 @@ class CompanionEdit(BaseModel):
     location: str = Field(default="", max_length=120)
     revision: int = Field(ge=0)
     minutes: int = Field(default=120, ge=5, le=1440)
+    policy: Literal["instant", "locked", "legacy"] = "legacy"
 
 
 class SceneRevision(BaseModel):
@@ -72,6 +73,24 @@ async def companion_scene(context: Ctx, payload: CompanionEdit, world: str = Que
     try:
         override = {"scene": payload.scene, "location": payload.location,
                     "until": (now + timedelta(minutes=payload.minutes)).isoformat()}
+        if payload.policy == "instant":
+            from app.companion.state import _binding, _closed, snapshot
+            role = stack.role_snapshot(now)
+            patch = _closed(snapshot(stack), now, "correction")
+            patch.update(scene=payload.scene, location=payload.location, web_override=None,
+                         scene_note="", user_position={}, scene_source="correction")
+            if payload.scene == "together":
+                place = payload.location.strip() or role.character.location
+                owner = context.access.owner()
+                patch.update(co_location=place, presence="together", proximity="同处", scene_confirmed_at=now.isoformat(),
+                             binding=_binding(place, role, now, source="correction",
+                                              conversation=owner.key if owner else "", quote="即时修正"))
+            return update(stack, patch, source="correction", now=now, expected_revision=payload.revision)
+        if payload.policy == "locked":
+            place = payload.location.strip() or stack.role_snapshot(now).character.location
+            override.update(locked=True, location=place, proximity="同处" if payload.scene == "together" else "",
+                            co_location=place if payload.scene == "together" else "", scene_note="", farewell_at="",
+                            binding={"active": payload.scene == "together", "location": place, "started_at": now.isoformat()})
         return update(stack, {"web_override": override}, source="web", now=now, expected_revision=payload.revision)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

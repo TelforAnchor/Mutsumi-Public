@@ -777,7 +777,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("bubble_gap_max_ms", "气泡间隔最大(ms)", type="number", minimum=0, maximum=10000),
             ConfigField("debounce_seconds", "消息合并等待(秒)", type="float", minimum=0.0, maximum=15.0,
                         hint="他连发几条时，等这么久再一起回。0 = 不合并。"),
-            ConfigField("sleep_start", "睡眠开始", type="time"),
+            ConfigField("sleep_start", "通常就寝时间", type="time"),
+            ConfigField("night_grace_minutes", "交谈或陪看最多推迟入睡（分钟，0 为到点睡）", type="number", minimum=0, maximum=180),
             ConfigField("sleep_end", "睡眠结束", type="time",
                         hint="睡眠期间静默保存来信，醒后按收到顺序读取并回复。"),
             ConfigField("daily_send_limit", "全局每日发送上限", type="number", minimum=10, maximum=5000,
@@ -1112,6 +1113,7 @@ class Settings(BaseSettings):
 
     # ------------------------------------------------------------- 作息
     sleep_start: time = time(0, 30)
+    night_grace_minutes: int = Field(default=75, ge=0, le=180)
     sleep_end: time = time(7, 30)
     sleep_reply_enabled: bool = True
     sleep_reply_text: str = "（睦正在睡觉。）"

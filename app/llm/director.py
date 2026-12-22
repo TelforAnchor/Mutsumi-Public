@@ -69,6 +69,7 @@ class DirectorPlan:
     object_changes: list[dict] = field(default_factory=list)
     resume_question: str = ""
     answered_question: int = 0
+    noticed: str = ""
 
 
 _PLAN = TypeAdapter(DirectorPlan)
@@ -114,6 +115,8 @@ def parse_plan(raw: str) -> DirectorPlan:
         data.pop("resume_question", None)
     if type(data.get("answered_question")) is not int:
         data.pop("answered_question", None)
+    if not isinstance(data.get("noticed"), str) or len(data["noticed"]) > 56:
+        data.pop("noticed", None)
     changes = data.get("object_changes")
     if not isinstance(changes, list) or len(changes) > 2 or not all(isinstance(x, dict) for x in changes):
         data.pop("object_changes", None)
@@ -199,6 +202,9 @@ async def direct(models, settings, turn, **inputs):
     try:
         facts = objective(turn=turn, **inputs)
         rule = _RULE
+        if getattr(inputs["role"], "scene", {}).get("presence") == "together":
+            rule += ("\n同处时，若有细微、明确且值得稍后留意的线索，可在顶层 noticed 原样摘录本轮他的一小段原话。"
+                     "不推测情绪和动机，不安排回应。通常省略。")
         if "objects" in facts["working_card"]:
             from app.life.belongings import RULE as object_rule
             rule += object_rule

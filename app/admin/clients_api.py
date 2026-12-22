@@ -266,6 +266,7 @@ def force_pc_takeover(link=Depends(takeover_link)):
     return {key: state[key] for key in ("owner", "phase", "epoch")}
 
 class Input(BaseModel):
+    interaction: str | None = Field(default=None, max_length=16)
     id:UUID
     source: Literal["companion", "companion_ptt"] | None = None
     scene: Literal["remote", "together", "auto"] = "auto"

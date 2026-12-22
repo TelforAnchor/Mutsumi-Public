@@ -88,6 +88,8 @@ def _load(plan, minute_now, since):
 
 def snapshot(stack, settings, now, plan, phase, availability, *, persist=False):
     start, wake, night = _window(settings, now)
+    if getattr(getattr(stack, "clock", None), "night", None):
+        night = stack.clock.in_sleep_window(now)
     sleeping = night or availability == "sleeping"
     data = observe(stack, now, sleeping) if persist else json.loads(stack.db.get_meta(_key(stack)) or "{}")
     source = "作息估算" if wake else "未记录"

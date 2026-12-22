@@ -83,7 +83,9 @@ class MobileAgent {
             while(c.moveToNext()){String role=c.getString(0),text=c.getString(1);history.add(Peer.obj("role",role,"content",text));String key=role+"|"+text;seen.put(key,seen.getOrDefault(key,0)+1);}
         }
         try(Cursor c=peer.db.rawQuery("SELECT body,local FROM (SELECT rowid n,body,local FROM journal WHERE state='done' ORDER BY rowid DESC LIMIT ?) ORDER BY n",new String[]{Integer.toString(limit)})){
-            while(c.moveToNext()){JSONObject b=new JSONObject(c.getString(0));String role=b.getString("role"),text=MobileVisuals.remembered(b,b.getString("text")),key=role+"|"+text;
+            while(c.moveToNext()){JSONObject b=new JSONObject(c.getString(0));
+                if(b.has("interaction") || "scene_result".equals(b.optString("source"))) continue;
+                String role=b.getString("role"),text=MobileVisuals.remembered(b,b.getString("text")),key=role+"|"+text;
                 if(c.getInt(1)==0&&seen.getOrDefault(key,0)>0){seen.put(key,seen.get(key)-1);continue;}
                 history.add(Peer.obj("role",role,"content",modelInput(b,text)));}
         }

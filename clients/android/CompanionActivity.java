@@ -79,6 +79,9 @@ public final class CompanionActivity extends Activity {
     EditText draft;
     // "all" is only a history filter. Journal entries always carry a concrete scene.
     String scene = "all";
+    LinearLayout encounterBar;
+    TextView outwardLine;
+    String privateThought = "";
     private String latestScene = "remote";
     private String livePresence = "";
     volatile boolean started, closed;
@@ -240,6 +243,13 @@ public final class CompanionActivity extends Activity {
         String label = "all".equals(scene) ? destination + "发送" : "发送";
         if (!label.contentEquals(sendBtn.getText())) sendBtn.setText(label);
         sendBtn.setContentDescription("发送到" + destination);
+        if (encounterBar != null) {
+            boolean face = "together".equals(sendScene());
+            encounterBar.setVisibility(face ? View.VISIBLE : View.GONE);
+            String line = "together".equals(livePresence) ? peer.pref.getString("outward","") : "";
+            outwardLine.setText(line);
+            outwardLine.setVisibility(face && !line.isEmpty() ? View.VISIBLE : View.GONE);
+        }
     }
 
     void updateSceneTabs() {
@@ -560,6 +570,18 @@ public final class CompanionActivity extends Activity {
         toolStrip.addView(makePillButton("记忆核验", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("packets")), new LinearLayout.LayoutParams(chipLp));
         toolStrip.addView(makePillButton("手机闹钟", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> dayClock.show(true)), new LinearLayout.LayoutParams(chipLp));
 
+        outwardLine = new TextView(this);
+        outwardLine.setTextSize(13);
+        outwardLine.setTextColor(INK_SOFT);
+        outwardLine.setMaxLines(2);
+        composer.addView(outwardLine);
+        encounterBar = new LinearLayout(this);
+        String[] labels = {"动作", "观察", "位置", "内心"};
+        for (String label : labels) {
+            encounterBar.addView(makePillButton(label, null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 32,
+                    () -> encounterDialog(label)), new LinearLayout.LayoutParams(0,dp(34),1));
+        }
+        composer.addView(encounterBar, new LinearLayout.LayoutParams(-1,-2));
         quotePreview = composerPreview(composer);
         picturePreview = composerPreview(composer);
         LinearLayout inputRow = new LinearLayout(this);
@@ -1174,6 +1196,39 @@ public final class CompanionActivity extends Activity {
         }
     }
 
+    private void submitEncounter(String kind, String text) {
+        if (!"together".equals(sendScene())) { notice("请从主世界操作"); return; }
+        if (peer.pref.getBoolean("active", false)) { notice("现场操作需连接主控服务"); return; }
+        try {
+            peer.enqueueBody(Peer.obj("role","user","scene","together","interaction",kind,
+                    "text",text,"at",System.currentTimeMillis()/1000));
+            render();
+            scrollToBottom(true);
+        } catch(Exception e) { notice("现场操作未发送"); }
+    }
+
+    private void encounterDialog(String label) {
+        if ("位置".equals(label)) {
+            String[] choices = {"去找她","坐到身旁","暂时离开","回到身边","已分开","叫醒她"};
+            String[] keys = {"visit","near","away","back","leave","wake"};
+            new AlertDialog.Builder(this).setTitle("主世界 · 位置与互动")
+                    .setItems(choices, (d,i) -> submitEncounter(keys[i],choices[i])).show();
+            return;
+        }
+        boolean thought = "内心".equals(label), observe = "观察".equals(label);
+        EditText entry = new EditText(this);
+        entry.setHint(thought ? "只留在当前页面，不发送" : observe ? "留空看看此刻的她" : "递给她一杯水，或（递过水）喝一点？");
+        if (thought) entry.setText(privateThought);
+        entry.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(600)});
+        new AlertDialog.Builder(this).setTitle(label).setView(entry).setNegativeButton("取消",null)
+                .setPositiveButton(thought ? "仅本页保留" : label, (d,i) -> {
+                    String value = entry.getText().toString().trim();
+                    if (thought) { privateThought = value; return; }
+                    if (observe) submitEncounter("observe", value.isEmpty() ? "看看她" : value);
+                    else if (!value.isEmpty()) submitEncounter("action", value);
+                }).show();
+    }
+
     private void sendDraft() {
         String text = draft.getText().toString().trim();
         if (text.isEmpty() && stagedPicture.isEmpty()) return;
@@ -1751,6 +1806,24 @@ public final class CompanionActivity extends Activity {
         row.setLayoutParams(rowLp);
 
         String rawText = b.optString("text", "");
+        if (b.has("interaction") || "scene_result".equals(b.optString("source"))) {
+            TextView caption = new TextView(this);
+            caption.setTextColor(INK_SOFT);
+            caption.setGravity(Gravity.CENTER);
+            caption.setTextSize(14);
+            String kind = b.optString("interaction");
+            String prefix = mine ? ("observe".equals(kind) ? "观察 · " : "action".equals(kind) ? "动作 · " : "位置 · ") : "";
+            String status = Peer.SEND_FAILED.equals(rowState) ? "（未执行，需在线重试）" :
+                    "queued".equals(rowState) ? "（待处理）" : "interrupted".equals(rowState) ? "（未完成）" : "";
+            caption.setText(prefix + rawText + status);
+            row.setGravity(Gravity.CENTER);
+            row.addView(caption);
+            if (Peer.SEND_FAILED.equals(rowState)) caption.setOnClickListener(v -> {
+                peer.discardSendFailed(eventId);
+                render();
+            });
+            return row;
+        }
         JSONObject cueObj = b.optJSONObject("cue");
         String cueAction = cueObj != null ? cueObj.optString("action", "").trim() : "";
         String cueMood = cueObj != null ? cueObj.optString("mood", "").trim() : "";
@@ -2441,13 +2514,13 @@ public final class CompanionActivity extends Activity {
         updateDestination();
         renderAvatar();
         for (int i=items.size()-1;i>=0;i--) {
-            if ("assistant".equals(items.get(i).optString("role"))) { dayClock.received(ids.get(i)); break; }
+            if (!"scene_result".equals(items.get(i).optString("source")) && "assistant".equals(items.get(i).optString("role"))) { dayClock.received(ids.get(i)); break; }
         }
         // Trigger Live2D reaction when a new assistant message arrives in 主世界
         if ("together".equals(sendScene())) {
             for (int i = items.size() - 1; i >= 0; i--) {
                 JSONObject item = items.get(i);
-                if ("assistant".equals(item.optString("role")) && "together".equals(recordedScene(item))) {
+                if (!"scene_result".equals(item.optString("source")) && "assistant".equals(item.optString("role")) && "together".equals(recordedScene(item))) {
                     String aid = ids.get(i);
                     if (!aid.equals(lastReactedEventId)) {
                         boolean shouldReact = !lastReactedEventId.isEmpty();

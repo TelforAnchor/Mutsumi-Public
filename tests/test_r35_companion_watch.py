@@ -169,6 +169,12 @@ async def test_observe_without_interrupting(ctx, monkeypatch, reason):
         ctx.coordinator.plan = Mock(return_value=N(valid=lambda: False))
     else:
         ctx.settings.companion_watch_auto_speak = False
+    if reason == "sleep":
+        assert "暂停采集" in await ctx.watch.tick()
+        ctx.watch.remote_bridge.request.assert_not_called()
+        ctx.screen.vision.describe_bytes.assert_not_awaited()
+        assert not ctx.watch.status()["observations"]
+        return
     await ctx.watch.tick()
     assert latest(ctx)["decision"] == ("quiet" if reason == "mute" else "skipped_busy")
     assert latest(ctx)["visual"]

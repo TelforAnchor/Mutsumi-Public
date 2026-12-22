@@ -114,6 +114,12 @@ def check_event(event, *, completed=False):
     outgoing=ident.startswith("reply-") and state=="done"
     if str(UUID(ident.removeprefix("reply-")))!=ident.removeprefix("reply-") or body.get("role")!=("assistant" if outgoing else "user"):
         raise ValueError("会话编号与来源不匹配")
+    if "interaction" in body:
+        from app.companion.encounter import KINDS
+        if (not isinstance(body["interaction"], str) or body["interaction"] not in KINDS
+                or outgoing or body.get("scene") != "together"
+                or any(k in body for k in ("quote", "picture", "original", "media", "voice", "document"))):
+            raise ValueError("现场操作只能在主世界单独发送")
     text = body.get("text")
     voice = body.get("voice")
     cue = body.get("cue")
@@ -1004,6 +1010,8 @@ class Link:
                 presence = current.get("presence") or current.get("scene")
                 if presence in ("remote", "together"):
                     result["presence"] = presence
+                    result["outward"] = current.get("outward") or ""
+                    result["proximity"] = current.get("proximity") or ""
             if role == "client" and (notice := self.moments_notice()):
                 result["moments_notice"] = notice
             return result

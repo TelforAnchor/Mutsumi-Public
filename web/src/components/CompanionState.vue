@@ -5,7 +5,7 @@ import { useAsync } from '../useAsync'
 
 const { run, loading } = useAsync()
 const data = ref(null)
-const form = reactive({ scene: 'remote', location: '', revision: 0, minutes: 120 })
+const form = reactive({ scene: 'remote', location: '', revision: 0, minutes: 120, policy: 'instant' })
 const modes = [{ label: '隔着手机', value: 'remote' }, { label: '共同场景', value: 'together' },
   { label: '待确认', value: 'uncertain' }]
 const states = { pending: '等待', ready: '到了想起的时候', done: '已考虑', cancelled: '已取消' }
@@ -35,18 +35,28 @@ onMounted(load)
       <div class="scene-toolbar">
         <n-select v-model:value="form.scene" :options="modes" style="width: 150px" aria-label="相处方式" />
         <n-input v-model:value="form.location" placeholder="已成立的场景地点" style="width: 220px" />
-        <n-input-number v-model:value="form.minutes" :min="5" :max="1440" style="width: 122px" aria-label="有效分钟">
+        <n-select v-model:value="form.policy" style="width: 150px" aria-label="修正范围"
+          :options="[{value:'instant', label:'即时修正'}, {value:'locked', label:'持续覆盖'}]" />
+        <n-input-number v-if="form.policy === 'locked'" v-model:value="form.minutes" :min="5" :max="1440" style="width: 122px" aria-label="有效分钟">
           <template #suffix>分钟</template>
         </n-input-number>
         <n-button size="small" type="primary" secondary :loading="loading" @click="save">纠正场景</n-button>
         <n-button v-if="data.state.until" size="small" :loading="loading" @click="undo">撤销</n-button>
       </div>
+      <n-text depth="3">即时修正后可正常走动。持续覆盖期间，主世界的位置操作暂不生效。</n-text>
       <div class="scene-facts">
+        <span v-if="data.state.proximity" class="fact-chip">{{ data.state.proximity }}</span>
+        <span v-if="data.state.rest?.stage" class="fact-chip">{{ data.state.rest.stage }}</span>
+        <span v-if="data.state.outward" class="fact-chip">{{ data.state.outward }}</span>
         <span v-if="data.state.until" class="fact-chip">有效至 {{ new Date(data.state.until).toLocaleString() }}</span>
         <span v-if="data.schedule?.event" class="fact-chip">日程 · {{ data.schedule.event }}（{{ data.schedule.location }}）</span>
         <span class="fact-chip">回忆方式 · {{ { legacy: '原有召回', ondemand: '按需查阅', hybrid: '按需查阅与自然联想' }[data.memory_mode] }}</span>
         <span v-if="data.state.activity" class="fact-chip is-accent">{{ data.state.activity }} · {{ data.state.activity_location }}</span>
       </div>
+      <n-space style="margin: 10px 0">
+        <a href="/companion" target="_blank" rel="noopener">进入伴侣 · 主世界动作与观察</a>
+        <a href="#config?field=night_grace_minutes">作息与入睡设置</a>
+      </n-space>
       <div v-for="task in data.tasks" :key="task.id" class="task-row">
         <span>{{ new Date(task.at * 1000).toLocaleString() }} · {{ task.reason }}</span>
         <n-space align="center" size="small">

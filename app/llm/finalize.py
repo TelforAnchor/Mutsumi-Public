@@ -25,6 +25,10 @@ def finalize_reply(reply: CharacterReply, recent: list[str], *, limit: int) -> F
     action = sanitize_outgoing(candidate.action)
     last_action = next((previous for line in reversed(recent)
                         if (previous := split_action_and_speech(line)[0])), "")
+    if action and not candidate.spoken_bubbles() and not candidate.wants_sticker:
+        # A second nod may answer a different question. There is no speech to deduplicate.
+        candidate = replace(candidate, action=action, text="", bubbles=[])
+        return FinalReply(candidate, candidate.outgoing_bubbles(), False, False)
     if action and action == last_action:
         action = ""
     candidate = replace(candidate, action=action)

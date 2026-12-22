@@ -930,5 +930,7 @@ def build(
         backup=backup,
         scheduler=scheduler,
     )
+    from app.core.rest import Night
+    clock.night = Night(clock, db)
     stack.install_jobs()
     return stack

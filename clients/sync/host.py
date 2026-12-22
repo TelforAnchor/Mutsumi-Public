@@ -461,6 +461,35 @@ class HostedChannels:
             meta = {"scene_mode": items[0][1].get("scene_mode"), "client_id": ids[-1], "batch_ids": ids, "scene": scene, "source": "companion"}
             if items[0][1].get("source") == "companion_ptt":
                 meta["source"] = "companion_ptt"
+            if kind := items[0][1].get("interaction"):
+                from app.companion.encounter import receive
+                from app.life.timeline import settle
+
+                body = items[0][1]
+                try:
+                    async with self.ctx._dialog_lock:
+                        stack = self.ctx.memory.for_world(owner.world_id)
+                        settle(stack, self.ctx.clock.now())
+                        if abs(self.ctx.clock.now().timestamp() - body["at"]) > 180:
+                            note = "现场操作已过期，没有改变此刻的状态。"
+                        else:
+                            result = await receive(self.ctx, stack, owner.key, kind, body["text"], ids[0])
+                            note = result.note
+                            view = stack.role_snapshot()
+                            self.view = {**self.view, "current": {**view.public(), "mood_emotion": mood_emotion(view.character)}}
+                except Exception:
+                    log.exception("现场操作未完成")
+                    note = "现场状态暂时无法确认，动作没有转为对白。"
+                if note:
+                    with self.link.control.transaction() as db:
+                        self.link.control.append_in(db, "reply-" + ids[0], {
+                            "role": "assistant", "source": "scene_result", "scene": "together",
+                            "text": note, "at": int(time.time())}, "done")
+                    state = "done"
+                    return
+                projected = ("（" + result.seen + "）" if result.seen else "") + result.speech
+                items = [(ids[0], {**body, "text": projected})]
+                meta.update(face_action=True, spoken=result.speech)
             texts, segments, images = [], [], []
             for ident, body in items:
                 mid = UUID(ident).int % (2**61) + 2**61

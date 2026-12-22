@@ -113,7 +113,7 @@ public final class LinkSessionService extends Service {
         long seq = 0;
         String body = null;
         try (Cursor latest = peer.db.rawQuery(
-                "SELECT seq,body FROM journal WHERE role='assistant' AND seq IS NOT NULL ORDER BY seq DESC LIMIT 1", null)) {
+                "SELECT seq,body FROM journal WHERE role='assistant' AND seq IS NOT NULL AND body NOT LIKE '%scene_result%' ORDER BY seq DESC LIMIT 1", null)) {
             if (latest.moveToFirst()) {
                 seq = latest.getLong(0);
                 body = latest.getString(1);
@@ -181,6 +181,10 @@ public final class LinkSessionService extends Service {
         try(Cursor c=peer.db.rawQuery("SELECT id,body FROM journal WHERE state='queued' ORDER BY rowid LIMIT 1",null)){
             if(c.moveToFirst()){id=c.getString(0);user=new JSONObject(c.getString(1));}
             else{id="";user=null;}
+        }
+        if (user != null && user.has("interaction")) {
+            peer.markSendFailed(id);
+            return;
         }
         if (user != null && !peer.validateQueuedInput(id, user)) return;
         if(user==null&&SystemClock.elapsedRealtime()<nextContactCheck)return;

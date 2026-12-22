@@ -548,8 +548,9 @@ async function openConsole() {
         <n-card size="small">
           <template #header><NavIcon name="moon" />夜间留言</template>
           <n-space vertical size="small">
-            <div class="kv-line">{{ status.sleeping === undefined ? '正在读取' : status.sleeping ? '睡眠中' : '已醒来' }}<span v-if="sleepWindow"> · {{ sleepWindow }}</span></div>
-            <n-text depth="3">睡眠期间静默收信，醒后按收到的顺序读取并回复。</n-text>
+            <div class="kv-line">{{ status.sleeping === undefined ? '正在读取' : status.sleeping ? '睡眠中' : (status.rest?.stage || '已醒来') }}<span v-if="sleepWindow"> · {{ sleepWindow }}</span></div>
+            <n-text depth="3">这是通常作息。交谈或陪看时可以晚些睡，真正睡着后静默收信，醒后按顺序回复。</n-text>
+            <a href="#config?field=night_grace_minutes">延后入睡上限</a>
             <a href="#config?field=sleep_start">设置睡眠时间 <NavIcon name="arrow-right" :size="16" /></a>
           </n-space>
         </n-card>

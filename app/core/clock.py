@@ -106,6 +106,8 @@ class Clock:
 
     def in_sleep_window(self, dt: datetime | None = None) -> bool:
         """判断是否处于「睡觉」时段。支持跨零点。"""
+        if night := getattr(self, "night", None):
+            return night.status((dt or self.now()).astimezone(self.tz))["asleep"]
         current = (dt or self.now()).time()
         start, end = self.live_sleep_start, self.live_sleep_end
         if start <= end:
