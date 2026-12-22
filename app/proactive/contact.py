@@ -79,54 +79,104 @@ def initialize(stack: Any, conversation: str, now: datetime, floor: int) -> dict
 _REFUSAL = re.compile(r"(?:别|不要|不用|停止|不想再)(?:再|给我|主动|来|继续|跟我|和我|给我发)*"
                       r"(?:发(?:了|消息|信息|语音)|打扰|联系|找我|说话|聊天|聊了|管我|问了)|"
                       r"(?:我想|让我|先|想要|我需要|只想|想)(?:一个人|自己)?(?:静静|安静|独处|静一静|待一会)|别烦我|不想(?:说话|聊了)|^静静[。！]?$")
-_LOW = re.compile(r"心情(?:很|特别|有点|真的|非常|太)?(?:差|不好|低落|糟)|低落|难过|难受|伤心|沮丧|"
-                  r"压力(?:好|太|很|真|特别|有点)?大|撑不住|好想哭|想哭|很委屈|好累|崩溃|好孤独|好伤心|不开心|好沮丧")
+_LOW = re.compile(r"^(?:今天|现在|最近|其实|真的|这会儿)?(?:我(?:今天|现在|最近|其实|真的|这会儿)?)?(?:感觉|觉得|心里|心情|有点|好|很|特别|真的|太|挺|非常|真|还是|有些|实在|这么)*"
+                  r"(?:低落|难过|伤心|沮丧|委屈|孤独|想哭|不开心|撑不住|崩溃|心情(?:很|特别|有点|真的|非常|太)?(?:差|不好|糟)|压力(?:好|太|很|真|特别|有点)?大)")
+_BUSY = re.compile(r"^(?:那|嗯|好)?(?:我|这会儿|现在|马上|还|先|正在?|要|得|去|有点|很|比较|有事|一下|这边){0,6}"
+                   r"(?:忙(?:了|着|一下|一会儿?)?$|忙(?:工作|项目|作业)|开会|上课|赶稿|赶作业|开车|考试中|没空|在忙|在开会|在上课|在开车)|^(?:我)?(?:晚点|回头|等会儿?|忙完)再聊")
+_BACK = re.compile(r"^(?:好啦|好了|我|已经|现在|这会儿|终于|刚|可以|有空|能|想)*"
+                   r"(?:忙完(?:了|啦|咯|了啊|了呀|$)|有空了|不忙了|下课了|散会了|回来了|聊聊|陪我|找我聊|可以说话|可以聊|继续聊|来聊天|聊会儿?)")
+_BETTER = re.compile(r"^(?:嗯|我|心情|已经|现在|感觉|好多|真的|没那么|不太|不再)*"
+                     r"(?:好多了|好些了|好点了|好起来了|没事了|缓过来了|不(?:再|太)?(?:难过|难受|想哭|伤心)|开心多了|放心吧)")
 CARE_MINUTES = (30, 45, 60, 90)
 QUIET_COOLING_HOURS = 3
+LABELS = {"unknown": "没有明确近况", "space": "想安静一会儿", "busy": "正在忙",
+          "low": "说过心情低落", "back": "已恢复交流", "better": "说过好些了"}
+
+
+def _signal(content):
+    """Only the user's own, present-tense statements. Quoted material is not evidence."""
+    text = re.sub(r"（[^）]*?转写：([^）]*)）", r"\1", content)
+    text = re.sub(r'（[^）]*）|「[^」]*」|“[^”]*”|"[^"]*"|【[^】]*】', "", text)
+    if re.search(r"如果|假如|假设|比如|举例|明天|昨天|上次|要是|(?:他说|她说|朋友说|原文|台词|歌词|转述)", text):
+        return ""
+    result = ""
+    for part in re.split(r"[，。！；、,;!\n]+", text):
+        part = re.sub(r"^(?:不过|但是|但|所以|然后)", "", part.strip()[:240])
+        if not part or re.search(r"[？?]|吗$|是不是|不要说|别说|你觉得|不是说|不是让|没说|不是不|不要误会|别以为", part):
+            continue
+        if _BETTER.search(part) or (_BACK.search(part) and not re.search("不想|不要|别|不用|不能|等我|再聊|以后", part)):
+            result = "better" if _BETTER.search(part) else "back"
+        elif (_REFUSAL.search(part)
+              and not re.search(r"别(?:人|的)|(?:他|她|朋友|同事|你).*(?:说|想|希望|让我)|不想(?:让|要)你", part)):
+            result = "space"
+        elif result != "space" and _BUSY.search(part) and not re.search("完了|结束|回来|不忙|没在|不用|之前|的时候", part):
+            result = "busy"
+        elif (result not in ("space", "busy") and _LOW.search(part)
+              and not re.search("不太|不再|不怎么|不是|装作|难过了才|替他|替她|怎么办|的话|的时候|电影|剧情|游戏", part)):
+            result = "low"
+    return result
+
+
+def care_policy(stack):
+    return stack.db.get_meta(f"care-policy:{stack.world_id}") or "gentle"
+
+
+def care_view(stack, conversation, chain, now):
+    stamp = now.timestamp()
+    policy = care_policy(stack)
+    result = dict(policy=policy, kind="unknown", label=LABELS["unknown"], since=None,
+                  until=None, blocked="", caring=False, recheck=False, hours=0)
+    rows = stack.db.query(
+        "SELECT id,content,epoch FROM messages WHERE world_id=? AND conversation_id=? AND role='user'"
+        " AND epoch BETWEEN ? AND ? ORDER BY id DESC LIMIT 16",
+        (stack.world_id, conversation, stamp - 48 * 3600, stamp))
+    for row in rows:
+        kind = _signal(row["content"])
+        if not kind:
+            if re.fullmatch(r"[\s嗯哦喔呀唔啊好行的啦了吧知道收到谢谢哈。！~…👍]*", row["content"]):
+                continue
+            break
+        at = row["epoch"]
+        age = stamp - at
+        lifetime = {"space": 48, "busy": 1.5, "low": 12}.get(kind, 2)
+        if age >= lifetime * 3600:
+            break
+        if stack.db.get_meta(f"care-dismiss:{stack.world_id}:{conversation}") == str(row["id"]):
+            break
+        result.update(kind=kind, label=LABELS[kind], since=at, hours=age/3600, signalId=row["id"])
+        if kind == "space":
+            until = at + QUIET_COOLING_HOURS * 3600
+            if stamp < until:
+                result.update(blocked="他刚说想静静", until=until)
+            elif chain.get("last_sent", 0) < until:
+                result.update(recheck=True, caring=True)
+        elif kind == "busy" and stamp < at + 5400:
+            result.update(blocked="他正在忙，先不打扰", until=at + 5400)
+        elif kind == "low" and policy != "natural":
+            count = chain.get("low_mood_care_count", 0)
+            considered = stack.db.get_meta(f"care-considered:{stack.world_id}:{conversation}")
+            if count >= len(CARE_MINUTES) or (policy == "gentle" and (count or considered == str(row["id"]))):
+                result["label"] += " · 已考虑"
+                break
+            until = max(max(at, chain.get("last_sent", 0)) + CARE_MINUTES[count] * 60,
+                        chain.get("next_evaluation_at", 0))
+            result.update(caring=True, evidence=row["id"])
+            if stamp < until:
+                result.update(blocked="留一点安静的时间", until=until)
+        break
+    return result
 
 
 def quiet_cooling_state(stack, conversation, chain, now):
-    """After an explicit request for space, give real cooling-off time instead of a permanent block."""
-    row = stack.db.query_one(
-        "SELECT content,epoch FROM messages WHERE world_id=? AND conversation_id=? AND role='user'"
-        " AND epoch<=? ORDER BY id DESC LIMIT 1", (stack.world_id, conversation, now.timestamp()))
-    if not row:
+    view = care_view(stack, conversation, chain, now)
+    if view["kind"] != "space":
         return False, "", 0.0
-    text = re.sub(r"（[^）]*?转写：([^）]*)）", r"\1", row["content"])
-    text = re.sub(r"（[^）]*）|「[^」]*」|“[^”]*”", "", text)
-    if not _REFUSAL.search(text):
-        return False, "", 0.0
-    elapsed = max(0.0, now.timestamp() - row["epoch"])
-    if elapsed < QUIET_COOLING_HOURS * 3600:
-        return True, "他刚说想静静", elapsed / 3600
-    recheck = elapsed <= 48 * 3600 and chain.get("last_sent", 0) < row["epoch"] + QUIET_COOLING_HOURS * 3600
-    return recheck, "", elapsed / 3600
+    return bool(view["blocked"] or view["recheck"]), view["blocked"], view["hours"]
 
 
 def care_state(stack, conversation, chain, now):
-    """Only a recent disclosure can activate care. Silence alone carries no mood."""
-    row = stack.db.query_one(
-        "SELECT content,epoch FROM messages WHERE world_id=? AND conversation_id=? AND role='user'"
-        " AND epoch<=? ORDER BY id DESC LIMIT 1", (stack.world_id, conversation, now.timestamp()))
-    if not row:
-        return False, ""
-    text = re.sub(r"（[^）]*?转写：([^）]*)）", r"\1", row["content"])
-    text = re.sub(r"（[^）]*）|「[^」]*」|“[^”]*”", "", text)
-    quiet_recheck, quiet_block, _ = quiet_cooling_state(stack, conversation, chain, now)
-    if quiet_block:
-        return False, quiet_block
-    if _REFUSAL.search(text):
-        return quiet_recheck, ""
-    if (now.timestamp() - row["epoch"] > 12 * 3600 or not _LOW.search(text)
-            or re.search(r"不(?:再|太)?(?:难过|难受|想哭|伤心)|没事了|好多了|好起来了|别难过|(?:她|他|朋友)(?:很|好|有点)?(?:难过|难受|伤心)", text)):
-        return False, ""
-    count = chain.get("low_mood_care_count", 0)
-    if count >= len(CARE_MINUTES):
-        return False, ""
-    anchor = max(row["epoch"], chain.get("last_sent", 0))
-    if now.timestamp() < max(anchor + CARE_MINUTES[count] * 60, chain.get("next_evaluation_at", 0)):
-        return True, "留一点安静的时间"
-    return True, ""
+    view = care_view(stack, conversation, chain, now)
+    return view["caring"], view["blocked"]
 
 
 def evaluation_delay(idle_checks):
@@ -312,8 +362,9 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
     if planner.clock.moment(now).is_sleeping:
         outcome.decision.reason = "睡眠时段，主链保留"
         return outcome
-    quiet_recheck, quiet_block, quiet_hours = quiet_cooling_state(stack, conversation, chain, now)
-    caring, blocked = care_state(stack, conversation, chain, now)
+    view = care_view(stack, conversation, chain, now)
+    quiet_recheck, quiet_block, quiet_hours = view["recheck"], view["blocked"], view["hours"]
+    caring, blocked = view["caring"], view["blocked"]
     if source in ("manual", "immediate"):
         blocked = ""
     if blocked or (hasattr(stack, "role_snapshot") and getattr(stack.role_snapshot(now), "availability", "") == "sleeping"):
@@ -442,11 +493,13 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             hours_text = max(QUIET_COOLING_HOURS, round(quiet_hours))
             prompt += f"\n大约 {hours_text} 小时前，他说想一个人静静。你还记得。现在也可以不说话。"
         elif caring:
-            prompt += f"\n他说过心情低落。你已经找过他 {chain['low_mood_care_count']} 次。想说的，笨拙地说一句就好。不机械重复上次的话。也可以沉默。"
+            prompt += f"\n他说过心情低落。你已经找过他 {chain['low_mood_care_count']} 次。不机械重复上次的话。可以陪着他做点别的，或保持安静。不猜他现在还难过，不要求他解释。"
+        elif view["kind"] in ("low", "better", "back") or chain["unanswered"]:
+            prompt += "\n近况：" + view["label"] + "。没回复不代表低落。没有新进展就别再确认他的心情，想说别的或沉默都可以。"
         from app.memory import compiler
 
         material = None
-        eligible = not (quiet_block or quiet_recheck or chain["unanswered"])
+        eligible = not (quiet_block or quiet_recheck or chain["unanswered"] or view["kind"] == "better")
         if send and concern:
             live = compiler.contact_material(stack.db, stack.world_id, now)
             if not eligible or live != concern:
@@ -665,6 +718,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             current = snapshot(stack, conversation)
             if current["lease"] == token and current["version"] == chain["version"] and input_stamp(stack, conversation) == stamp:
                 if next_decision.get("valid") and not error:
+                    if view.get("evidence") and view["policy"] == "gentle":
+                        stack.db.set_meta(f"care-considered:{stack.world_id}:{conversation}", str(view["evidence"]))
                     considered = set(next_decision["considered_task_ids"])
                     finish_ready(stack, now, [int(row["id"]) for row in tasks if row["id"] in considered])
                 for followup in followups:
@@ -683,7 +738,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
                 evaluation = max(evaluation, effective_next)
             elif caring and not quiet_recheck and error:
                 evaluation = effective_next
-            elif caring and not quiet_recheck:
+            elif caring and not quiet_recheck and view["policy"] == "extended":
                 count = chain["low_mood_care_count"] + sent_care
                 if count < len(CARE_MINUTES):
                     effective_next = evaluation = finished + CARE_MINUTES[count] * 60

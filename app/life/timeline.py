@@ -181,7 +181,7 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
     settings = settings or stack.settings
     schedule = schedule or load_schedule(stack.db.path.parent, create=False)
     now, plan, phase, slot, key = resolved or resolve(stack.db, stack.world_id, at, settings, schedule)
-    state = stack.state.get()
+    state = stack.state.get() if persist else stack.state.at(now)
     enabled = getattr(settings, "life_schedule_enabled", True)
     if enabled and state.slot_key != key:
         if persist:
@@ -241,6 +241,7 @@ def settle(stack, at, *, schedule=None, settings=None, record_events=True, resol
     now, plan, _, _, key = resolved
     events = 0
     with stack.db.write():
+        stack.state.decay_emotion(now=now)
         if record_events and getattr(settings, "life_schedule_enabled", True):
             marker = "life:last_settled_phase"
             previous = stack.db.get_meta(marker) or ""

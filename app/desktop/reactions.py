@@ -57,8 +57,9 @@ def mood_emotion(state: Any) -> str:
         if sub in EMOTIONS:
             return sub
         for emotion, words in {
-            "happy": ("开心", "高兴", "愉快"), "sad": ("难过", "低落", "悲伤"),
-            "shy": ("害羞", "羞涩"), "worried": ("担心", "不安", "紧张"),
+            "calm": ("安心", "释然", "放心", "放松", "平静"),
+            "happy": ("开心", "高兴", "愉快", "微喜"), "sad": ("难过", "低落", "悲伤"),
+            "shy": ("害羞", "羞涩"), "worried": ("担心", "不安", "紧张", "心疼"),
             "surprised": ("惊讶", "吃惊"), "tired": ("疲倦", "疲惫", "困倦"),
             "annoyed": ("生气", "不高兴", "烦躁"),
         }.items():

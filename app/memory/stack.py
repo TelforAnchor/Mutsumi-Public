@@ -421,10 +421,13 @@ class MemoryStack:
         return None
 
     # ============================================================ 一轮结束后
-    def apply_turn_emotion(self, emotion: str, affection_signal: int, *, fresh_mood: bool = False) -> None:
+    def apply_turn_emotion(self, emotion: str, affection_signal: int, *, fresh_mood: bool = False,
+                           appraised_tension: bool = False) -> None:
         """只在回复送达后结算一次，避免异步收尾误扣下一轮的新情绪。"""
         with self.db.write():
             state = self.state.get() if fresh_mood else self.state.consume_turn()
+            if appraised_tension:
+                return
             if emotion in {"worried", "shy", "annoyed", "sad"} or affection_signal < 0:
                 self.state.patch(tension_level=state.tension_level + 6)
             elif emotion in {"calm", "happy"} and affection_signal > 0 and state.tension_level > 25:

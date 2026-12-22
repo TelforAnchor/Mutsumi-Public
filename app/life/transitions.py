@@ -77,6 +77,9 @@ def sync(stack: Any, plan: dict[str, Any] | None, now: datetime, *, resolved=Fal
                 if stage == "feeling" and recent:
                     # 只改变已完成活动带来的余温；不覆盖关系或给未回复附加负面含义。
                     for state in {item.state.world_id: item.state for item in stack.all_world_stacks()}.values():
+                        current = state.get()
+                        if current.remaining_turns and current.intensity >= 35:
+                            continue
                         state.patch(sub_mood=phase.get("mood_label") or "平静", intensity=20,
                                     remaining_turns=3, half_life_minutes=45, mood_reason=note[:200],
                                     mood_updated_at=now.isoformat())

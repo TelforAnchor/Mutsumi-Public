@@ -247,7 +247,7 @@ def remember_post_detail(stack, now, event_id, text):
 def _contact_option(ctx, now, *, cooling):
     if not ctx.settings.proactive_enabled or not ctx._can_deliver():
         return None, {}, {}, []
-    from app.proactive.contact import care_state, initialize
+    from app.proactive.contact import care_view, initialize
 
     target = next((contact for contact in ctx.access.proactive_targets() if contact.world_id == ctx.memory.world_id), None)
     if target is None:
@@ -262,7 +262,8 @@ def _contact_option(ctx, now, *, cooling):
     )]
     from app.companion.initiative import intentions
     tasks = intentions(stack, now, 3)
-    caring, blocked = care_state(stack, target.key, chain, now)
+    view = care_view(stack, target.key, chain, now)
+    caring, blocked = view["caring"], view["blocked"]
     eligible = quota and not blocked and chain["lease_until"] <= now.timestamp()
     time_due = now.timestamp() >= chain["next_at"]
     evaluated = chain["next_evaluation_at"] > now.timestamp()
@@ -273,7 +274,7 @@ def _contact_option(ctx, now, *, cooling):
         due = eligible and chain["source"] != "manual" and (
             followups or (caring and not evaluated) or not cooling)
     return (target if due else None), {
-        "due": bool(due), "low_mood": caring, "low_mood_care_count": chain["low_mood_care_count"], "next_at": datetime.fromtimestamp(chain["next_at"], now.tzinfo).isoformat(),
+        "due": bool(due), "recent_signal": view["kind"], "low_mood": caring, "low_mood_care_count": chain["low_mood_care_count"], "next_at": datetime.fromtimestamp(chain["next_at"], now.tzinfo).isoformat(),
         "reason": chain["reason"], "last_sent": datetime.fromtimestamp(chain["last_sent"], now.tzinfo).isoformat() if chain["last_sent"] else None,
         "daily_remaining": None if rhythm.unlimited(ctx.settings) else quota, "unanswered": chain["unanswered"],
         "followups": followups[:8], "ready_intentions": tasks,
@@ -360,6 +361,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
     from app.companion import initiative, learning
     from app.life.director import ask, carryover_threads, history
     from app.proactive.contact import defer_autonomy, input_stamp, run
+    from app.memory import compiler
     settings, db = ctx.settings, stack.db
     coordinator = getattr(ctx, "coordinator", None)
     ticket = None
@@ -394,9 +396,12 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         recent, _ = history(stack, now)
         hooks = carryover_threads(recent)
         if target and (initiative.enabled(ctx) or rhythm.active(settings)):
-            from app.memory.compiler import contact_material
-            if not chain["unanswered"]:
-                contact["concern"] = contact_material(stack.db, stack.world_id, now)
+            if not chain["unanswered"] and contact.get("recent_signal") != "better":
+                item = compiler.contact_material(db, stack.world_id, now)
+                contact["concern"] = item
+                if item and not busy and not settings.resource_game_mode:
+                    contact["can_reflect"] = not (db.get_meta(f"reflection-disabled:{stack.world_id}")
+                                                  or db.get_meta(compiler._reflection_key(stack.world_id, item)))
             contact["relationship"] = initiative.relationship(stack, target.key, now)
             contact["scene"] = (getattr(role, "scene", {}) or {}).get("scene")
             contact["mood"] = role.character.mood_text()
@@ -469,6 +474,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             "next_check_at 填带时区的 ISO 时间，或用 next_minutes 填大于 0 且不超过 180 的分钟数。没有固定联系间隔，自行判断何时有话想说。"
             "reason 用一句短语说明取舍，尤其是 pass 或 defer 的原因。"
             "仅在决定就 contact.concern 联系时附 use_concern=true。私下挂念不能用作动态或搜索素材。"
+            "仅当 can_reflect 且选 pass 时，可以根据原话和变化私下想一想。愿等他自己再提填 reflection=wait，仍惦记填 remember。不要揣测他的感受。"
             "topic 只填值得记下的念头、具体公开阅读问题或联系缘由，不写发给用户的话。" + (rhythm.DIRECTION if attention else "") + (interests.DIRECTION if "interest" in options else ""),
             {"attention": attention, "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
              "location": role.character.location, "minutes_left": minutes_left,
@@ -494,6 +500,11 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         reason = reason or "模型未说明本次取舍。"
         next_at = _next_check(decision, now, window=window, defer=action == "defer", busy=busy)
         if action in {"pass", "defer"}:
+            if action == "pass" and target and contact.get("can_reflect") and decision.get("reflection"):
+                with db.write():
+                    if (input_stamp(stack, target.key) == stamp
+                            and compiler.reflect(db, stack.world_id, now, contact["concern"], decision["reflection"])):
+                        reason = "私下想起，等他再提" if decision["reflection"] == "wait" else "还记着，暂不打扰"
             status = "skipped" if action == "pass" else "deferred"
             return action
         current = aware(ctx.clock.now(), settings.timezone)

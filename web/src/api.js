@@ -327,6 +327,7 @@ export const api = {
 
   // ------------------------------------------------------------ 主动消息
   proactive: {
+    care: body => request('/api/proactive/care', { method: 'PUT', body }),
     status: (conversationId = '') =>
       request('/api/proactive/status', { query: conversationId ? { conversationId } : undefined }),
     setContactTime: (nextAt, conversationId) => request('/api/proactive/contact-time', {

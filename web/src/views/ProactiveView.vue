@@ -207,6 +207,13 @@ async function saveSchedule() {
   await loadProactive()
 }
 
+const care = computed(() => status.value?.care)
+async function changeCare(change) {
+  const { policy, reflect } = care.value
+  await run(() => api.proactive.care({ policy, reflect, ...change }), { success: '关心设置已更新' })
+  await loadProactive()
+}
+
 async function toggleContact(enabled) {
   await run(() => api.config.save({ proactive_enabled: enabled }), { success: enabled ? '已恢复主动联系' : '已暂停主动联系，保留主链' })
   await load()
@@ -279,6 +286,32 @@ onUnmounted(() => {
         </label>
         <span class="kv-line">今日已发 {{ status?.sentToday ?? 0 }} 次 · {{ status?.initiative?.unlimited ? '不设日上限' : '每日上限 ' + (status?.dailyMax ?? '—') + ' 次' }}</span>
       </div>
+      <section v-if="care" class="care-view">
+        <h3>近况与关心</h3>
+        <p><strong>{{ care.label }}</strong> <span v-if="care.since"> · {{ new Date(care.since * 1000).toLocaleString() }}</span></p>
+        <p v-if="care.blocked">
+          {{ care.blocked }}<span v-if="care.until"> · {{ new Date(care.until * 1000).toLocaleTimeString() }} 后可再判断</span>
+          <n-button size="tiny" :disabled="loading" @click="changeCare({resumeEvidence: care.signalId})">解除本次等待</n-button>
+        </p>
+        <label>低落时的主动关心
+          <select :value="care.policy" :disabled="loading" @change="changeCare({policy: $event.target.value})">
+            <option value="gentle">额外考虑一次（推荐）</option>
+            <option value="natural">沿用日常节奏</option>
+            <option value="extended">连续关心，最多四次</option>
+          </select>
+        </label>
+        <p>只根据明确表达判断。忙碌暂缓 90 分钟，想静静暂缓 3 小时。解除等待不会立即发消息，也不改闹钟和提醒。</p>
+        <p>
+          睦的感受 · {{ care.feeling || '无临时情绪' }} · 紧绷 {{ care.tension }}/100
+          <span v-if="care.feeling"> · 半衰期 {{ care.halfLife }} 分钟 · 最多再保留 {{ care.turns }} 轮</span>
+        </p>
+        <label><input type="checkbox" :checked="care.reflect" :disabled="loading" @change="changeCare({reflect: $event.target.checked})">空闲时允许私下回想</label>
+        <p>只在已有的自主判断中考虑。选择等你再提时，这条线索会退出主动关心，已有决定仍保留。</p>
+        <p v-for="r in care.reflections" :key="r.id">
+          {{ r.stance === 'wait' ? '等你再提' : '仍记着' }} · {{ r.date }} · {{ r.quote }}
+          <n-button size="tiny" :disabled="loading" @click="changeCare({reconsider: [r.id, r.source_message_ids.at(-1)]})">允许重新考虑</n-button>
+        </p>
+      </section>
       <n-space class="contact-actions">
         <n-button size="small" type="primary" :disabled="!status?.conversationId" :loading="loading" @click="sendNow">现在考虑联系</n-button>
         <n-button size="small" :disabled="!status?.conversationId" :loading="loading" @click="previewRun">预演一条</n-button>
@@ -856,4 +889,16 @@ onUnmounted(() => {
     width: 100%;
   }
 }
+.care-view {
+  margin: 14px 0;
+  padding: 12px 16px;
+  border-left: 3px solid #749483;
+  background: rgba(116, 148, 131, .07);
+  overflow-wrap: anywhere;
+}
+.care-view h3 { margin: 0 0 8px; font-size: 16px; }
+.care-view p { margin: 6px 0; font-size: 14px; line-height: 1.6; }
+.care-view label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.care-view select { max-width: 100%; padding: 5px; }
+.care-view input[type="checkbox"] { width: auto; }
 </style>

@@ -6,7 +6,7 @@ prompt，也可以在后台 GUI 里直接改，改完立刻生效。
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -146,8 +146,8 @@ class StateStore:
             sleep_state=row["sleep_state"],
             updated_at=row["updated_at"],
             sub_mood=row["sub_mood"],
-            tension_level=int(row["tension_level"]),
-            intensity=int(row["intensity"]),
+            tension_level=round(row["tension_level"]),
+            intensity=round(row["intensity"]),
             remaining_turns=int(row["remaining_turns"]),
             half_life_minutes=int(row["half_life_minutes"]),
             mood_reason=row["mood_reason"],
@@ -242,6 +242,8 @@ class StateStore:
             return current
 
         updates["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        if "sub_mood" in updates and updates.get("remaining_turns") and updates.get("mood_updated_at"):
+            self.db.set_meta(f"feeling-start:{self.world_id}", updates["mood_updated_at"])
         assignments = ", ".join(f"{key} = ?" for key in updates)
         self.db.execute(
             f"UPDATE state SET {assignments} WHERE world_id = ?",
@@ -308,47 +310,61 @@ class StateStore:
         self.db.bump_revision()
         return self.get()
 
-    def decay_emotion(self, *, now: datetime | None = None) -> CharacterState:
-        """按半衰期把情绪强度/心情/紧绷拉回基线。惰性计算，跨关机也成立。"""
-        state = self.get()
-        moment = now or datetime.now()
+    def projected(self, state, moment):
+        """Read-only decay. Keep fractional values until the boundary of the public snapshot."""
         try:
             last = datetime.fromisoformat(state.mood_updated_at)
         except (TypeError, ValueError):
-            last = None
-        if last is None:
-            self.db.execute(
-                "UPDATE state SET mood_updated_at = ? WHERE world_id = ?",
-                (moment.isoformat(timespec="seconds"), self.world_id),
-            )
-            return self.get()
-
+            return state
         if last.tzinfo is None:
             last = last.replace(tzinfo=moment.tzinfo)
         elif moment.tzinfo is None:
             moment = moment.replace(tzinfo=last.tzinfo)
-        minutes = max(0.0, (moment - last).total_seconds() / 60)
+        minutes = (moment - last).total_seconds() / 60
         if minutes < 1:
             return state
         half = max(1, state.half_life_minutes)
-        factor = 1.0 - 0.5 ** (minutes / half)
-        new_mood = state.mood + (state.mood_baseline - state.mood) * factor
-        new_intensity = state.intensity + (40 - state.intensity) * factor
-        new_tension = state.tension_level + (25 - state.tension_level) * factor
-        self.db.execute(
-            "UPDATE state SET mood = ?, intensity = ?, tension_level = ?, mood_updated_at = ?,"
-            " updated_at = ? WHERE world_id = ?",
-            (
-                new_mood,
-                int(round(new_intensity)),
-                int(round(new_tension)),
-                moment.isoformat(timespec="seconds"),
-                moment.isoformat(timespec="seconds"),
-                self.world_id,
-            ),
-        )
-        self.db.bump_revision()
-        return self.get()
+        weight = 0.5 ** (minutes / half)
+        # Rounding a small change at every heartbeat used to prevent recovery altogether.
+        raw = self.db.query_one("SELECT intensity,tension_level FROM state WHERE world_id=?", (self.world_id,))
+        result = replace(state, mood=state.mood_baseline + (state.mood - state.mood_baseline) * weight,
+                         intensity=40 + (raw["intensity"] - 40) * weight,
+                         tension_level=25 + (raw["tension_level"] - 25) * weight,
+                         mood_updated_at=moment.isoformat(timespec="seconds"))
+        if state.remaining_turns > 0:
+            anchor = self.db.get_meta(f"feeling-start:{self.world_id}")
+            start = datetime.fromisoformat(anchor) if anchor else last
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=moment.tzinfo)
+            if (moment - start).total_seconds() >= half * 120:
+                result = replace(result, remaining_turns=0, sub_mood="", mood_reason="")
+        return result
+
+    def at(self, now):
+        state = self.projected(self.get(), now)
+        return replace(state, intensity=round(state.intensity), tension_level=round(state.tension_level))
+
+    def decay_emotion(self, *, now: datetime | None = None) -> CharacterState:
+        moment = now or datetime.now()
+        with self.db.write():
+            current = self.get()
+            if not current.mood_updated_at:
+                self.db.execute("UPDATE state SET mood_updated_at=? WHERE world_id=?",
+                                (moment.isoformat(timespec="seconds"), self.world_id))
+                return self.get()
+            state = self.projected(current, moment)
+            if state is current:
+                return current
+            key = f"feeling-start:{self.world_id}"
+            if current.remaining_turns and not self.db.get_meta(key):
+                self.db.set_meta(key, current.mood_updated_at)
+            self.db.execute(
+                "UPDATE state SET mood=?, intensity=?, tension_level=?, mood_updated_at=?,"
+                " remaining_turns=?, sub_mood=?, mood_reason=?, updated_at=? WHERE world_id=?",
+                (state.mood, state.intensity, state.tension_level, state.mood_updated_at,
+                 state.remaining_turns, state.sub_mood, state.mood_reason, state.mood_updated_at, self.world_id))
+            self.db.bump_revision()
+            return self.get()
 
     def consume_turn(self) -> CharacterState:
         """每条消息消耗一轮情绪余温；归零后撤掉临时情绪标签。"""
@@ -376,6 +392,8 @@ class StateStore:
             f"心情：{mood_label(state.mood)}",
             f"正在做：{state.activity or '发呆'}",
         ]
+        if state.remaining_turns and state.sub_mood:
+            parts.append(f"心里还留着一点{state.sub_mood}" if state.intensity < 55 else f"此刻{state.sub_mood}")
         if state.location:
             parts.append(f"在：{state.location}")
         parts += [

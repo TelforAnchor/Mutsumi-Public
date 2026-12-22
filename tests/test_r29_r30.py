@@ -259,6 +259,7 @@ async def test_care_four_spaced_rounds_and_reply(chain_rig):  # noqa: F811
     stack, models, planner, sender = chain_rig
     key = "private:1"
     now = NOW
+    stack.db.set_meta(f"care-policy:{stack.world_id}", "extended")
     user(stack, "我今天压力好大，真的很难过", now)
     contact.answered(stack, key, now, 0)
     for count, (minutes, line) in enumerate(zip((30, 45, 60, 90), (
@@ -315,6 +316,7 @@ async def test_refusal_cools_down_then_returns_gently(chain_rig, stop):  # noqa:
 
 async def test_care_sleep_and_repetition(chain_rig):  # noqa: F811
     stack, models, planner, sender = chain_rig
+    stack.db.set_meta(f"care-policy:{stack.world_id}", "extended")
     user(stack, "我好难过", NOW - timedelta(hours=1))
     models.script.extend([decision(text="你还好吗？"), decision(text="今天好些了吗？")])
     assert (await contact.run(planner, stack, "private:1", send=True)).sent

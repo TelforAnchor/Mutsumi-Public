@@ -613,9 +613,37 @@ def render_actor_card(db, world_id, now):
     return "【心底记挂】\n" + "\n".join(lines) if lines else ""
 
 
+def _reflection_key(world, item):
+    return f"reflection:{world}:{item['id']}:{item['source_message_ids'][-1]}"
+
+
+def reflections(db, world, now):
+    result = []
+    for item in director_view(db, world, now).get("latent_concerns", []):
+        raw = db.get_meta(_reflection_key(world, item))
+        if raw:
+            result.append({**item, **json.loads(raw)})
+    return result
+
+
+def reflect(db, world, now, item, choice):
+    """One private stance per piece of evidence. Do not touch the original concern."""
+    if choice not in ("wait", "remember") or not item:
+        return False
+    with db.write():
+        key = _reflection_key(world, item)
+        if db.get_meta(key) or db.get_meta(f"reflection-disabled:{world}") or contact_material(db, world, now) != item:
+            return False
+        db.set_meta(key, json.dumps({"stance": choice, "at": now.isoformat()}))
+        return True
+
+
 def contact_material(db, world, now):
-    view = director_view(db, world, now)
-    return next(iter(view.get("latent_concerns", [])), None)
+    for item in director_view(db, world, now).get("latent_concerns", []):
+        raw = db.get_meta(_reflection_key(world, item))
+        if not raw or json.loads(raw)["stance"] != "wait":
+            return item
+    return None
 
 
 def involves(material, text):

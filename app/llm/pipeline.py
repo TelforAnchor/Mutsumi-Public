@@ -185,6 +185,7 @@ class Turn:
     scene_evidence: str = ""
     dual_mode: str = "off"
     fresh_mood: bool = False
+    appraised_tension: bool = False
     actor_profile: str = ""
     started_at: float = field(default_factory=time.perf_counter)
     diagnostics: dict[str, Any] = field(default_factory=turn_metrics)
@@ -617,6 +618,7 @@ class DialogPipeline:
                 except ValueError as exc:
                     frame.sections["同行安排"] = f"尚未更改。{exc}"
             turn.fresh_mood = director.appraise(stack, plan.appraisal, now, turn.conversation_id)
+            turn.appraised_tension = bool(plan.appraisal.tension_delta)
             refresh(stack, now)
             tools = list(plan.tools)
             if screen and not any(t.name == "look_at_screen" for t in tools):
@@ -1475,6 +1477,7 @@ class DialogPipeline:
         assert reply is not None
         if isinstance(stack, MemoryStack) and turn.delivery_meta.get("delivery_status") == "confirmed":
             stack.apply_turn_emotion(reply.emotion, reply.affection_signal,
+                                     appraised_tension=turn.appraised_tension,
                                      fresh_mood=turn.fresh_mood or any(item["fresh_mood"] for item in turn.tool_receipts))
         if reply.material_ids and outgoing == "\n".join(reply.outgoing_bubbles()):
             from app.life.threads import mark_shared, pending_shares

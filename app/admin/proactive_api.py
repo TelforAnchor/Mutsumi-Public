@@ -6,7 +6,7 @@ import asyncio
 import json
 import math
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -33,6 +33,43 @@ def _stack_for(context: Ctx, conversation_id: str) -> MemoryStack:
     if not partner or conversation_id != partner.key:
         raise HTTPException(status_code=400, detail="仅支持已设置的本人私聊")
     return context.memory.for_world(partner.world_id)
+
+
+class CareIn(BaseModel):
+    policy: Literal["gentle", "natural", "extended"]
+    reflect: bool
+    resumeEvidence: int | None = None
+    reconsider: tuple[int, int] | None = None
+
+
+@router.put("/care")
+async def change_care(context: Ctx, payload: CareIn):
+    from app.memory import compiler
+    from app.proactive.contact import care_view, initialize
+
+    owner = context.access.owner()
+    if not owner:
+        raise HTTPException(400, "请先设置联系人")
+    stack = _stack_for(context, owner.key)
+    db, world, now = stack.db, stack.world_id, context.clock.now()
+    with db.write():
+        chain = initialize(stack, owner.key, now, 0)
+        if payload.resumeEvidence is not None:
+            view = care_view(stack, owner.key, chain, now)
+            if view.get("signalId") != payload.resumeEvidence or not view["blocked"]:
+                raise HTTPException(409, "近况已变化，请刷新")
+            db.set_meta(f"care-dismiss:{world}:{owner.key}", str(payload.resumeEvidence))
+        if payload.reconsider:
+            item = next((r for r in compiler.reflections(db, world, now)
+                         if (r["id"], r["source_message_ids"][-1]) == payload.reconsider), None)
+            if not item:
+                raise HTTPException(409, "挂念已变化，请刷新")
+            db.set_meta(compiler._reflection_key(world, item), "")
+        db.set_meta(f"care-policy:{world}", payload.policy)
+        db.set_meta(f"reflection-disabled:{world}", "" if payload.reflect else "1")
+        db.execute("UPDATE contact_chain SET version=version+1,lease='',lease_until=0 "
+                   "WHERE world_id=? AND conversation_id=?", (world, owner.key))
+    return {"ok": True}
 
 
 class TriggerIn(BaseModel):
@@ -68,6 +105,18 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
         payload["coordination"] = coordinator.status()
         payload["events"] = coordinator.events.status()
     now_at = context.clock.now()
+    if stack:
+        from app.memory import compiler
+        from app.proactive.contact import care_view
+        feeling = stack.state.at(now_at)
+        payload["care"] = {
+            **care_view(stack, conversation_id, chain or {}, now_at),
+            "reflect": not stack.db.get_meta(f"reflection-disabled:{stack.world_id}"),
+            "reflections": compiler.reflections(stack.db, stack.world_id, now_at),
+            "feeling": feeling.sub_mood if feeling.remaining_turns else "",
+            "tension": feeling.tension_level, "halfLife": feeling.half_life_minutes,
+            "turns": feeling.remaining_turns,
+        }
     targets = context.access.proactive_targets()
     target = next((target for target in targets if target.key == conversation_id), None)
     if target is not None:
@@ -85,6 +134,8 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
             waiting = payload["coordination"]["waiting"]
         elif target is None:
             waiting = "当前联系人未允许主动联系"
+        elif chain["source"] != "manual" and payload.get("care", {}).get("blocked"):
+            waiting = payload["care"]["blocked"]
         elif payload["cooldownRemainingSeconds"]:
             waiting = "等待防连发冷却"
         elif chain["lease_until"] > now_at.timestamp():

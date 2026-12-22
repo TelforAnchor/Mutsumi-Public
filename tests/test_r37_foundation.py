@@ -104,7 +104,7 @@ async def test_tool_fact_on_each_retry(rig, bad):
     rig.models.chat.side_effect = [tool("remember_reminder", args), ChatResult(text=bad),
                                    ChatResult(text='{"text":"嗯，八点。"}')]
     turn = Turn("private:100", text, messages=[{"role": "system", "content": "人设"}, {"role": "user", "content": text}],
-                context_manifest={"voice_requested": True})
+                scene_evidence=text, context_manifest={"voice_requested": True})
     await rig.pipeline._generate(turn, stack=rig.stack)
     prompt = rig.models.chat.call_args.args[1][-1]["content"]
     assert all(t in prompt for t in ("本轮已完成的工具事实", "remember_reminder", "remembered", "拿药"))

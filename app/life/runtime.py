@@ -95,7 +95,6 @@ class LifeRuntime:
             if index == 0:
                 actual = role.character
                 report.activity, report.location, report.is_free = actual.activity, actual.location, actual.is_free
-            stack.state.decay_emotion(now=moment)
         if not enabled:
             return report
 
