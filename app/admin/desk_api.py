@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.admin.api import Ctx
-from app.companion import desk
+from app.companion import affairs, desk
 from app.life import belongings
 
 router = APIRouter(prefix="/api/desk", tags=["desk"])
@@ -31,7 +31,8 @@ def overview(context: Ctx, phone: bool = False):
         return {"items": [{k:r[k] for k in ("id","revision","kind","title","at","repeat","device","check_clock")}
                           for r in rows if r["check_clock"] or (r["status"] == "active" and r["device"] and
                           r["device"] != "expired" and datetime_valid(r, now))]}
-    return {"items":rows, "photos":desk.photos(stack), "now":now.isoformat(),
+    return {"items": rows, "photos": desk.photos(stack), "now": now.isoformat(),
+            "proposals": affairs.proposals(stack, rows, now), "questions": affairs.pending_questions(stack, now),
             "settings":{k:getattr(context.settings,k) for k in PREFS},
             "last":json.loads(stack.db.get_meta(f"autonomy:{stack.world_id}") or "{}")}
 
@@ -47,6 +48,31 @@ def manage(context: Ctx, body: desk.Entry):
         return desk.apply(context.memory, owner(context), body, context.clock.now(), manual=True)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+class Link(BaseModel):
+    id: str
+    revision: int
+    kind: Literal["care", "followup", "plan", "reminder"]
+    target: int
+    version: int | float
+    detach: bool = False
+
+
+@router.post("/link")
+def link_entry(context: Ctx, body: Link):
+    try:
+        return affairs.link(context.memory, body.id, body.revision, body.kind, body.target,
+                            body.version, body.detach, context.clock.now())
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/questions/{question_id}/dismiss")
+def dismiss(context: Ctx, question_id: int):
+    if not affairs.dismiss_question(context.memory.db, context.memory.world_id, question_id):
+        raise HTTPException(409, "这个问题已处理")
+    return {"ok": True}
 
 
 class DeviceStatus(BaseModel):

@@ -591,6 +591,8 @@ def advance(db: Any, now: datetime, *, world_id: str | None = None) -> int:
     ensure_schema(db)
     scope = " AND world_id=?" if world_id is not None else ""
     args = (world_id,) if world_id is not None else ()
+    db.execute("UPDATE companion_tasks SET status='done' WHERE operation_id LIKE 'resume:%' "
+               "AND status IN ('pending','ready') AND at<=?" + scope, (now.timestamp() - 42600, *args))
     for row in db.query("SELECT id,end,status FROM life_adjustments"):
         if row["status"] != "active" or aware(datetime.fromisoformat(row["end"])) <= aware(now):
             db.execute("UPDATE companion_tasks SET status='done' WHERE operation_id=? AND status IN ('pending','ready')" + scope,

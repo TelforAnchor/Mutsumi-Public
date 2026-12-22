@@ -175,6 +175,10 @@ def update_plan(
         if after["status"] != "active" or not after["check_enabled"]:
             db.execute("UPDATE reminders SET cancelled_at=? WHERE plan_id=? AND world_id=? AND sent=0"
                        " AND cancelled_at=''", (after["updated_at"], plan_id, after["world_id"]))
+        if (after["status"] in ("done", "cancelled") and row["status"] != after["status"]
+                and not source_ref.startswith("desk:")):
+            from app.companion.affairs import plan_ended
+            plan_ended(db, after["world_id"], plan_id, after["status"], now or datetime.now().astimezone())
         record_change(db, dict(row), after, source_ref=source_ref, quote=quote,
                       operation_id=operation_id or uuid.uuid4().hex)
         return True

@@ -338,6 +338,9 @@ async def close_followup(context: Ctx, followup_id: int, conversationId: str = Q
     cursor = stack.db.execute("UPDATE contact_followups SET status='closed',closed_reason='用户在后台手动结束'"
                                " WHERE id=? AND world_id=? AND conversation_id=? AND status='pending'",
                                (followup_id, stack.world_id, conversation))
+    if cursor.rowcount:
+        from app.companion.affairs import changed
+        changed(stack.db, stack.world_id)
     return {"ok": bool(cursor.rowcount)}
 
 

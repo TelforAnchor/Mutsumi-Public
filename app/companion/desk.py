@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.companion import affairs
 from app.life.plans import add_reminder, denied_reminder, explicit_wakeup
 
 DEVICE = {"alarm", "wake", "timer"}
@@ -25,7 +26,7 @@ class Entry(BaseModel):
     kind: Literal["todo", "reminder", "alarm", "timer", "wake", "thought"] = "todo"
     owner: Literal["me", "her", "shared", "help"] = "me"
     id: str = ""
-    title: str = Field("", max_length=160)
+    title: str = Field("", max_length=200)
     quote: str = Field("", max_length=500)
     at: str = ""
     repeat: Literal["once", "daily", "weekdays", "weekly"] = "once"
@@ -42,6 +43,7 @@ def entries(stack):
 
 
 def save(stack, rows):
+    affairs.changed(stack.db, stack.world_id)
     stack.db.set_meta(_key(stack), json.dumps(rows, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -87,7 +89,8 @@ def close_thought(stack, uid, now, status):
         rows = entries(stack)
         for t in rows:
             if t["id"] == uid and t["kind"] == "thought" and t["status"] == "active":
-                t.update(status=status, updated=now.isoformat())
+                t.update(status=status, updated=now.isoformat(), revision=t["revision"] + 1)
+                affairs.close_related(stack, t, now, "念头已放下")
                 save(stack, rows)
                 return True
     return False
@@ -107,6 +110,18 @@ def _schedule(stack, t, conversation, now):
                                      t["title"], now=now, wake=t["punctual"])
 
 
+def release_reminder(stack, rows, item, now):
+    """Identical deliveries may share a queue row. Only its last owner can cancel it."""
+    key = item["reminder"]
+    remaining = [other for other in rows if other["id"] != item["id"] and other["status"] == "active"
+                 and other.get("reminder") == key]
+    if remaining:
+        stack.db.set_meta(f"reminder:wake:{key}", "1" if any(t["punctual"] for t in remaining) else "0")
+        return
+    stack.db.execute("UPDATE reminders SET cancelled_at=? WHERE world_id=? AND id=? AND sent=0 AND cancelled_at=''",
+                     (now.isoformat(), stack.world_id, key))
+
+
 def reconcile(stack, conversation, now):
     """Advance only after the reminder worker has settled delivery. Never replay missed days."""
     with stack.db.write():
@@ -121,7 +136,9 @@ def reconcile(stack, conversation, now):
                 r = stack.db.query_one("SELECT sent,cancelled_at FROM reminders WHERE id=? AND world_id=?",
                                        (t["reminder"], stack.world_id))
                 if not r or r["cancelled_at"]:
-                    t["status"] = "cancelled"
+                    t.update(status="cancelled", updated=now.isoformat(), revision=t["revision"] + 1,
+                             check_clock=t.get("check_clock") or t.get("device") in ("requested", "confirmed"))
+                    affairs.close_related(stack, t, now, "旧提醒已取消")
                     changed = True
                     continue
                 sent = bool(r["sent"])
@@ -135,7 +152,8 @@ def reconcile(stack, conversation, now):
                 t.update(at=later.isoformat(), revision=t["revision"] + 1)
                 _schedule(stack, t, conversation, now)
             else:
-                t["status"] = "done" if sent else "elapsed"
+                t.update(status="done" if sent else "elapsed", updated=now.isoformat(),
+                         revision=t["revision"] + 1, settlement="已提醒" if sent else "已到时")
             changed = True
         if changed:
             save(stack, rows)
@@ -146,12 +164,21 @@ def _authorize(v, text, old, settings):
         raise ValueError("对话事务助手已关闭")
     if len(v.quote.strip()) < 2 or v.quote not in text:
         raise ValueError("请引用这次他本人说的话")
+    if v.action in ("cancel", "done", "edit"):
+        if re.search(r"假如|如果|要是|比如|举例|他说|她说|朋友说|[「」“”\"？?]|还没|没有.{0,4}(完成|取消|结束)|"
+                     r"(?:别|勿|不(?:用|想|要|是)?)(?:再)?(?:取消|改期|推迟|延后|改到)|没(?:有)?(?:考完|交完|做完|办完)|"
+                     r"等.{0,8}(?:完成|结束|考完|做完)|(?:明天|打算|准备|计划).{0,6}(?:完成|结束|考完|做完)", text):
+            raise ValueError("操作依据不够明确，先确认")
+        if v.action == "done" and re.search(r"没|尚未|别|不要|不算|打算|准备|如果|之后|以后", v.quote):
+            raise ValueError("尚不能确认完成")
+        if v.action == "cancel" and re.search(r"别问|不用问|不想说|别再提", v.quote) and "取消" not in v.quote:
+            raise ValueError("停止追问不等于取消委托")
     if v.action == "cancel":
         if not re.search(r"不用|取消|别|不要|删|不做|算了|不需要", v.quote):
             raise ValueError("没有明确取消依据")
         return
     if v.action == "done":
-        if not re.search(r"完成|做完|好了|搞定|结束|办完|打勾|已[经好]|打卡", v.quote):
+        if not re.search(r"完成|做完|考完|交完|交了|好了|搞定|结束|办完|打勾|打卡|已提交", v.quote):
             raise ValueError("请核实是否已完成")
         return
     if v.action == "edit" and not re.search(r"改|延|推迟|提前|挪|换|移到|调整|晚点|顺延", v.quote):
@@ -202,6 +229,9 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
         if not creating and (not old or old["status"] not in ("draft","active")
                              or (v.revision and old["revision"] != v.revision)):
             raise ValueError("事项已变化，请刷新后重试")
+        if not creating and not manual and not v.revision and (source or len([
+                t for t in rows if t["status"] == "active"]) > 1):
+            raise ValueError("需要当前事项版本 revision，请先查看清单")
         if creating and not manual and v.action == "add" and re.search(r"截图|图片|文件|文档|附件", text) and re.search(r"提取|整理|列出|清单",text):
             v = v.model_copy(update={"action":"draft"})
         if not manual:
@@ -214,10 +244,13 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
                         (r["title"], r["kind"], r["at"], r["repeat"]) == (v.title, v.kind, v.at, v.repeat)):
                     return r
         elif old.get("reminder"):
-            stack.db.execute("UPDATE reminders SET cancelled_at=? WHERE world_id=? AND id=? AND sent=0 AND cancelled_at=''",
-                             (now.isoformat(), stack.world_id, old["reminder"]))
+            release_reminder(stack, rows, old, now)
         warning = bool(old and (old["device"] in ("requested","confirmed") or old.get("check_clock")))
         if v.action in ("done", "cancel"):
+            if old["status"] == "active":
+                affairs.close_related(stack, old, now, "事项已完成" if v.action == "done" else "事项已取消")
+                affairs.sync_reminder(stack, rows, old, None, now)
+                affairs.settle_plans(stack, old, "done" if v.action == "done" else "cancelled", now)
             old.update(status="done" if v.action == "done" else "cancelled",
                        check_clock=warning, updated=now.isoformat(), revision=old["revision"]+1)
             if v.action == "done" and old["kind"] == "todo" and old["repeat"] != "once":
@@ -252,6 +285,22 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
                               and v.action != "activate") else "active")
         if row["status"] == "draft":
             row["device"] = ""
+        if old and not creating:
+            row["links"] = old.get("links", [])
+            if any(not l.get("closed") and l["kind"] == "reminder" for l in row["links"]):
+                if not at or row["kind"] != "todo" or row["repeat"] != "once" or row["title"] != old["title"]:
+                    raise ValueError("请先解除提醒关联")
+                if row["at"] != old["at"]:
+                    affairs.sync_reminder(stack, rows, old, at, now)
+            if any(not l.get("closed") and l["kind"] == "plan" for l in row["links"]) and (
+                    row["kind"] != "todo" or row["repeat"] != "once" or row["title"] != old["title"]):
+                raise ValueError("先解除计划关联，再改成另一件事")
+            if old["status"] == "active" and (row["at"], row["title"], row["kind"]) != (
+                    old["at"], old["title"], old["kind"]):
+                affairs.close_related(stack, old, now, "事项已改期或更改")
+            row["sources"] = old.get("sources", [])
+        if not manual:
+            row.setdefault("sources", []).extend(affairs.source(stack, conversation, source, v.quote))
         _schedule(stack, row, conversation, now)
         if creating:
             rows.insert(0, row)
@@ -260,6 +309,28 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
             old.update(row)
         save(stack, rows)
         return row
+
+
+def cancel_reminder(stack, conversation, reminder_id, now):
+    """One cancellation, whether requested via the old reminder page or the agent tool."""
+    with stack.db.write():
+        row = stack.db.query_one("SELECT id FROM reminders WHERE world_id=? AND conversation_id=? "
+                                 "AND id=? AND sent=0 AND cancelled_at=''",
+                                 (stack.world_id, conversation, reminder_id))
+        if not row:
+            return False
+        owners = [t for t in entries(stack) if t.get("reminder") == reminder_id and t["status"] == "active"]
+        if len(owners) > 1:
+            raise ValueError("多项委托共用这次提醒，请在事务页选择具体事项")
+        if owners:
+            linked = owners[0]
+            apply(stack, conversation, Entry(id=linked["id"], revision=linked["revision"], action="cancel"),
+                  now, manual=True)
+        else:
+            stack.db.execute("UPDATE reminders SET cancelled_at=? WHERE id=? AND world_id=?",
+                             (now.isoformat(), reminder_id, stack.world_id))
+            affairs.changed(stack.db, stack.world_id)
+        return True
 
 
 def dispatch(stack, uid, revision, state, now):

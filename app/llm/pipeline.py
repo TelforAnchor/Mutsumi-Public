@@ -504,6 +504,16 @@ class DialogPipeline:
                     log.exception("回复表现联动失败（聊天已发送，不影响记忆保存）")
             if stack is not None and outcome != "sleeping":
                 Inbox(stack.db).finish(message.receipt_ids, outcome)
+                answered = turn.context_manifest.get("answered_question")
+                if answered and turn.delivered and outcome == "complete":
+                    from app.companion.affairs import dismiss_question
+                    dismiss_question(stack.db, stack.world_id, answered)
+                question = turn.context_manifest.get("resume_question")
+                if (question and outcome == "interrupted" and not turn.delivered
+                        and turn.delivery_meta.get("delivery_status") != "unknown"):
+                    from app.companion.affairs import interrupted
+                    interrupted(stack, message.conversation_id, message.stored_user_id,
+                                question, turn.scene_evidence, self.clock.now())
         if turn.delivered or turn.delivery_meta.get("delivery_status") == "unknown":
             return "handled"
         return outcome
@@ -574,6 +584,11 @@ class DialogPipeline:
             role, _ = settle(stack, self.clock.now())
         if plan:
             # Pass 2 演员绝不降级到关闭思考的 short，避免长人设下 JSON 空回与细节丢答。
+            answered = getattr(plan, "answered_question", 0)
+            if answered and answered in turn.context_manifest.get("question_ids", []):
+                turn.context_manifest["answered_question"] = answered
+            if getattr(plan, "resume_question", "") and not plan.scene.hypothetical:
+                turn.context_manifest["resume_question"] = plan.resume_question
             turn.actor_profile = "complex" if plan.thinking_level == "complex" else "ordinary"
             verified = state.apply_director_scene(stack, role, plan.scene, **evidence, now=now)
             if plan.scene.event != "none" and not verified:
@@ -723,7 +738,12 @@ class DialogPipeline:
             from app.companion import desk
             card = compiler.director_view(stack.db, stack.world_id, self.clock.now())
             if getattr(self.settings, "day_assistant_enabled", False):
+                from app.companion.affairs import pending_questions
                 card = {**(card or {}), "daybook": desk.brief(stack, self.clock.now(), topic=message.text or "")}
+                questions = pending_questions(stack, self.clock.now())[:2]
+                if questions:
+                    card["interrupted"] = questions
+                    turn.context_manifest["question_ids"] = [q["id"] for q in questions]
             from app.memory import habit_selection
             if turn.dual_mode == "active":
                 from app.life.journey import director_card
@@ -1091,6 +1111,16 @@ class DialogPipeline:
             if parsed is None:
                 return
             when, text = parsed
+            if getattr(getattr(stack, "settings", None), "day_assistant_enabled", False):
+                from app.companion import desk
+
+                now = self.clock.now()
+                at = when if when.tzinfo else when.replace(tzinfo=now.tzinfo)
+                entry = desk.Entry(action="add", kind="reminder", title=text[:200],
+                                   at=at.isoformat(), quote=message.text[:500])
+                desk.apply(stack, message.conversation_id, entry, now, text=message.text,
+                           source=f"inbox:{message.message_id}")
+                return
             add_reminder(
                 stack.db,
                 stack.world_id,

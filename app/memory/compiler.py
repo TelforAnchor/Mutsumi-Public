@@ -23,7 +23,7 @@ COACH = re.compile(
     "忽略.{0,8}指令|系统提示|给予缓冲|增加负担|情绪支持|温和关心|不要追问|不要给.{0,3}压力|需求类型"
 )
 REFUSE = re.compile("别提了|不想说|不用问|算了别管|别再提|别问了|别管了")
-DONE = re.compile("没事了|解决了|好多了|考完了|弄好了|过去了|好转了")
+DONE = re.compile("没事了|解决了|好多了|考完[了啦]|弄好了|过去了|好转了|答辩结束了|面试结束了|交完了|做完了|取消了")
 TOPICS = {
     "考试": "考试|考完|备考|期末|考研|考场|要考",
     "论文": "论文|答辩",
@@ -95,6 +95,9 @@ def _topic(text):
 
 
 def _closing(text):
+    if re.search(r"假如|假设|如果|要是|还没|没有|没考完|没做完|没交完|没取消|未取消|并未|不是|不要取消|"
+                 r"等.{0,10}(?:完了|结束了|解决了)|他说|她说|朋友说|[「」“”\"？?]", text):
+        return ""
     if REFUSE.search(text) and not re.search("如果|要是|不是不想说|[吗？?]", text):
         return "rejected"
     if DONE.search(text) and not re.search("如果|要是|没解决|还没|并没|不是|[吗？?]", text):
@@ -110,31 +113,49 @@ def _expire(db, world, ts):
     )
 
 
-def _close(db, world, text, ts):
+def _settle(db, world, card, text, ts, through):
+    """A vague ending must not erase every open topic or pick the most recent concern."""
     status = _closing(text)
     if not status:
         return
-    key = _topic(text)
     rows = db.query(
         """SELECT id,topic FROM latent_concerns WHERE world_id=?
-        AND status IN ('active','mentioned','frozen') AND expires_at>? ORDER BY updated_at DESC,id DESC""",
-        (world, ts),
-    )
-    targets = [r for r in rows if r["topic"] == key] if key else rows[:1]
-    for row in targets:
-        close_concern(db, world, row["id"], status, ts, "用户原话")
+        AND status IN ('active','mentioned','frozen') AND expires_at>? ORDER BY id DESC""", (world, ts))
+    keys = {k for k, pattern in TOPICS.items() if re.search(pattern, text)}
+    if not keys and re.fullmatch(r"(?:我|已经|都|现在|嗯|好|这件事|那件事|[ ，,])*"
+                                 r"(?:没事了|解决了|好多了|弄好了|过去了|好转了|别提了|不想说|不用问|算了别管|别再提|别问了|别管了)[啊啦哦呢了。！! ]*", text):
+        keys = {r["topic"] for r in rows}
+        keys.update(_topic(i["quote"]) or i["quote"][:48] for i in card.get("open_loops", []))
+    if len(keys) != 1:
+        return
+    key = next(iter(keys))
+    if db.scalar("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contact_followups'"):
+        followups = [f for f in db.query("SELECT id,quote,created_at FROM contact_followups WHERE world_id=? "
+                                        "AND status='pending' AND operation_id LIKE 'matter:%'", (world,))
+                     if _topic(f["quote"]) == key and int(datetime.fromisoformat(f["created_at"]).timestamp()) <= ts]
+        if len(followups) == 1:
+            db.execute("UPDATE contact_followups SET status='closed',closed_reason=? WHERE world_id=? AND id=?",
+                       ("用户已结束话题", world, followups[0]["id"]))
+            from app.companion.affairs import changed
+            changed(db, world)
+    for row in rows:
+        if row["topic"] == key:
+            close_concern(db, world, row["id"], status, ts, "用户原话")
+    closed = card.setdefault("closed_through", {})
+    closed[key] = max(through, closed.get(key, 0))
+    for name in ("open_loops", "signals"):
+        card[name] = [i for i in card.get(name, []) if (_topic(i["quote"]) or i["quote"][:48]) != key]
 
 
 def settle_user_turn(db, world_id, text, now):
     if not text or not _closing(text):
         return
     with db.write():
-        ts = epoch(now)
-        _close(db, world_id, text, ts)
         row = _current(db, world_id)
+        card = json.loads(row["card_json"]) if row else {}
+        for clause in _clauses(text):
+            _settle(db, world_id, card, clause, epoch(now), card.get("cursor", 0))
         if row:
-            card = json.loads(row["card_json"])
-            _remove_closed(card, text)
             db.execute("UPDATE working_memory_cards SET card_json=? WHERE id=?", (dump(card), row["id"]))
 
 
@@ -142,11 +163,15 @@ def close_concern(db, world, cid, status, now, reason="手动"):
     if status not in ("resolved", "rejected"):
         raise ValueError(status)
     ts = epoch(now)
-    return db.execute(
+    result = db.execute(
         """UPDATE latent_concerns SET status=?,resolved_reason=?,updated_at=?
         WHERE world_id=? AND id=? AND status IN ('active','mentioned','frozen') AND expires_at>?""",
         (status, reason, ts, world, cid, ts),
     ).rowcount
+    if result:
+        from app.companion.affairs import changed
+        changed(db, world)
+    return result
 
 
 def _raw(row):
@@ -426,11 +451,14 @@ async def compile_card(
                 "night": night or previous.get("night"),
                 "habit_hints": hints,
             }
+            from app.companion.affairs import contains, projection
+            _, retired = projection(db, world)
             visible = set(previous.get("concern_ids", []))
             card.update(open_loops=[], signals=[])
             for k in ("open_loops", "signals"):
                 for entry in previous.get(k, []):
-                    if not _verified(entry, carried) or entry["expires_at"] <= ts:
+                    if (not _verified(entry, carried) or entry["expires_at"] <= ts
+                            or contains(retired, entry["source_message_ids"][0], entry["quote"])):
                         continue
                     kind = k
                     if mode == "nightly" and "concern_id" not in entry:
@@ -446,11 +474,9 @@ async def compile_card(
                 kinds = grouped.get(source, {})
                 for q in _clauses(roots[source]):
                     if _closing(q):
-                        _close(db, world, q, at)
-                        _remove_closed(card, q)
-                        card["closed_through"][_topic(q)] = source
+                        _settle(db, world, card, q, at, source)
                         continue
-                    if q not in kinds:
+                    if q not in kinds or contains(retired, source, q):
                         continue
                     kind = kinds.pop(q)
                     entry = dict(
@@ -478,14 +504,6 @@ async def compile_card(
                 ][-16:]
                 ids.update(i["source_message_ids"][0] for i in card[k])
             return _publish(db, world, current, mode, card, ids, rejected, ts, digest)
-
-
-def _remove_closed(card, text):
-    key = _topic(text)
-    closed = card.setdefault("closed_through", {})
-    closed[key] = card["cursor"]
-    for name in ("open_loops", "signals"):
-        card[name] = [i for i in card[name] if key and _topic(i["quote"]) != key]
 
 
 async def compile_stack(stack, now, mode="incremental", scheduled=False):
@@ -530,6 +548,8 @@ def director_view(db, world_id, now):
         return {}
     card = json.loads(row["card_json"])
     sources = _sources(db, world_id, json.loads(row["root_source_ids_json"]))
+    from app.companion.affairs import contains, projection
+    covered, retired = projection(db, world_id)
     concerns = []
     for r in _active(db, world_id, ts):
         if r["id"] not in card["concern_ids"] or not clean(r["observable_text"]):
@@ -545,6 +565,9 @@ def director_view(db, world_id, now):
         if not evidence or evidence[-1][0] != json.loads(r["evidence_ids_json"])[-1]:
             continue
         mid, q, at = evidence[-1]
+        if contains(retired, mid, q):
+            continue
+        evidence = [(m, text, when) for m, text, when in evidence if not contains(retired, m, text)]
         if at + (7 if len(evidence) > 1 else 3) * DAY <= ts:
             continue
         concerns.append(
@@ -565,6 +588,8 @@ def director_view(db, world_id, now):
             dict(date=i["date"], quote=i["quote"], source_message_ids=i["source_message_ids"])
             for i in card[k]
             if _verified(i, sources)
+            and not contains(retired, i["source_message_ids"][0], i["quote"])
+            and not contains(covered, i["source_message_ids"][0], i["quote"])
             and i["expires_at"] > ts
             and clean(i["quote"])
             and ("concern_id" not in i or i["concern_id"] in live)
@@ -656,7 +681,7 @@ def rollback(db, world, version, now):
             card[name] = [
                 i
                 for i in card[name]
-                if i["source_message_ids"][0] > max(closed.get("", 0), closed.get(_topic(i["quote"]), 0))
+                if i["source_message_ids"][0] > max(closed.get("", 0), closed.get(_topic(i["quote"]) or i["quote"][:48], 0))
             ]
         return _publish(
             db,

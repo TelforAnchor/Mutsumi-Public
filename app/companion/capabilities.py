@@ -183,7 +183,7 @@ _CATALOG = (
     Capability("read_study", Search, "read", "按主题关键词翻阅已读网页、精读截图的图面依据和个人理解，以及日程实践记录。时段末的观察不能证明方法有效。聊起读过或试过的事时可核对来源。"),
     Capability("manage_day", Entry, "write",
                "个人事务。明确计划可记todo，按要求提取资料只draft；委托提醒reminder、闹钟alarm、叫起床wake、倒计时timer。"
-               "action=add/edit/done/cancel/list，编辑提供完整事项及id，必须引用本轮原话quote，时间含时区。"
+               "action=add/edit/done/cancel/list，变更已有事项须带id和revision，编辑提供完整事项，必须引用本轮原话quote，时间含时区。"
                "想留到以后查用thought。手机pending只是待他确认，不承诺闹钟已设置。", needs_input=True),
     Capability("research_web", WebResearch, "external",
                "他委托查用requested，自己因谈话好奇可立刻搜公开主题，用curious，或先问他、留念头、略过。"

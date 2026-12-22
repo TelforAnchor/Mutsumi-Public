@@ -193,7 +193,8 @@ def expression_stamp(stack, conversation):
     """Any newer user input or delivered turn invalidates an unsolicited draft."""
     outbound = stack.db.scalar("SELECT MAX(id) FROM messages WHERE world_id=? AND conversation_id=? AND role='assistant'",
                                (stack.world_id, conversation), default=0)
-    return input_stamp(stack, conversation), int(outbound or 0)
+    return (input_stamp(stack, conversation), int(outbound or 0),
+            stack.db.get_meta(f"affair-version:{stack.world_id}"))
 
 
 def decision_data(raw: str, now: datetime, floor: int, unanswered: int) -> dict[str, Any]:

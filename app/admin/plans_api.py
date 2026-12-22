@@ -202,8 +202,16 @@ async def create_reminder(context: Ctx, payload: ReminderIn, world: str = Query(
         raise HTTPException(status_code=400, detail="提醒只能发给已绑定的本人私聊")
     recipient = partner.key
     try:
-        reminder_id = P.add_reminder(context.memory.db, world_id, recipient, payload.at, payload.text,
-                                     plan_id=payload.plan_id, wake=payload.wake)
+        if payload.plan_id is None and getattr(context.settings, "day_assistant_enabled", False):
+            from app.companion import desk
+            now = context.clock.now()
+            at = payload.at if payload.at.tzinfo else payload.at.replace(tzinfo=now.tzinfo)
+            item = desk.apply(context.memory, recipient, desk.Entry(action="add", kind="reminder",
+                              at=at.isoformat(), title=payload.text, punctual=payload.wake), now, manual=True)
+            reminder_id = item["reminder"]
+        else:
+            reminder_id = P.add_reminder(context.memory.db, world_id, recipient, payload.at, payload.text,
+                                         plan_id=payload.plan_id, wake=payload.wake)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "id": reminder_id}
@@ -212,9 +220,15 @@ async def create_reminder(context: Ctx, payload: ReminderIn, world: str = Query(
 @router.delete("/reminders/{reminder_id}")
 async def delete_reminder(context: Ctx, reminder_id: int, world: str = Query(default="")) -> dict[str, Any]:
     _require_owned(context, "reminders", reminder_id, world)
-    result = context.memory.db.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
-    if not result.rowcount:
-        raise HTTPException(status_code=404, detail="没有这条提醒")
+    from app.companion import desk
+    stack = context.memory.for_world(world) if world else context.memory
+    conversation = stack.db.scalar("SELECT conversation_id FROM reminders WHERE id=? AND world_id=?",
+                                   (reminder_id, stack.world_id))
+    try:
+        if not desk.cancel_reminder(stack, conversation, reminder_id, context.clock.now()):
+            raise HTTPException(status_code=404, detail="没有这条提醒")
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
 
 

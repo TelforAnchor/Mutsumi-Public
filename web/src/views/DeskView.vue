@@ -44,6 +44,17 @@ function submit() {
   } else if (payload.at) payload.at = new Date(payload.at).toISOString()
   run(async () => { await api.desk.update(payload); form.value = blank() }, '已保存。手机响铃需在安卓「手机闹钟」核对。')
 }
+const sources = { reminder: '单次提醒', plan: '计划', care: '挂念', followup: '一次性关心' }
+function link(r, p, detach = false) {
+  const note = p.kind === 'reminder'
+    ? '待办改期会等量移动这条提醒。待办完成或取消时，未发送的提醒会取消。'
+    : p.kind === 'plan'
+    ? '一方完成或取消时，另一方也会结束。关联计划尚未发出的提醒也会取消。'
+    : '待办改期、完成或取消时，这次关心会放下。'
+  if (!detach && !window.confirm(`把「${r.title}」和${sources[p.kind]}「${p.label}」关联？\n${note}`)) return
+  run(() => api.desk.link({ id:r.id, revision:r.revision, kind:p.kind, target:p.id, version:p.version, detach }),
+    detach ? '已解除关联，原记录保留。' : '已关联。')
+}
 function mark(r, action) {
   const body = { id:r.id, revision:r.revision }
   run(() => ['done','cancel'].includes(action) ? api.desk.update({ ...body, action }) : api.desk.device({ ...body, state: action }))
@@ -71,7 +82,7 @@ onMounted(() => run())
       <section>
         <h3>{{ form.draft ? '核对并启用' : form.id ? '修改事项' : '记下一件事' }}</h3>
         <form @submit.prevent="submit">
-          <input id="deskTitle" v-model.trim="form.title" placeholder="例如，周末一起选花盆" required maxlength="160">
+          <input id="deskTitle" v-model.trim="form.title" placeholder="例如，周末一起选花盆" required maxlength="200">
           <select v-model="form.kind" aria-label="方式"><option v-for="(label,k) in kinds" :key="k" :value="k">{{ label }}</option></select>
           <select v-model="form.owner" aria-label="归属"><option v-for="(label,k) in owners" :key="k" :value="k">{{ label }}</option></select>
           <template v-if="form.kind !== 'timer'">
@@ -88,8 +99,24 @@ onMounted(() => run())
         <p v-if="!items.length">这里还没有事项。</p>
         <article v-for="r in items" :key="r.id">
           <strong>{{ r.title }}</strong>
-          <p>{{ owners[r.owner] }} · {{ kinds[r.kind] }} · {{ states[r.status] }} {{ date(r.at) }} {{ repeats[r.repeat] }}</p>
+          <p>{{ owners[r.owner] }} · {{ kinds[r.kind] }} · {{ r.settlement || states[r.status] }} {{ date(r.at) }} {{ repeats[r.repeat] }}</p>
           <small v-if="r.quote">依据 · {{ r.quote }}</small>
+          <p v-if="r.sources?.length" class="source">
+            原话来源
+            <span v-for="(s,i) in r.sources" :key="i">{{ s.id ? '#' + s.id : '本轮' }}{{ s.retired ? '（已结束）' : '' }} </span>
+          </p>
+          <p v-for="l in r.links" :key="l.kind+l.id">
+            {{ sources[l.kind] }} · {{ l.label }} {{ date(l.at) }} · {{ l.closed || '已关联' }}
+            <button v-if="!l.closed && open(r)" :disabled="busy" @click="link(r,l,true)">解除关联</button>
+          </p>
+          <details v-if="data.proposals?.[r.id]?.length">
+            <summary>可能是同一件事 · {{ data.proposals[r.id].length }} 条待核对</summary>
+            <p>确认后才联动，原记录保留。不同场次请分开。</p>
+            <p v-for="p in data.proposals[r.id]" :key="p.kind+p.id">
+              {{ sources[p.kind] }} · {{ p.label }} {{ date(p.at) }}
+              <button :disabled="busy" @click="link(r,p)">确认关联</button>
+            </p>
+          </details>
           <p v-if="r.device && open(r)">{{ states[r.device] }}</p>
           <nav v-if="open(r)">
             <button @click="edit(r)">{{ r.status==='draft'?'核对':'编辑 / 改期' }}</button>
@@ -103,6 +130,16 @@ onMounted(() => run())
         </article>
       </section>
       <aside>
+        <section>
+          <h3>被打断的问题</h3>
+          <p>只保留明确的问题。中断十分钟后可在合适时接上，十二小时后放下。</p>
+          <p v-if="!data.questions?.length">没有待续问题。</p>
+          <article v-for="q in data.questions" :key="q.id">
+            <p>{{ q.reason }}</p>
+            <small>{{ date(q.at * 1000) }} 起可考虑</small>
+            <button :disabled="busy" @click="run(() => api.desk.dismiss(q.id))">放下</button>
+          </article>
+        </section>
         <section>
           <h3>相处节奏</h3>
           <label><input v-model="prefs.event_autonomy_enabled" type="checkbox">随经历自主决定</label>

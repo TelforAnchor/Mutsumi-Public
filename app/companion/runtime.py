@@ -172,20 +172,26 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
     if name in {"remember_followup", "close_followup"}:
         from app.proactive.contact import ensure_schema
 
-        if not source_text or value.quote not in source_text:
+        if not user_words or value.quote not in user_words:
             raise ValueError("一次性关心需要本轮用户原话依据，后台不能递归续建")
         ensure_schema(stack.db)
         if name == "close_followup":
             cursor = stack.db.execute("UPDATE contact_followups SET status='closed',closed_reason=? WHERE id=?"
                                        " AND world_id=? AND conversation_id=? AND status='pending'",
                                        (value.quote, value.id, stack.world_id, conversation))
+            if cursor.rowcount:
+                from app.companion.affairs import changed
+                changed(stack.db, stack.world_id)
             return {"closed": bool(cursor.rowcount)}
         from datetime import timedelta
 
         at = datetime.fromisoformat(value.at)
         if at.tzinfo is None or not now < at <= now + timedelta(days=7):
             raise ValueError("后续关心需要带时区、七天内的未来时间")
+        from app.companion.affairs import source_token
         operation = hashlib.sha256(f"{stack.world_id}|{conversation}|{source}|{value.reason}".encode()).hexdigest()
+        if source:
+            operation = f"matter:{source_token(conversation, source)}:{operation}"
         stack.db.execute("INSERT OR IGNORE INTO contact_followups(world_id,conversation_id,operation_id,topic,quote,at,created_at)"
                          " VALUES(?,?,?,?,?,?,?)", (stack.world_id, conversation, operation, value.reason, value.quote, at.timestamp(), now.isoformat()))
         return {"id": stack.db.scalar("SELECT id FROM contact_followups WHERE operation_id=?", (operation,)), "at": at.isoformat()}
@@ -357,12 +363,12 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
     if isinstance(value, Review):
         return PlanReview(stack).apply([item.model_dump() for item in value.updates], conversation, source)
     if isinstance(value, CancelReminder):
-        if value.quote not in source_text or not any(word in source_text for word in ("不用", "取消", "别提醒", "不要提醒")):
+        import re
+
+        if (value.quote not in user_words or not any(word in value.quote for word in ("不用", "取消", "别提醒", "不要提醒"))
+                or re.search(r"如果|假如|要是|别取消|不(?:用|要|是|想)?取消|[?？]", user_words)):
             raise ValueError("缺少本轮明确取消依据")
-        cursor = stack.db.execute("UPDATE reminders SET cancelled_at=? WHERE id=? AND world_id=?"
-                                   " AND conversation_id=? AND sent=0 AND cancelled_at=''",
-                                   (now.isoformat(), value.id, stack.world_id, conversation))
-        return {"cancelled": bool(cursor.rowcount), "id": value.id}
+        return {"cancelled": desk.cancel_reminder(stack, conversation, value.id, now), "id": value.id}
     if isinstance(value, Reminder):
         import re
 
@@ -376,14 +382,15 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
         if at.tzinfo is None or at <= now:
             raise ValueError("时间需要时区且必须在未来；歧义请询问")
 
-        if getattr(getattr(stack, "settings", None), "day_assistant_enabled", False) and re.search(desk.WAKE, value.quote):
-            item = desk.apply(stack, conversation, desk.Entry(action="add", kind="wake", title=value.text,
+        if getattr(getattr(stack, "settings", None), "day_assistant_enabled", False):
+            kind = "wake" if re.search(desk.WAKE, value.quote) else "reminder"
+            item = desk.apply(stack, conversation, desk.Entry(action="add", kind=kind, title=value.text,
                               at=value.at, quote=value.quote), now, text=user_words, source=source)
             if not item.get("reminder"):
                 return item
             # Legacy callers use id with the reminder API. The phone needs the daybook ID too.
             return {"status": "remembered", "id": item["reminder"], "daybook_id": item["id"],
-                    "at": item["at"], "text": item["title"], "wake": True, "device": item["device"]}
+                    "at": item["at"], "text": item["title"], "wake": item["punctual"], "device": item["device"]}
         operation = hashlib.sha256(f"{at.timestamp()}|{value.text}".encode()).hexdigest()
         key = f"companion:reminder:{stack.world_id}:{source}:{operation}"
         with stack.db.write():

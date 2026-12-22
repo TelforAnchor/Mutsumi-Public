@@ -76,6 +76,8 @@ const q = (params) => ({ query: params })
 
 export const api = {
   desk: {
+    link: body => request('/api/desk/link', { method: 'POST', body }),
+    dismiss: id => request(`/api/desk/questions/${id}/dismiss`, { method: 'POST' }),
     objects: history => request('/api/desk/objects?history=' + Boolean(history)),
     object: body => request('/api/desk/objects', { method: 'POST', body }),
     get: () => request('/api/desk'),

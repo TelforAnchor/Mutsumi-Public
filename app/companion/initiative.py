@@ -182,7 +182,10 @@ def intentions(stack, now, limit):
     current = []
     for row in rows:
         when = datetime.fromtimestamp(row["at"], now.tzinfo)
-        if not row["operation_id"].startswith("adaptive:") and when.date() < now.date():
+        if row["operation_id"].startswith("resume:"):
+            if now.timestamp() - row["at"] >= 42600:
+                continue
+        elif not row["operation_id"].startswith("adaptive:") and when.date() < now.date():
             continue
         current.append({"id": row["id"], "reason": row["reason"], "due": when.isoformat(),
                         "created": row["created_at"]})

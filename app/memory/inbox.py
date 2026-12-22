@@ -100,6 +100,8 @@ class Inbox:
                     "UPDATE inbox SET message_id=?,state='processing' WHERE receipt_id=? AND world_id=?",
                     (user_id, receipt, store.world_id),
                 )
+            from app.companion.affairs import bind_message
+            bind_message(self.db, store.world_id, message.conversation_id, message.message_id, user_id, content)
             message.stored_user_id = user_id
             return user_id
 
