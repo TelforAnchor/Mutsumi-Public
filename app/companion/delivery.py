@@ -238,14 +238,14 @@ async def _send_photo(sender, recipient, settings, picture_key, caption, reply_t
 
 def _watch_parts(script: str) -> tuple[str, ...]:
     """Only cut a checked reply once, at an unambiguous complete sentence."""
-    if len(script) < 28 or re.search(
+    if len(script) < 20 or re.search(
         r'[0-9“”「」『』《》"【】]|https?://|但是|可是|并非|不是|其实不|除非|如果|改成|提醒|已经为你',
         script,
     ):
         return (script,)
     for end in re.finditer(r"[。！？!?]+", script):
         cut = end.end()
-        if 8 <= cut <= 70 and len(script) - cut >= 8:
+        if 6 <= cut <= 70 and len(script) - cut >= 8:
             left, right = script[:cut], script[cut:]
             if has_spoken_content(left) and has_spoken_content(right):
                 return left, right

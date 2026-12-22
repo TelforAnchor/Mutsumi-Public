@@ -553,6 +553,8 @@ public final class CompanionActivity extends Activity {
         toolStrip.addView(docBtn, docLp);
         toolStrip.addView(readingBtn, new LinearLayout.LayoutParams(-2, -2));
         toolStrip.addView(makePillButton("事务与提醒", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk?tab=tasks")), new LinearLayout.LayoutParams(chipLp));
+        toolStrip.addView(makePillButton("陪伴与播放", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("watch")), new LinearLayout.LayoutParams(chipLp));
+        toolStrip.addView(makePillButton("物品与环境", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk?tab=objects")), new LinearLayout.LayoutParams(chipLp));
         toolStrip.addView(makePillButton("共同相册", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk?tab=album")), new LinearLayout.LayoutParams(chipLp));
         toolStrip.addView(makePillButton("兴趣与进展", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("life?section=interests")), new LinearLayout.LayoutParams(chipLp));
         toolStrip.addView(makePillButton("记忆核验", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("packets")), new LinearLayout.LayoutParams(chipLp));

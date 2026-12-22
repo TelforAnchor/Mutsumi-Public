@@ -203,6 +203,7 @@ class TTSService:
         self._watch_generation = 0
         self._watch_turns = {}
         self._ptt_onset_ms = None
+        self._watch_samples = []
         self._closed = False
         self._warm_task: asyncio.Task | None = None
         self._log_handle = None
@@ -516,6 +517,8 @@ class TTSService:
         return {"ready": self._ready, "warming": bool(self._warm_task and not self._warm_task.done()),
                 "playing": bool(self._video_player and self._video_player.active),
                 "pttOnsetMs": self._ptt_onset_ms,
+                "onsetSamples": list(self._watch_samples),
+                "playback": self._video_player.status() if self._video_player else {},
                 "retrying": bool(not self._ready and self._retry_after and self.resident),
                 "elapsedMs": elapsed, "last": dict(self._last_metrics),
                 "playError": self._video_player.error if self._video_player else ""}
@@ -556,6 +559,7 @@ class TTSService:
         def onset(first):
             if released_at is not None and first >= released_at:
                 self._ptt_onset_ms = round((first - released_at) * 1000)
+                self._watch_samples = [*self._watch_samples[-19:], self._ptt_onset_ms]
 
         self._video_player.enqueue(audio, onset if released_at is not None else None)
 

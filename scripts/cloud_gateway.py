@@ -198,6 +198,11 @@ class GatewayRuntime:
                                            headers={"X-Admin-Token": self.admin_token}, timeout=5)
             response.raise_for_status()
             mode = response.json()
+            reaction = mode.pop("reaction", None)
+            if (reaction and reaction.get("id") != getattr(self, "_last_reaction", None)
+                    and reaction.get("emotion") in EMOTIONS and mode["activity"] == "video" and mode["ready"]):
+                self._last_reaction = reaction["id"]
+                self.pet.command("react", packet={"kind": "mood", "emotion": reaction["emotion"], "world": "cloud"})
             current = mode["activity"]
             game = mode["gameBudget"]
             previous = self._policy
@@ -248,6 +253,37 @@ class GatewayRuntime:
             "synthesis": self.tts.watch_status() if isinstance(self.tts, TTSService) else {},
         }
 
+    async def _playback_loop(self):
+        # Only report while actually playing. Retain a lost acknowledgement briefly, not audio.
+        ack, active = {}, False
+        while not self._stopping:
+            player = self.tts._video_player
+            state = player.status() if player else {}
+            if state or active or ack:
+                try:
+                    reply = await self.http.post(self.upstream + "/api/watch/player/report",
+                        headers={"X-Admin-Token": self.admin_token}, json={"state": state or None, **ack},
+                        timeout=2)
+                    reply.raise_for_status()
+                    active, ack = bool(state), {}
+                    info = reply.json()
+                    if cmd := info.get("command"):
+                        ack = {"ack": info["nonce"], "accepted": False}
+                        if player and player.status().get("id") == cmd["id"]:
+                            if cmd["op"] == "transfer":
+                                parts = await player.transfer(cmd["id"], self.tts.interrupt_video)
+                                ack.update(accepted=bool(parts), segments=parts)
+                            elif cmd["op"] == "stop":
+                                self.tts.interrupt_video()
+                                ack["accepted"] = True
+                            else:
+                                ack["accepted"] = player.command(cmd["id"], cmd["op"], cmd.get("volume"))
+                        continue
+                except (httpx.HTTPError, ValueError, KeyError) as exc:
+                    log.debug("播放回执暂不可用 · %s", type(exc).__name__)
+                    ack = {}
+            await asyncio.sleep(.4 if state else .65)
+
     async def _watch_policy(self):
         while not self._stopping:
             try:
@@ -292,6 +328,7 @@ class GatewayRuntime:
         if not await self.tunnel.wait_ready(timeout=4.0):
             log.warning("云端 SSH 隧道初始化较慢，将在后台继续重连")
         self._tasks.append(asyncio.create_task(self._watch_policy(), name="watch-policy"))
+        self._tasks.append(asyncio.create_task(self._playback_loop(), name="playback-controls"))
         self._tasks.append(asyncio.create_task(self.ptt.run(), name="local-ptt"))
         self._tasks.append(asyncio.create_task(self.outbox.run(self), name="pending-inputs"))
         self._tasks.append(asyncio.create_task(self.tunnel.keepalive(), name="ssh-tunnel"))

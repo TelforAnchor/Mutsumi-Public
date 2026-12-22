@@ -2,6 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NButton, NCard, NCollapse, NCollapseItem, NEmpty, NInput, NInputNumber, NPopconfirm, NSelect, NSpace, NSwitch, NTag } from 'naive-ui'
 import { api } from '../api'
+import PlaybackControls from '../components/PlaybackControls.vue'
+const playback = ref(null)
+const emotions = { happy:'开心', shy:'害羞', surprised:'惊讶', sad:'难过', worried:'担心', tired:'疲倦' }
 import { refreshStatus, store } from '../store'
 import { useAsync } from '../useAsync'
 
@@ -155,13 +158,18 @@ async function convert(blob) {
 async function begin(event) {
   if (session || waiting.value || event.button !== 0 || !event.isPrimary) return
   event.currentTarget.setPointerCapture(event.pointerId)
-  if (local.value?.synthesis && config.value?.activity === 'video' && config.value.autoplay) {
-    api.desktopPtt.stopPlayback().catch(() => notify('未能停止电脑播放，请注意扬声器串音', 'warning'))
-  }
+  playback.value?.clear()
   const item = { id: event.pointerId, send: autoSend.value, chunks: [] }
   session = item
   item.timer = setTimeout(() => finish(), 60000)
   try {
+    if (local.value?.synthesis && config.value?.activity === 'video' && config.value.autoplay) {
+      await api.desktopPtt.stopPlayback()
+      if (session !== item || item.discard) return
+    } else if (live.value?.playback?.id) {
+      await api.watch.player({op:'stop',id:live.value.playback.id})
+      if (session !== item || item.discard) return
+    }
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true }, video: false })
     if (session !== item) {
       stream.getTracks().forEach(track => track.stop())
@@ -256,13 +264,17 @@ onUnmounted(() => {
         <div class="row">
           <label><NSwitch :value="config.audio_capture_enabled" @update:value="v => update({ audio_capture_enabled: v })" />采集内部音源</label>
           <template v-if="config.activity === 'video'">
+            <label><NSwitch :value="config.quiet_reaction" @update:value="v => update({ quiet_reaction:v })" />不说话时也可以用桌宠表情回应</label>
+            <small v-if="live.reaction">刚才的表情 · {{ emotions[live.reaction.emotion] }}</small>
             <label><NSwitch :value="config.video_voice" @update:value="v => update({ video_voice: v })" />常驻语音，合成后直接发出</label>
             <label><NSwitch :value="config.split_voice" :disabled="!config.video_voice" @update:value="v => update({ split_voice: v })" />长对白先发完整首句，每次最多两段</label>
             <label><NSwitch :value="config.autoplay" :disabled="!config.video_voice" @update:value="v => update({ autoplay: v })" />送达后在合成电脑播放一次，按键开麦时停播</label>
             <small v-if="config.video_voice" class="muted">{{ synthStatus }} · 仅朗读对白，文字偏好优先。语音不可用时保留文字。</small>
             <small v-if="config.video_voice && Number.isFinite(engine.pttOnsetMs)" class="muted">上次按键结束到首段人声写入电脑音频设备 {{ (engine.pttOnsetMs / 1000).toFixed(2) }} 秒，含转写和回复等待。</small>
             <small v-if="config.video_voice && synthesisTimes" class="muted">上次合成{{ synth.last?.ok ? '' : '未成功' }} · {{ synthesisTimes }}</small>
-            <NButton v-if="local?.synthesis?.playing" size="small" @click="run(() => api.desktopPtt.stopPlayback())">停止本次播放</NButton>
+            <PlaybackControls ref="playback" :state="live.playback" :samples="engine.onsetSamples"
+              :active="config.enabled && config.video_voice && config.autoplay" @changed="value => live.playback=value" />
+            <NButton v-if="local?.synthesis?.playing && !live.playback?.id" size="small" @click="run(() => api.desktopPtt.stopPlayback())">停止本次播放</NButton>
             <small v-if="engine.playError" class="muted">电脑未能播放，可在消息中手动播放。</small>
           </template>
           <label v-if="config.activity === 'video'"><NSwitch :value="config.instant_ptt" @update:value="v => update({ instant_ptt: v })" />按键说话转写后立即提交</label>

@@ -3,10 +3,10 @@ import { ref } from 'vue'
 import { api } from '../api'
 
 const data = ref(null), history = ref(false), busy = ref(false), error = ref(''), draft = ref(null)
-const fields = ['id','revision','name','spot','detail','state','side']
+const fields = ['id','revision','name','spot','detail','state','side','alias']
 function edit(row) {
   draft.value = row ? Object.fromEntries(fields.map(k => [k,row[k]]))
-    : {id:0,revision:0,name:'',spot:'',detail:'',state:'放置',side:'她这边'}
+    : {id:0,revision:0,name:'',alias:'',spot:'',detail:'',state:'放置',side:'她这边'}
 }
 async function run(task) {
   if (busy.value) return
@@ -44,9 +44,17 @@ function save() {
         <button :disabled="busy || !!draft" @click="run(() => refresh(!history))">{{ history ? '看当前' : '看变更历史' }}</button>
         <button :disabled="busy || !!draft" @click="edit()">补充物品</button>
       </div>
-      <p>当前在{{ data.place || '未确认的地点' }}。离场、换时段或超过一小时后，只保留最后见到的位置。关闭后停止自动记录与使用，已有依据保留。</p>
+      <div class="toolbar">
+        <strong>{{ data.together ? '同处' : '隔屏' }} · {{ data.place || '地点待确认' }}</strong>
+        <span v-if="data.journey">同行中</span>
+        <span v-if="!history">眼前 {{ data.items.filter(x=>x.access==='眼前').length }} 件</span>
+      </div>
+      <p v-if="data.situation?.seat">你最后说明的位置 · {{ data.situation.seat.text }}</p>
+      <p v-if="data.situation?.photo">刚才展示的照片 · {{ data.situation.photo.text }}（最多保留五分钟作对话线索，不计入现场物品）</p>
+      <p>当前在{{ data.place || '未确认的地点' }}。同一次同处、地点未变时可跨时段延续。离场或超过一小时后展示最后位置。关闭后停止自动记录与使用，已有依据保留。</p>
       <form v-if="draft" @submit.prevent="save">
         <label>物品<input v-model.trim="draft.name" required maxlength="24" placeholder="蓝色马克杯"></label>
+        <label>别名<input v-model.trim="draft.alias" maxlength="24" placeholder="例如，小蓝杯"></label>
         <label>位置<input v-model.trim="draft.spot" :required="draft.state === '放置'" maxlength="36" placeholder="书桌左侧"></label>
         <label>细节<input v-model.trim="draft.detail" maxlength="40" placeholder="还剩半杯"></label>
         <label>在哪一侧<select v-model="draft.side"><option>共同</option><option>她这边</option><option>我这边</option></select></label>
@@ -58,7 +66,7 @@ function save() {
         <p v-if="!data.items.length">还没有已确认的摆放或使用记录。</p>
         <article v-for="r in data.items" :key="r.revision">
           <div>
-<strong>{{ r.name }}</strong> · {{ r.side }} · {{ history ? r.state : r.access }}
+<strong>{{ r.name }}{{ r.alias ? "（"+r.alias+"）" : "" }}</strong> · {{ r.side }} · {{ history ? r.state : r.access }}
             <div>{{ [r.spot,r.detail].filter(Boolean).join(' · ') }}</div>
             <small>{{ new Date(r.at).toLocaleString('zh-CN') }} · {{ r.origin }} {{ r.quote }}</small>
           </div>

@@ -88,6 +88,7 @@ export const api = {
     device: body => request('/api/desk/device', { method: 'POST', body }),
   },
   watch: {
+    player: body => request('/api/watch/player', { method:'POST', body }),
     status: () => request('/api/watch/status'),
     update: (body) => request('/api/watch/config', { method: 'PUT', body }),
     tick: () => request('/api/watch/tick', { method: 'POST' }),
