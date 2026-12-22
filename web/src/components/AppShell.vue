@@ -27,6 +27,7 @@ import PersonaView from '../views/PersonaView.vue'
 import RecallView from '../views/RecallView.vue'
 import DeskView from '../views/DeskView.vue'
 import ProactiveView from '../views/ProactiveView.vue'
+import { deskTabs, deskHash } from '../deskTabs'
 import ModelsView from '../views/ModelsView.vue'
 import BackupsView from '../views/BackupsView.vue'
 import MonitorView from '../views/MonitorView.vue'
@@ -155,7 +156,7 @@ const catalog = ref([])
 const searchBusy = ref(false)
 const searchError = ref('')
 const selectedResult = ref(0)
-const aliases = { desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', proactive: '主动联系' }
+const aliases = { desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', proactive: '主动联系 近况与关心 心情 低落 私下回想 解除等待 安静' }
 const results = computed(() => {
   const q = searchText.value.trim().toLowerCase()
   const pages = GROUPS.flatMap(group => group.items
@@ -163,7 +164,9 @@ const results = computed(() => {
     .map(key => ({ href: key, label: VIEWS[key].label, trail: group.label })))
   const fields = q ? catalog.value.flatMap(group => group.fields.filter(field => fieldMatches(field, q))
     .map(field => ({ href: 'config?field=' + field.key, label: field.label, trail: '设置 / ' + group.title }))) : []
-  return [...pages, ...fields]
+  const sections = q ? deskTabs.filter(([, label, words]) => (label + ' ' + words).includes(q))
+    .map(([key, label]) => ({ href: deskHash(key), label, trail: '事务与自主生活' })) : []
+  return [...sections, ...pages, ...fields]
 })
 async function openSearch() {
   showSearch.value = true

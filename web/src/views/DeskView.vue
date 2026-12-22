@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { deskHash, deskTabs } from '../deskTabs'
 import { api } from '../api'
 import ObjectLog from '../components/ObjectLog.vue'
 
@@ -13,6 +14,27 @@ const levels = { curiosity: '好奇心', depth: '阅读深度', share: '分享�
 const switches = { schedule_reading_enabled: '自主阅读', moments_enabled: '空间动态', proactive_enabled: '主动联系', autonomy_album_enabled: '私人留影', autonomy_limits_enabled: '启用应急日上限' }
 const blank = () => ({ title: '', kind: 'todo', owner: 'me', repeat: 'once', at: '', punctual: false })
 const form = ref(blank()), minutes = ref(10)
+const tab = ref('today'), search = ref(''), objectPanel = ref(null)
+const pending = computed(() => data.value?.items?.filter(open) || [])
+const tabCounts = computed(() => ({ tasks: pending.value.length, album: data.value?.photos?.length }))
+const progress = computed(() => {
+  const { elapsed, left } = data.value?.pace || {}
+  return elapsed + left > 0 ? Math.max(0, Math.min(100, elapsed * 100 / (elapsed + left))) : null
+})
+function selectTab() {
+  if (!/^#\/?desk(?:\?|$)/.test(location.hash)) return
+  const key = new URLSearchParams(location.hash.split('?')[1] || '').get('tab')
+  tab.value = deskTabs.some(([name]) => name === key) ? key : 'today'
+  nextTick(() => {
+    const panel = objectPanel.value?.querySelector('details')
+    if (tab.value === 'objects' && panel) panel.open = true
+    const active = document.querySelector('.desk-tabs [aria-current]')
+    if (active) {
+      const strip = active.parentElement
+      strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2
+    }
+  })
+}
 const slept = ref(''), woke = ref('')
 const duration = m => m == null ? '未知' : (m >= 60 ? Math.floor(m / 60) + ' 小时 ' : '') + m % 60 + ' 分钟'
 function updatePace(action, payload = {}) {
@@ -22,7 +44,9 @@ function correctSleep() {
   updatePace('sleep', { start: new Date(slept.value).toISOString(), end: new Date(woke.value).toISOString() })
 }
 const open = r => ['active','draft'].includes(r.status)
-const items = computed(() => (data.value?.items || []).filter(r => filter.value === 'all' ||
+const items = computed(() => (data.value?.items || [])
+  .filter(r => !search.value || [r.title, r.quote, kinds[r.kind], owners[r.owner]].join(' ').toLowerCase().includes(search.value.toLowerCase()))
+  .filter(r => filter.value === 'all' ||
   (filter.value === 'open' ? open(r) || r.check_clock : filter.value === 'phone' ? r.device || r.check_clock : r.kind === 'thought')))
 const date = s => s && new Date(s).toLocaleString('zh-CN', { hour12: false })
 const local = s => s && new Date(+new Date(s) - new Date(s).getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -78,21 +102,33 @@ async function photo(key) {
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   } catch (e) { info.value = e.message }
 }
-onMounted(() => run())
+onMounted(() => {
+  window.addEventListener('hashchange', selectTab)
+  selectTab()
+  run()
+})
+onUnmounted(() => window.removeEventListener('hashchange', selectTab))
 </script>
 
 <template>
   <main class="daybook">
     <header><h2>事务与自主生活</h2><button :disabled="busy" @click="run()">刷新</button></header>
-    <ObjectLog />
+    <nav class="desk-tabs" aria-label="事务与自主生活分区">
+      <a v-for="[key, label] in deskTabs" :key="key" :href="'#'+deskHash(key)" :aria-current="tab === key ? 'page' : null">
+        {{ label }} <small v-if="tabCounts[key]">{{ tabCounts[key] }}</small>
+      </a>
+    </nav>
+    <div v-show="tab === 'objects'" ref="objectPanel"><ObjectLog /></div>
     <p v-if="info" role="status">{{ info }}</p>
-    <div v-if="data?.pace" class="columns pace">
+    <div v-if="data?.pace" v-show="tab === 'today'" class="columns pace">
       <section>
         <header>
           <h3>生活节奏</h3>
           <strong>{{ data.pace.energy }}</strong>
         </header>
-        <div>{{ data.pace.activity }} · {{ data.pace.stage || '手动安排' }}</div>
+        <div class="activity">{{ data.pace.activity || '活动待同步' }}</div>
+        <progress v-if="progress != null" max="100" :value="progress" aria-label="当前时段进度" />
+        <small>{{ data.pace.stage || '手动安排' }}</small>
         <p v-if="data.pace.stage">时段已过 {{ duration(data.pace.elapsed) }}，还剩 {{ duration(data.pace.left) }}</p>
         <p>{{ data.pace.basis }} · 上次睡眠 {{ duration(data.pace.sleep_minutes) }} · 今日活动负荷折合 {{ duration(data.pace.load_minutes) }}</p>
         <label><input type="checkbox" :disabled="busy" :checked="data.pace.enabled" @change="updatePace('review', {enabled: $event.target.checked})">长空档中途允许重新安排一次</label>
@@ -119,8 +155,13 @@ onMounted(() => run())
         <small v-if="!data.invitations?.length">还没有明确的邀请。</small>
       </section>
     </div>
-    <div v-if="data" class="columns">
-      <section>
+    <nav v-if="data && tab === 'today'" class="desk-next" aria-label="今日入口">
+      <a href="#desk?tab=tasks">当前事务 <strong>{{ pending.length }}</strong> · 待续问题 {{ data.questions?.length || 0 }} →</a>
+      <a href="#proactive">近况与关心 →</a>
+      <a href="#life_templates">日程模板 →</a>
+    </nav>
+    <div v-if="data" v-show="['tasks','preferences','album'].includes(tab)" :class="{columns: tab==='tasks'}">
+      <section v-show="tab === 'tasks'">
         <h3>{{ form.draft ? '核对并启用' : form.id ? '修改事项' : '记下一件事' }}</h3>
         <form @submit.prevent="submit">
           <input id="deskTitle" v-model.trim="form.title" placeholder="例如，周末一起选花盆" required maxlength="200">
@@ -137,7 +178,8 @@ onMounted(() => run())
         </form>
         <p>使用本机时间。普通提醒等她醒来，叫起床会准时提醒。手机响铃需在 App 打开系统时钟并保存。修改或取消后，请核对旧闹钟。</p>
         <nav><button v-for="(label,k) in {open:'当前',phone:'手机',thought:'念头',all:'全部'}" :key="k" :class="{primary:filter===k}" @click="filter=k">{{ label }}</button></nav>
-        <p v-if="!items.length">这里还没有事项。</p>
+        <input v-model.trim="search" type="search" aria-label="搜索事务" placeholder="搜索标题、依据或类型" class="desk-query">
+        <p v-if="!items.length">{{ search ? '当前分类没有匹配的事务。' : '这里还没有事项。' }}</p>
         <article v-for="r in items" :key="r.id">
           <strong>{{ r.title }}</strong>
           <p>{{ owners[r.owner] }} · {{ kinds[r.kind] }} · {{ r.settlement || states[r.status] }} {{ date(r.at) }} {{ repeats[r.repeat] }}</p>
@@ -171,7 +213,7 @@ onMounted(() => run())
         </article>
       </section>
       <aside>
-        <section>
+        <section v-show="tab === 'tasks'">
           <h3>被打断的问题</h3>
           <p>只保留明确的问题。中断十分钟后可在合适时接上，十二小时后放下。</p>
           <p v-if="!data.questions?.length">没有待续问题。</p>
@@ -181,10 +223,10 @@ onMounted(() => run())
             <button :disabled="busy" @click="run(() => api.desk.dismiss(q.id))">放下</button>
           </article>
         </section>
-        <section>
+        <section v-show="tab === 'preferences'">
           <h3>相处节奏</h3>
           <label><input v-model="prefs.event_autonomy_enabled" type="checkbox">随经历自主决定</label>
-          <p>{{ prefs.event_autonomy_enabled ? '对话结束、生活变化或挂念到期时才考虑。可以只读不说，不追补次数。' : '沿用原来的独立窗口与每日限制。' }}</p>
+          <p>{{ prefs.event_autonomy_enabled ? '对话结束、生活有变化或挂念到期时可以再考虑。长空档也可中途调整。' : '沿用原来的独立窗口与每日限制。' }}</p>
           <template v-if="prefs.event_autonomy_enabled">
             <label v-for="(v,k) in levels" :key="k" class="level">{{ v }} <input v-model.number="prefs['autonomy_'+k]" type="range" min="1" max="5"> {{ prefs['autonomy_'+k] }}</label>
             <label v-for="(v,k) in switches" :key="k"><input v-model="prefs[k]" type="checkbox">{{ v }}</label>
@@ -200,7 +242,7 @@ onMounted(() => run())
           <button class="primary" :disabled="busy" @click="run(()=>api.config.save(Object.fromEntries(Object.entries(prefs).filter(([k,v]) => saved[k] !== v))),'偏好已保存')">保存偏好</button>
           <article v-if="data.last.at"><small>最近一次判断 · {{ date(data.last.at) }}</small><p>{{ data.last.reason }} {{ data.last.execution_reason }}</p></article>
         </section>
-        <section>
+        <section v-show="tab === 'album'">
           <h3>私人相册</h3><p v-if="!data.photos.length">她选择私下留下的构图与照片会出现在这里。</p>
           <article v-for="p in data.photos" :key="p.id">{{ p.idea }}<p>{{ date(p.at) }} <button v-if="p.picture" @click="photo(p.picture)">查看照片</button><span v-else>仅构图</span></p></article>
         </section>
@@ -210,20 +252,30 @@ onMounted(() => run())
 </template>
 
 <style scoped>
-.daybook{max-width:1200px;margin:auto;line-height:1.65;overflow-wrap:anywhere}
+.desk-tabs,.desk-next{margin:0 0 18px;display:flex;gap:6px}
+.desk-tabs{position:relative;border-bottom:1px solid var(--line);flex-wrap:nowrap;overflow:auto;overscroll-behavior-x:contain}
+.desk-tabs a,.desk-next a{color:var(--ink-soft);padding:10px 14px;text-decoration:none;white-space:nowrap;font-weight:550}
+.desk-tabs a[aria-current]{color:var(--accent);box-shadow:inset 0 -3px var(--accent)}
+.desk-tabs a:hover,.desk-next a{background:var(--surface);border-radius:10px}
+.desk-next a{border:1px solid var(--line);font-size:14px}
+.desk-tabs small{color:inherit;font-variant-numeric:tabular-nums}
+.desk-query{margin:12px 0 2px;width:100%}
+.activity{font-size:20px;line-height:1.5;font-weight:600}
+.pace progress{display:block;width:100%;height:9px;margin:16px 0 4px;accent-color:var(--accent)}
+.daybook{padding:clamp(14px,2.4vw,32px);box-sizing:border-box;max-width:1280px;margin:auto;line-height:1.65;overflow-wrap:anywhere}
 header,form,nav,.level{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 header,.level{justify-content:space-between}
 .columns{display:grid;grid-template-columns:1.55fr 1fr;align-items:start;gap:16px}
-section{min-width:0;padding:20px;border:1px solid #829b8b44;background:#fffefa;border-radius:16px;margin-bottom:14px}
-h3{margin:0 0 14px}p,small{color:#586e62;font-size:14px;margin:8px 0}
-button,input,select{font:inherit;color:inherit;border:1px solid #829b8b66;background:white;border-radius:9px;padding:5px 10px;max-width:100%;box-sizing:border-box;accent-color:#38604e}
+section{min-width:0;padding:20px;border:1px solid #829b8b44;background:var(--surface);border-radius:16px;margin-bottom:14px}
+h3{margin:0 0 14px}p,small{color:var(--ink-soft);font-size:14px;margin:8px 0}
+button,input,select{font:inherit;color:inherit;border:1px solid #829b8b66;background:var(--surface);border-radius:9px;padding:5px 10px;max-width:100%;box-sizing:border-box;accent-color:#38604e}
 button{cursor:pointer}button:hover,.primary{background:#345747;color:white}
 label{display:inline-flex;align-items:center;gap:5px;margin:5px 10px 8px 0}
 .pace strong{color:#38604e;background:#eef5e9;border-radius:12px;padding:3px 12px}
-.pace summary{color:#38604e;cursor:pointer}
+.pace summary{color:var(--accent);cursor:pointer}
 .pace label{flex-wrap:wrap;min-width:0}
-.pace section{max-height:390px;overflow:auto;overscroll-behavior:contain}
+.pace section{max-height:500px;overflow:auto;overscroll-behavior:contain}
 .level{display:flex}input[type=number]{width:80px}
 #deskTitle{width:100%}article{border-top:1px solid #829b8b44;margin-top:16px;padding-top:12px}
-@media(max-width:850px){.columns{grid-template-columns:1fr}section{padding:14px}}
+@media(max-width:850px){.desk-tabs a{padding:9px 11px;font-size:14px}.desk-next a{white-space:normal}.columns{grid-template-columns:1fr}section{padding:14px}}
 </style>

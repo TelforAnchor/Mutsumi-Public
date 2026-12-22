@@ -32,7 +32,7 @@ def test_schedule_views_render_theme_and_full_wrapping_copy() -> None:
     assert 'id="lifeTheme"' in companion and "当日基调" in companion
     assert 'el("lifeThemeText").textContent = day_theme || "";' in companion
     assert 'node("p", "life-copy", detail)' in companion
-    assert 'node("p", "life-copy", "小钩子 · " + phase.micro_hook)' in companion
+    assert 'node("p", "life-copy", "还惦记着 · " + phase.micro_hook)' in companion
     assert ".life-copy { white-space: pre-wrap; overflow-wrap: anywhere; }" in companion
 
     android = (root / "clients/android/CompanionActivity.java").read_text(encoding="utf-8")
@@ -41,7 +41,7 @@ def test_schedule_views_render_theme_and_full_wrapping_copy() -> None:
     assert 'scheduleLine(body, dayTheme, false)' in android
     assert '"day_theme", plan.optString("day_theme", "")' in android
     assert 'scheduleLine(card, detail, false)' in android
-    assert 'scheduleLine(card, "小钩子 · " + hook, false)' in android
+    assert 'scheduleLine(card, "还惦记着 · " + hook, false)' in android
 
 
 class TestStickerControls:
@@ -163,3 +163,17 @@ class TestTtsControls:
         assert "api.life.startTts" in view
         assert "api.life.stopTts" in view
         assert "/api/life/tts/start" in api
+
+
+def test_daily_shortcuts_and_schedule_progress() -> None:
+    root = WEB.parents[1]
+    companion = (root / "app/admin/companion.html").read_text(encoding="utf-8")
+    android = (root / "clients/android/CompanionActivity.java").read_text(encoding="utf-8")
+    tabs = _read("deskTabs.js")
+    for key in ("today", "tasks", "objects"):
+        assert f"'{key}'" in tabs
+        for client in (companion, android):
+            assert f"desk?tab={key}" in client
+    assert 'current?.pace' in companion and 'current.optJSONObject("pace")' in android
+    assert 'past.length === plan.childElementCount' in companion
+    assert 'visiblePhases > 0' in android

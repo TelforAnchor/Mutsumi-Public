@@ -8,6 +8,7 @@ const paths = {
   life: 'M4 5h16v16H4z M8 3v4m8-4v4M4 10h16M8 14h3m2 0h3m-8 3h3',
   life_templates: 'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
   'main-arcs': 'M5 6v12M8 18c9 0 11-4 11-10M5 2a3 3 0 1 0 .01 6A3 3 0 0 0 5 2M5 15a3 3 0 1 0 .01 6A3 3 0 0 0 5 15M19 2a3 3 0 1 0 .01 6A3 3 0 0 0 19 2',
+  desk: 'M3 8l9-5 9 5v10l-9 4-9-4zM3 8l9 5 9-5m-9 5v9M7.5 5.5l9 5',
   plans: 'M9 4H4v17h16V4h-5M9 2h6v5H9zM8 13l3 3 5-6',
   proactive: 'M2 5h20v14H2zM2 6l10 8 10-8',
   adaptation: 'M12 21V11M12 15Q2 16 3 6q8 0 9 9ZM12 12Q12 2 21 3q0 9-9 9ZM6 21h12',

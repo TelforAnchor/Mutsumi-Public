@@ -551,6 +551,18 @@ dialog h2 {
 }
 dialog p { margin: 8px 0 12px; font-size: 14px; color: var(--ink-soft); }
 .life-summary { font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.life-now { background: var(--surface-soft); padding: 12px 16px; border-radius: 14px; }
+.life-now p { margin: 0; line-height: 1.7; }
+.life-now progress { margin: 10px 0 4px; width: 100%; height: 7px; accent-color: #548064; }
+.life-now small { color: var(--ink-soft); }
+.life-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.life-links button { flex: 1 1 auto; }
+#lifePast { width: 100%; margin-top: 8px; color: var(--ink-soft); }
+#today [hidden] { display: none; }
+@media (max-width: 720px) {
+  .controls, .composer-tools { max-width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+  .controls button, .composer-tools button { flex: none; }
+}
 .life-timeline { list-style: none; padding: 0; margin: 10px 0; }
 .life-timeline li { padding: 10px 12px; border-left: 3px solid #a8b8a9; overflow-wrap: anywhere; }
 .life-timeline li[data-stage="current"] { border-color: #377352; background: rgba(55,115,82,.12); border-radius: 0 8px 8px 0; }
@@ -846,7 +858,7 @@ input[type="checkbox"] {
     <div class="controls">
       <button id="searchToggle" type="button" aria-controls="searchBar" aria-expanded="false">搜索</button>
       <button id="life">日程</button>
-      <button id="daybook">事务与物品</button>
+      <button id="daybook">事务与提醒</button>
       <button id="memoryReview">记忆核验</button>
       <button id="tools">设备与渠道</button>
     </div>
@@ -1006,13 +1018,22 @@ input[type="checkbox"] {
   <p style="margin-top:12px"><a href="/#config?field=client_link_enabled">打开后台配置 ↗</a></p>
 </dialog>
 <dialog id="today">
-  <h2>今日生活导演</h2>
-  <p id="lifeCurrent"></p>
+  <h2>今日生活</h2>
+  <div class="life-now">
+    <p id="lifeCurrent"></p>
+    <progress id="lifeProgress" aria-label="当前时段进度" hidden></progress>
+    <small id="lifePace" hidden></small>
+  </div>
+  <div class="life-links">
+    <button id="paceDesk">节奏与邀请</button>
+    <button id="objectDesk">物品与环境</button>
+    <button id="careDesk">近况与关心</button>
+  </div>
   <div id="lifeTheme" class="life-theme" hidden>
     <strong>当日基调</strong>
     <p id="lifeThemeText" class="life-copy"></p>
   </div>
-  <p>无固定 12h 强制阅读。LLM 统一权衡阅读、动态或跳过，课中软克制，配图优先选生活瞬间。</p>
+  <button id="lifePast" aria-controls="plan" aria-expanded="false" hidden>展开已结束的时段</button>
   <ol id="plan" class="life-timeline"></ol>
   <p id="lifeEmpty" hidden>正在等待日程同步。</p>
   <div class="dialog-actions">
@@ -2127,7 +2148,17 @@ function renderPeers(list) {
 }
 
 const lifeAvailability = {sleeping: "熟睡", busy: "专注中", break: "休息", free: "空闲"};
-const lifeStages = {frozen: "已冻结", current: "进行中", future: "待发生"};
+const lifeStages = {frozen: "已结束", current: "进行中", future: "稍后"};
+function showPast(expanded) {
+  const plan = el("plan");
+  const past = plan.querySelectorAll('[data-stage="frozen"]');
+  const toggle = el("lifePast");
+  toggle.hidden = !past.length || past.length === plan.childElementCount;
+  toggle.setAttribute("aria-expanded", String(expanded));
+  toggle.textContent = expanded ? "收起已结束的时段" : "展开已结束的 " + past.length + " 段";
+  for (const item of past) item.hidden = !toggle.hidden && !expanded;
+}
+el("lifePast").onclick = () => showPast(el("lifePast").getAttribute("aria-expanded") !== "true");
 let lifeRefreshedAt = 0;
 
 function renderLife({current, day_theme, timeline, phases = []}) {
@@ -2141,6 +2172,16 @@ function renderLife({current, day_theme, timeline, phases = []}) {
   el("lifeSummary").hidden = !summary;
   el("lifeCurrent").textContent = [summary, current?.co_location && "同处绑定 · " + current.co_location,
     current?.as_of && "状态记录于 " + current.as_of.slice(0, 16).replace("T", " ")].filter(Boolean).join(" · ");
+  const {energy, elapsed, left} = current?.pace || {};
+  const timed = elapsed >= 0 && left >= 0 && elapsed + left > 0;
+  const bar = el("lifeProgress");
+  bar.hidden = !timed;
+  if (timed) {
+    bar.max = elapsed + left;
+    bar.value = elapsed;
+  }
+  el("lifePace").textContent = [energy, timed && ("已过 " + elapsed + " 分钟 · 还剩 " + left + " 分钟")].filter(Boolean).join(" · ");
+  el("lifePace").hidden = !el("lifePace").textContent;
   el("lifeThemeText").textContent = day_theme || "";
   el("lifeTheme").hidden = !day_theme;
   const minute = current?.as_of?.slice(11, 16);
@@ -2152,13 +2193,14 @@ function renderLife({current, day_theme, timeline, phases = []}) {
     item.dataset.stage = stage;
     item.append(node("strong", "", phase.start + "–" + phase.end + "  " + (phase.activity || phase.event)));
     const tags = [lifeStages[stage], phase.location?.name || phase.location, lifeAvailability[phase.availability],
-      phase.director_drafted && "导演起草", phase.photo_worthy && "适合配图"].filter(Boolean);
+      phase.director_drafted && "日程草案", phase.photo_worthy && "适合留影"].filter(Boolean);
     if (tags.length) item.append(node("p", "", tags.join(" · ")));
     const detail = phase.detail || phase.director_detail || phase.experience;
     if (detail) item.append(node("p", "life-copy", detail));
-    if (phase.micro_hook) item.append(node("p", "life-copy", "小钩子 · " + phase.micro_hook));
+    if (phase.micro_hook) item.append(node("p", "life-copy", "还惦记着 · " + phase.micro_hook));
     return item;
   }));
+  showPast(el("today").open && el("lifePast").getAttribute("aria-expanded") === "true");
 }
 
 async function refreshLife() {
@@ -3077,7 +3119,9 @@ resume();
 setInterval(refresh, 1000);
 setInterval(refreshStatus, 4000);
 document.getElementById('memoryReview').onclick = () => window.open('/#packets', '_blank', 'noopener');
-document.getElementById('daybook').onclick = () => window.open('/#desk', '_blank', 'noopener');
+for (const [id, page] of Object.entries({daybook:'desk?tab=tasks', paceDesk:'desk?tab=today', objectDesk:'desk?tab=objects', careDesk:'proactive'})) {
+  el(id).onclick = () => window.open('/#' + page, '_blank', 'noopener');
+}
 </script>
 </body>
 </html>

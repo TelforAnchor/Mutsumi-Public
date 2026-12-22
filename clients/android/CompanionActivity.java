@@ -552,7 +552,7 @@ public final class CompanionActivity extends Activity {
                 new LinearLayout.LayoutParams(docLp));
         toolStrip.addView(docBtn, docLp);
         toolStrip.addView(readingBtn, new LinearLayout.LayoutParams(-2, -2));
-        toolStrip.addView(makePillButton("事务与物品", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk")), new LinearLayout.LayoutParams(chipLp));
+        toolStrip.addView(makePillButton("事务与提醒", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk?tab=tasks")), new LinearLayout.LayoutParams(chipLp));
         toolStrip.addView(makePillButton("记忆核验", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("packets")), new LinearLayout.LayoutParams(chipLp));
         toolStrip.addView(makePillButton("手机闹钟", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> dayClock.show(true)), new LinearLayout.LayoutParams(chipLp));
 
@@ -3354,35 +3354,73 @@ public final class CompanionActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(20), dp(12), dp(20), dp(16));
 
+        JSONObject current = view.optJSONObject("current");
+        String minute = "";
+        if (current != null) {
+            LinearLayout nowCard = new LinearLayout(this);
+            nowCard.setOrientation(LinearLayout.VERTICAL);
+            nowCard.setPadding(dp(14), dp(10), dp(14), dp(10));
+            nowCard.setBackground(roundedBg(TINT_SAGE, STROKE_LINE, 1, 16));
+            body.addView(nowCard);
+            String presence = current.optString("presence", current.optString("scene"));
+            String scope = "together".equals(presence) ? "同处" : "remote".equals(presence) ? "隔屏" : "场景待确认";
+            scheduleLine(nowCard, current.optString("activity", "活动未同步"), true);
+            scheduleLine(nowCard, scope + " · " + current.optString("location", "地点未知")
+                    + " · " + availabilityLabel(current.optString("availability")), false);
+            String binding = current.optString("co_location");
+            if (!binding.isEmpty()) scheduleLine(nowCard, "同处绑定 · " + binding, false);
+            JSONObject pace = current.optJSONObject("pace");
+            if (pace != null) {
+                String energy = pace.optString("energy");
+                int elapsed = pace.optInt("elapsed", -1), left = pace.optInt("left", -1);
+                if (elapsed >= 0 && left >= 0 && elapsed + left > 0) {
+                    android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                    bar.setMax(elapsed + left);
+                    bar.setProgress(elapsed);
+                    bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT_PINE));
+                    nowCard.addView(bar, new LinearLayout.LayoutParams(-1, dp(10)));
+                    scheduleLine(nowCard, (energy.isEmpty() ? "" : energy + " · ") + "已过 " + elapsed
+                            + " 分钟 · 还剩 " + left + " 分钟", false);
+                } else if (!energy.isEmpty()) scheduleLine(nowCard, energy, false);
+            }
+            String asOf = current.optString("as_of");
+            if (asOf.length() >= 16) {
+                minute = asOf.substring(11, 16);
+                scheduleLine(nowCard, (offline ? "离线日程 · " : "状态记录于 ") + asOf.substring(0, 16).replace('T', ' '), false);
+            }
+        }
+        if (!offline) {
+            LinearLayout shortcuts = new LinearLayout(this);
+            LinearLayout.LayoutParams link = new LinearLayout.LayoutParams(0, -2, 1);
+            link.setMargins(dp(2), dp(8), dp(2), dp(8));
+            String[][] links = {{"生活节奏", "desk?tab=today"}, {"物品", "desk?tab=objects"}, {"近况", "proactive"}};
+            for (String[] entry : links) {
+                shortcuts.addView(makePillButton(entry[0], null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 38,
+                        () -> openConsole(entry[1])), new LinearLayout.LayoutParams(link));
+            }
+            body.addView(shortcuts);
+        }
         String dayTheme = view.optString("day_theme", "");
         if (!dayTheme.isEmpty()) {
             scheduleLine(body, "当日基调", true);
             scheduleLine(body, dayTheme, false);
         }
 
-        JSONObject current = view.optJSONObject("current");
-        String minute = "";
-        if (current != null) {
-            String presence = current.optString("presence", current.optString("scene"));
-            String scope = "together".equals(presence) ? "同处" : "remote".equals(presence) ? "隔屏" : "场景待确认";
-            scheduleLine(body, current.optString("activity", "活动未同步"), true);
-            scheduleLine(body, scope + " · " + current.optString("location", "地点未知")
-                    + " · " + availabilityLabel(current.optString("availability")), false);
-            String binding = current.optString("co_location");
-            if (!binding.isEmpty()) scheduleLine(body, "同处绑定 · " + binding, false);
-            String asOf = current.optString("as_of");
-            if (asOf.length() >= 16) {
-                minute = asOf.substring(11, 16);
-                scheduleLine(body, (offline ? "离线日程 · " : "状态记录于 ") + asOf.substring(0, 16).replace('T', ' '), false);
-            }
-        }
-        scheduleLine(body, "无固定 12h 强制阅读。LLM 权衡阅读、发动态或跳过，课中软克制。配图优先选生活瞬间。", false);
         JSONObject cooldowns = view.optJSONObject("cooldowns");
         if (cooldowns != null) {
             scheduleLine(body, "软冷却剩余 · 阅读 " + cooldowns.optString("reading_minutes", "—")
                     + " 分钟 · 动态 " + cooldowns.optString("moments_minutes", "—") + " 分钟", false);
         }
 
+        java.util.ArrayList<View> past = new java.util.ArrayList<>();
+        Button historyToggle = makePillButton("全天", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 40, v -> {
+            boolean expand = past.get(0).getVisibility() == View.GONE;
+            for (View item : past) item.setVisibility(expand ? View.VISIBLE : View.GONE);
+            ((Button) v).setText(expand ? "收起已结束的时段" : "展开已结束的 " + past.size() + " 段");
+        });
+        historyToggle.setVisibility(View.GONE);
+        body.addView(historyToggle);
+        int visiblePhases = 0;
         JSONArray phases = view.optJSONArray("timeline");
         if (phases == null) phases = view.optJSONArray("phases");
         if (phases == null || phases.length() == 0) scheduleLine(body, "等待同步日程", false);
@@ -3394,8 +3432,8 @@ public final class CompanionActivity extends Activity {
             if (stage.isEmpty() && !minute.isEmpty()) {
                 stage = minute.compareTo(start) < 0 ? "future" : minute.compareTo(end) < 0 ? "current" : "frozen";
             }
-            String stageLabel = "current".equals(stage) ? "进行中" : "frozen".equals(stage) ? "已冻结"
-                    : "future".equals(stage) ? "待发生" : "状态未知";
+            String stageLabel = "current".equals(stage) ? "进行中" : "frozen".equals(stage) ? "已结束"
+                    : "future".equals(stage) ? "稍后" : "状态未知";
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(12), dp(7), dp(12), dp(7));
@@ -3403,19 +3441,26 @@ public final class CompanionActivity extends Activity {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.topMargin = dp(7);
             body.addView(card, params);
+            if ("frozen".equals(stage)) past.add(card);
+            else visiblePhases++;
             scheduleLine(card, start + "–" + end + "  " + phase.optString("activity", phase.optString("event")), true);
             JSONObject place = phase.optJSONObject("location");
             scheduleLine(card, stageLabel + " · " + (place == null ? phase.optString("location", "地点未知") : place.optString("name"))
                     + " · " + availabilityLabel(phase.optString("availability"))
-                    + (phase.optBoolean("photo_worthy") ? " · 适合配图" : ""), false);
+                    + (phase.optBoolean("photo_worthy") ? " · 适合留影" : ""), false);
             String detail = phase.optString("detail", phase.optString("director_detail", phase.optString("experience")));
             if (!detail.isEmpty()) scheduleLine(card, detail, false);
             String hook = phase.optString("micro_hook");
-            if (!hook.isEmpty()) scheduleLine(card, "小钩子 · " + hook, false);
+            if (!hook.isEmpty()) scheduleLine(card, "还惦记着 · " + hook, false);
+        }
+        if (!past.isEmpty() && visiblePhases > 0) {
+            for (View item : past) item.setVisibility(View.GONE);
+            historyToggle.setText("展开已结束的 " + past.size() + " 段");
+            historyToggle.setVisibility(View.VISIBLE);
         }
         ScrollView scrollView = new ScrollView(this);
         scrollView.addView(body);
-        new AlertDialog.Builder(this).setTitle("今日生活导演").setView(scrollView)
+        new AlertDialog.Builder(this).setTitle(offline ? "今日生活 · 离线" : "今日生活").setView(scrollView)
                 .setNeutralButton("生活控制台", (dialog, which) -> openConsole("life"))
                 .setPositiveButton("关闭", null).show();
     }

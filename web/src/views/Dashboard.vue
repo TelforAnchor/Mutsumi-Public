@@ -6,6 +6,14 @@ import portrait from '../assets/companion-app.png'
 import { api } from '../api'
 import { formatBytes, formatDuration, formatTime, refreshStatus, setWorkspaceMode, store } from '../store'
 import { useAsync } from '../useAsync'
+import { deskHash } from '../deskTabs'
+
+const dailyLinks = [
+  [deskHash('today'), 'life', '今日生活', '睡眠、精力与邀请'],
+  [deskHash('tasks'), 'plans', '事务与提醒', '待办、闹钟与待续问题'],
+  [deskHash('objects'), 'desk', '物品与环境', '上次位置与更正'],
+  ['packets', 'packets', '记忆核验', '查看依据与撤销'],
+]
 
 const { loading, run } = useAsync()
 const shuttingDown = ref(false)
@@ -327,6 +335,12 @@ async function openConsole() {
         </div>
       </section>
 
+      <nav class="daily-links" aria-label="生活与记忆">
+        <a v-for="[href, icon, label, hint] in dailyLinks" :key="href" :href="'#' + href">
+          <NavIcon :name="icon" :size="20" />
+          <span>{{ label }}<small>{{ hint }}</small></span>
+        </a>
+      </nav>
       <section class="pulse-grid" aria-label="此刻概况">
         <a href="#conversation">
           <h3><NavIcon name="conversation" />今日陪伴与互动</h3>
@@ -809,6 +823,22 @@ async function openConsole() {
 .quick-panel a svg:last-child { margin-left: auto; color: var(--muted); transition: transform .15s; }
 .quick-panel a:hover svg:last-child { transform: translateX(3px); color: var(--accent); }
 .quick-panel small { border-radius: 99px; padding: 2px 8px; color: var(--ok); background: var(--ok-soft); }
+.daily-links {
+  margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1px;
+  background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+}
+.daily-links a {
+  display: flex; align-items: center; gap: 12px; background: var(--surface);
+  padding: 14px clamp(10px,1.2vw,20px); font-weight: 600; color: var(--ink); text-decoration: none;
+}
+.daily-links a:hover, .daily-links a:focus-visible { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.daily-links svg { color: var(--accent); flex-shrink: 0; }
+.daily-links small { display: block; margin-top: 2px; font-weight: 400; color: var(--muted); font-size: 12px; }
+@media (max-width: 1120px) { .daily-links { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 540px) {
+  .daily-links a { font-size: 14px; padding: 12px 10px; gap: 7px; }
+  .daily-links svg { display: none; }
+}
 .pulse-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; }
 .pulse-grid a { padding: 16px 19px; color: var(--ink); transition: box-shadow .16s, border-color .16s; }
 .pulse-grid h3 { margin: 0; font-size: 14px; font-weight: 550; }
