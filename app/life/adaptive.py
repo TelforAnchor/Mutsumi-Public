@@ -86,8 +86,18 @@ def change(stack: Any, value: Any, *, source: str, source_text: str, now: dateti
         raise ValueError("跨午夜请拆成两段，前段可到次日零点")
     if value.quote and (not source_text or value.quote not in source_text):
         raise ValueError("约定依据必须是本轮用户原话")
-    if value.shared and not value.quote:
-        raise ValueError("共同安排必须引用用户依据；不能自行决定用户赴约")
+    if value.shared:
+        import re
+        if not value.quote:
+            raise ValueError("共同安排必须引用用户依据；不能自行决定用户赴约")
+        if re.search("要不要|想不想|能不能|可不可以|愿不愿|有空吗|[?？]|如果|假如|不去了|取消|再说|不一定|没答应|别安排", source_text):
+            raise ValueError("共同安排还在商量，不能把询问或反悔当成确认")
+        if re.fullmatch(r"[嗯好行的呀啊吧可以。！…\s]+", value.quote):
+            from app.companion.invitations import recent
+            offers = [r for r in recent(stack, conversation, now)
+                      if r["sender"] == "assistant" and r["status"] == "待回应"]
+            if len(offers) != 1 or re.search("还是|或者", offers[0]["quote"]):
+                raise ValueError("简短回应没有唯一对应的邀请，请先确认")
     check = None
     if value.check_at:
         check = datetime.fromisoformat(value.check_at)

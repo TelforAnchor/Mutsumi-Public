@@ -724,6 +724,7 @@ class DialogPipeline:
                 turn.diagnostics["habit_ms"] = elapsed_ms(habit_start)
 
         plan = None
+        offers = None
         if turn.dual_mode != "off":
             from app.companion import state as _comp_state
             from app.llm import director
@@ -749,6 +750,10 @@ class DialogPipeline:
             from app.memory import habit_selection
             if turn.dual_mode == "active":
                 from app.life.journey import director_card
+                from app.companion import invitations
+                offers = invitations.recent(stack, turn.conversation_id, frame.now)
+                if offers:
+                    card = {**(card or {}), "invitations": offers[:3]}
                 card = {**(card or {}), **director_card(stack, frame.now, turn.scene_evidence or "")}
                 turn.context_manifest["journey_revision"] = card.get("journey", {}).get("revision")
                 if getattr(self.settings, "life_objects_enabled", False):
@@ -817,6 +822,11 @@ class DialogPipeline:
             role = stack.role_snapshot()
             life_info += "\n" + compiler.safe_context(role_context(role, message.conversation_id)) + "\n" + daily_context(stack, role)
             life_info += "\n" + compiler.render_actor_card(stack.db, stack.world_id, self.clock.now())
+            from app.companion import invitations
+            if offers is None:
+                offers = invitations.recent(stack, turn.conversation_id, role.now)
+            if offers or invitations.topic(turn.scene_evidence):
+                life_info += "\n" + invitations.guidance(offers)
         if isinstance(stack, MemoryStack) and getattr(self.settings, "life_objects_enabled", False):
             from app.life import belongings
             items = belongings.relevant(stack, stack.role_snapshot(), message.text or "", self.clock.now())

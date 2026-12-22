@@ -36,7 +36,8 @@ def role_context(role, conversation: str) -> str:
     if evidence.get("conversation") == conversation:
         facts["user_last_confirmed"] = {"location": evidence["location"], "at": evidence["at"]}
     return ("【已确认的此刻状态】" + json.dumps(facts, ensure_ascii=False)
-            + "\nstate_update 只提议当前地点内的细节。相处关系和用户所在只依据服务端确认的证据。")
+            + "\npace 是精力和阶段时长估计，只调节表达与选择。时段经过不证明一直在做某个动作。可以停下、换个细节或毫无进展，不编造结果。"
+            "state_update 只提议当前地点内的细节。相处关系和用户所在只依据服务端确认的证据。")
 def _epoch(value: str, timezone: str) -> float:
     try:
         moment = datetime.fromisoformat(str(value))

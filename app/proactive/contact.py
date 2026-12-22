@@ -445,6 +445,14 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         scene = contact_scene(role, conversation)
         if role is not None:
             prompt += "\n" + role_context(role, conversation)
+        from app.companion import invitations
+        offers = invitations.recent(stack, conversation, now)
+        prompt += "\n" + invitations.guidance(offers)
+        if stack.db.get_meta(f"invitation-off:{stack.world_id}") or any(
+                i["sender"] == "assistant" and i["status"] == "待回应" for i in offers):
+            prompt += "本次不主动邀约，也不催答。"
+        else:
+            prompt += "若确有想一起做的具体事情，可以开口邀请他。近期已邀请过的事不换说法再问。"
         prompt += "\n" + CONTACT_SCENE_GUIDANCE[scene]
         from app.companion.visual import guidance
         prompt += "\n" + guidance(planner.sender, scene, proactive=True)
@@ -622,6 +630,9 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
                            history_echo="history_annotation_removed" in reply.warnings)
         if verdict.blocked:
             outcome.blocked_reason = verdict.reason
+            return outcome
+        if invitations.blocked(stack, conversation, now, text):
+            outcome.blocked_reason = "主动邀约已关闭或近期已邀过，先不打扰"
             return outcome
         outcome.text = text
         if not send:

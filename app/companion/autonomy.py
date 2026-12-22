@@ -335,6 +335,11 @@ async def check(ctx, *, now=None):
         due_defer = 0 < last.get("defer_until", 0) <= now.timestamp()
         cooling = (not rhythm.changed(signature, last.get("signature"))
                    and not due_defer and not (retry and last.get("next", 0) <= now.timestamp()))
+    from app.life.pace import checkpoint
+    mid = checkpoint(role) if rhythm.active(settings) and not settings.resource_game_mode else ""
+    review = (cooling and mid and last.get("reviewed_phase") != mid
+              and last.get("defer_until", 0) <= now.timestamp()
+              and not db.get_meta(f"pace-paused:{stack.world_id}"))
     target, contact, chain, followups = _contact_option(ctx, now, cooling=cooling)
     if rhythm.active(settings) and not target and cooling and chain and last.get("contact_at"):
         # A specific return chosen during contact can be considered once.
@@ -346,7 +351,7 @@ async def check(ctx, *, now=None):
         outcome = await run(ctx.proactive, stack, target.key, send=True, expected_version=chain["version"],
                             daily_max=ctx.access.proactive_quota(target))
         return "已轻声关心" if outcome.sent else outcome.blocked_reason or outcome.decision.reason
-    if not target and (cooling or settings.resource_game_mode):
+    if not target and ((cooling and not review) or settings.resource_game_mode):
         return "等待下次自主检定"
     coordinator = getattr(ctx, "coordinator", None)
     from contextlib import nullcontext
@@ -442,9 +447,6 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                     options.add("keep_photo")
         if phase.get("journey"):
             options.difference_update({"post_brief", "post_image", "keep_photo", "capture_note", "close_note"})
-        if options == {"pass", "defer"}:
-            action, status, reason = "pass", "skipped", "当前没有可执行的自主动作"
-            return action
         from app.life import interests
         goals = []
         if "capture_note" in options and not busy:
@@ -453,6 +455,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         from app.life.adaptive import can_shift
         if attention and not settings.resource_game_mode and settings.life_schedule_enabled and can_shift(role):
             options.add("shift")
+        if options == {"pass", "defer"}:
+            action, status, reason = "pass", "skipped", "当前没有可执行的自主动作"
+            return action
         count, last_read_at = learning.reading_activity(stack, now)
         decision = await ask(
             ctx.models,
@@ -468,6 +473,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             "发图优先选已有 photo_cue 的 highlight 生活素材。只有文字也可以分享具体的生活瞬间，配图额度只影响 post_image。"
             "已经记入私人生活记录的瞬间，仍可以选择分享给对方。短动态引用素材编号，不预写台词。"
             "当前时段的 micro_hook 是可能惦记的问题，不是已发生事实。所有素材仅供参考。"
+            "pace 只是精力和已过时间的估计。不为填满时间制造事件。可以继续、休息、改变主意，短动作不必重复。"
             "若可选 shift，想换件事才附 activity 和分钟数 minutes。只在原地做个人活动，例如读书、画画、休息。"
             "实际查资料选阅读动作；想到新事不等于完成，也无需告诉他。"
             '只输出 JSON：{"action":"pass","next_check_at":null,"next_minutes":null,"topic":"","reason":"","event_id":null,"reading_id":null}。'
@@ -476,7 +482,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             "仅在决定就 contact.concern 联系时附 use_concern=true。私下挂念不能用作动态或搜索素材。"
             "仅当 can_reflect 且选 pass 时，可以根据原话和变化私下想一想。愿等他自己再提填 reflection=wait，仍惦记填 remember。不要揣测他的感受。"
             "topic 只填值得记下的念头、具体公开阅读问题或联系缘由，不写发给用户的话。" + (rhythm.DIRECTION if attention else "") + (interests.DIRECTION if "interest" in options else ""),
-            {"attention": attention, "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
+            {"attention": attention, "pace": getattr(role, "pace", {}), "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
              "location": role.character.location, "minutes_left": minutes_left,
              "next_break": {"time": window.isoformat(), "label": window_label},
              "micro_hook": phase.get("micro_hook"), "open_hooks": hooks,
@@ -661,7 +667,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                     deferred = next_at.timestamp()
                 elif deferred <= now.timestamp() or handled_contact:
                     deferred = 0
-                db.set_meta(key, json.dumps({"contact_at": contact_at, "defer_until": deferred, "signature": signature, "next": next_at.timestamp(), "action": action,
+                from app.life.pace import checkpoint
+                reviewed = checkpoint(role) or last.get("reviewed_phase", "")
+                db.set_meta(key, json.dumps({"reviewed_phase": reviewed, "contact_at": contact_at, "defer_until": deferred, "signature": signature, "next": next_at.timestamp(), "action": action,
                                              "next_evaluation_at": evaluation, "idle_checks": idle,
                                              "at": now.isoformat(), "reason": reason, "status": status,
                                              "execution_reason": execution_reason}, ensure_ascii=False))

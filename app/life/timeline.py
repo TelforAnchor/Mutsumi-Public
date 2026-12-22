@@ -6,7 +6,7 @@ import hashlib
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from app.life.adaptive import without_draft
@@ -94,9 +94,10 @@ class RoleSnapshot:
     event_cursor: int
     availability: str
     role_update: dict
+    pace: dict = field(default_factory=dict)
 
     def public(self):
-        return {"as_of": self.now.isoformat(), "phase_key": self.key,
+        return {"as_of": self.now.isoformat(), "pace": self.pace, "phase_key": self.key,
                 "plan_revision": plan_revision(self.plan), "event_cursor": self.event_cursor, "tone": self.tone, "activity": self.character.activity,
                 "location": self.character.location,
                 "scene": self.scene["scene"], "scene_source": self.scene.get("scene_source"),
@@ -154,7 +155,13 @@ def resolve(db, world_id, at, settings, schedule=None):
     plan = effective_day(db, base, zone, autonomous=enabled and getattr(settings, "companion_enabled", False))
     phase = current_phase(plan, now)
     slot = template_slot(phase)
-    key = f"template:{now:%Y-%m-%d}:{plan['template_id']}:{phase['phase_id']}:{phase.get('event')}"
+    activity = phase["event"]
+    if slot.is_free and not plan.get("edited_at"):
+        from app.life.pace import broad_activity
+        activity = broad_activity(phase)
+        if activity != phase["event"]:
+            slot = replace(slot, activity=activity)
+    key = f"template:{now:%Y-%m-%d}:{plan['template_id']}:{phase['phase_id']}:{activity}"
     key += f":{slot.location}:{int(slot.is_free)}:{slot.reply_delay_mult}:{phase['end']}"
     if plan["template_id"] == "routine":
         key += f":{slot.start:%H%M}"
@@ -227,8 +234,10 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
                  phase_key=key, availability=availability)
     from app.life.receipts import outward_tone
     cursor = int(stack.db.scalar("SELECT COALESCE(MAX(id),0) FROM life_events") or 0)
+    from app.life.pace import snapshot
+    pace = snapshot(stack, settings, now, plan, phase, availability, persist=persist)
     return RoleSnapshot(now, plan, phase, slot, key, state, scene, outward_tone(stack.db, now), cursor,
-                        availability, role_update)
+                        availability, role_update, pace)
 
 
 def settle(stack, at, *, schedule=None, settings=None, record_events=True, resolved=None):

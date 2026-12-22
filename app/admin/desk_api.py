@@ -1,13 +1,14 @@
 """Personal tasks and private attention history, behind the normal console auth."""
 import json
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.admin.api import Ctx
-from app.companion import affairs, desk
-from app.life import belongings
+from app.companion import affairs, desk, invitations
+from app.life import belongings, pace
 
 router = APIRouter(prefix="/api/desk", tags=["desk"])
 PREFS = ("event_autonomy_enabled","autonomy_limits_enabled","autonomy_album_enabled",
@@ -31,14 +32,51 @@ def overview(context: Ctx, phone: bool = False):
         return {"items": [{k:r[k] for k in ("id","revision","kind","title","at","repeat","device","check_clock")}
                           for r in rows if r["check_clock"] or (r["status"] == "active" and r["device"] and
                           r["device"] != "expired" and datetime_valid(r, now))]}
+    partner = context.access.owner() if getattr(context, "access", None) else None
+    role = stack.role_snapshot(now)
     return {"items": rows, "photos": desk.photos(stack), "now": now.isoformat(),
+            "pace": {**role.pace, "activity": role.character.activity,
+                     "enabled": not stack.db.get_meta(f"pace-paused:{stack.world_id}"),
+                     "inviting": not stack.db.get_meta(f"invitation-off:{stack.world_id}")},
+            "invitations": invitations.recent(stack, partner.key, now) if partner else [],
             "proposals": affairs.proposals(stack, rows, now), "questions": affairs.pending_questions(stack, now),
             "settings":{k:getattr(context.settings,k) for k in PREFS},
             "last":json.loads(stack.db.get_meta(f"autonomy:{stack.world_id}") or "{}")}
 
 
+class PaceChange(BaseModel):
+    action: Literal["sleep", "reset", "review", "invite", "dismiss"]
+    start: datetime | None = None
+    end: datetime | None = None
+    enabled: bool | None = None
+    message: int | None = None
+
+
+@router.put("/pace")
+def edit_pace(context: Ctx, body: PaceChange):
+    stack, now = context.memory, context.clock.now()
+    with stack.db.write():
+        try:
+            if body.action == "sleep":
+                if not body.start or not body.end:
+                    raise ValueError("请填写睡眠起止时间")
+                pace.correct(stack, now, body.start, body.end)
+            elif body.action == "reset":
+                pace.correct(stack, now, None, None)
+            elif body.action == "dismiss":
+                invitations.dismiss(stack, owner(context), now, body.message)
+            else:
+                if body.enabled is None:
+                    raise ValueError("请选择是否启用")
+                flag = "pace-paused" if body.action == "review" else "invitation-off"
+                stack.db.set_meta(f"{flag}:{stack.world_id}", "" if body.enabled else "1")
+            affairs.changed(stack.db, stack.world_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
+
+
 def datetime_valid(r, now):
-    from datetime import datetime
     return datetime.fromisoformat(r["at"]) > now
 
 

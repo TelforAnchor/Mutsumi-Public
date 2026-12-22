@@ -13,6 +13,14 @@ const levels = { curiosity: '好奇心', depth: '阅读深度', share: '分享�
 const switches = { schedule_reading_enabled: '自主阅读', moments_enabled: '空间动态', proactive_enabled: '主动联系', autonomy_album_enabled: '私人留影', autonomy_limits_enabled: '启用应急日上限' }
 const blank = () => ({ title: '', kind: 'todo', owner: 'me', repeat: 'once', at: '', punctual: false })
 const form = ref(blank()), minutes = ref(10)
+const slept = ref(''), woke = ref('')
+const duration = m => m == null ? '未知' : (m >= 60 ? Math.floor(m / 60) + ' 小时 ' : '') + m % 60 + ' 分钟'
+function updatePace(action, payload = {}) {
+  return run(() => api.desk.pace({ action, ...payload }), '已更新，聊天和过往记忆保留。')
+}
+function correctSleep() {
+  updatePace('sleep', { start: new Date(slept.value).toISOString(), end: new Date(woke.value).toISOString() })
+}
 const open = r => ['active','draft'].includes(r.status)
 const items = computed(() => (data.value?.items || []).filter(r => filter.value === 'all' ||
   (filter.value === 'open' ? open(r) || r.check_clock : filter.value === 'phone' ? r.device || r.check_clock : r.kind === 'thought')))
@@ -78,6 +86,39 @@ onMounted(() => run())
     <header><h2>事务与自主生活</h2><button :disabled="busy" @click="run()">刷新</button></header>
     <ObjectLog />
     <p v-if="info" role="status">{{ info }}</p>
+    <div v-if="data?.pace" class="columns pace">
+      <section>
+        <header>
+          <h3>生活节奏</h3>
+          <strong>{{ data.pace.energy }}</strong>
+        </header>
+        <div>{{ data.pace.activity }} · {{ data.pace.stage || '手动安排' }}</div>
+        <p v-if="data.pace.stage">时段已过 {{ duration(data.pace.elapsed) }}，还剩 {{ duration(data.pace.left) }}</p>
+        <p>{{ data.pace.basis }} · 上次睡眠 {{ duration(data.pace.sleep_minutes) }} · 今日活动负荷折合 {{ duration(data.pace.load_minutes) }}</p>
+        <label><input type="checkbox" :disabled="busy" :checked="data.pace.enabled" @change="updatePace('review', {enabled: $event.target.checked})">长空档中途允许重新安排一次</label>
+        <details>
+          <summary>校正上一次睡眠</summary>
+          <p>本机时间，只影响精力估计。睡眠时段与叫醒规则保持原样。</p>
+          <form @submit.prevent="correctSleep">
+            <label>入睡<input v-model="slept" type="datetime-local" required></label>
+            <label>醒来<input v-model="woke" type="datetime-local" required></label>
+            <button :disabled="busy">保存校正</button>
+            <button type="button" :disabled="busy" @click="updatePace('reset')">恢复自动估计</button>
+          </form>
+        </details>
+      </section>
+      <section>
+        <h3>最近的邀请</h3>
+        <label><input type="checkbox" :disabled="busy" :checked="data.pace.inviting" @change="updatePace('invite', {enabled: $event.target.checked})">允许睦主动发起邀请</label>
+        <p>根据近两天的对话整理，口头应允不会自动改变场景。放下后不再用这条记录判断重复。</p>
+        <article v-for="o in data.invitations" :key="o.id">
+          <small>{{ o.sender === 'assistant' ? '睦' : '你' }} · {{ date(o.at * 1000) }} · {{ o.status }}</small>
+          <p>{{ o.quote }}</p>
+          <button :disabled="busy" @click="updatePace('dismiss', {message: o.id})">放下邀请</button>
+        </article>
+        <small v-if="!data.invitations?.length">还没有明确的邀请。</small>
+      </section>
+    </div>
     <div v-if="data" class="columns">
       <section>
         <h3>{{ form.draft ? '核对并启用' : form.id ? '修改事项' : '记下一件事' }}</h3>
@@ -178,6 +219,10 @@ h3{margin:0 0 14px}p,small{color:#586e62;font-size:14px;margin:8px 0}
 button,input,select{font:inherit;color:inherit;border:1px solid #829b8b66;background:white;border-radius:9px;padding:5px 10px;max-width:100%;box-sizing:border-box;accent-color:#38604e}
 button{cursor:pointer}button:hover,.primary{background:#345747;color:white}
 label{display:inline-flex;align-items:center;gap:5px;margin:5px 10px 8px 0}
+.pace strong{color:#38604e;background:#eef5e9;border-radius:12px;padding:3px 12px}
+.pace summary{color:#38604e;cursor:pointer}
+.pace label{flex-wrap:wrap;min-width:0}
+.pace section{max-height:390px;overflow:auto;overscroll-behavior:contain}
 .level{display:flex}input[type=number]{width:80px}
 #deskTitle{width:100%}article{border-top:1px solid #829b8b44;margin-top:16px;padding-top:12px}
 @media(max-width:850px){.columns{grid-template-columns:1fr}section{padding:14px}}
