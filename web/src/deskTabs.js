@@ -4,6 +4,6 @@ export const deskTabs = [
   ['tasks', '事务与提醒', '待办 关联 闹钟 倒计时 计划 草稿 被打断的问题 放下'],
   ['objects', '物品与环境', '位置 使用 摆放 更正'],
   ['preferences', '自主偏好', '相处节奏 好奇 自主阅读 自主生活 念头 关心频率'],
-  ['album', '私人相册', '照片 留影 构图'],
+  ['album', '共同相册', '照片 合照 留影 构图 私人相册 回忆日历 珍藏 经历'],
 ]
 export const deskHash = key => 'desk?tab=' + key

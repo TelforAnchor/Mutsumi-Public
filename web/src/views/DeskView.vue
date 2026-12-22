@@ -2,8 +2,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { deskHash, deskTabs } from '../deskTabs'
 import { api } from '../api'
+import MemoryCalendar from '../components/MemoryCalendar.vue'
 import ObjectLog from '../components/ObjectLog.vue'
 
+const calendarRefresh = ref(0)
 let saved = {}
 const data = ref(null), prefs = ref({}), busy = ref(false), info = ref(''), filter = ref('open')
 const kinds = { todo: '待办', reminder: '睦提醒', alarm: '手机闹钟', wake: '叫起床 · 双提醒', timer: '倒计时', thought: '她的念头' }
@@ -16,7 +18,7 @@ const blank = () => ({ title: '', kind: 'todo', owner: 'me', repeat: 'once', at:
 const form = ref(blank()), minutes = ref(10)
 const tab = ref('today'), search = ref(''), objectPanel = ref(null)
 const pending = computed(() => data.value?.items?.filter(open) || [])
-const tabCounts = computed(() => ({ tasks: pending.value.length, album: data.value?.photos?.length }))
+const tabCounts = computed(() => ({ tasks: pending.value.length }))
 const progress = computed(() => {
   const { elapsed, left } = data.value?.pace || {}
   return elapsed + left > 0 ? Math.max(0, Math.min(100, elapsed * 100 / (elapsed + left))) : null
@@ -91,17 +93,6 @@ function mark(r, action) {
   const body = { id:r.id, revision:r.revision }
   run(() => ['done','cancel'].includes(action) ? api.desk.update({ ...body, action }) : api.desk.device({ ...body, state: action }))
 }
-async function photo(key) {
-  try {
-    const url = URL.createObjectURL(await api.imageGenAsset('/api/image-gen/picture/'+encodeURIComponent(key)))
-    const a = document.createElement('a')
-    a.href = url
-    a.target = '_blank'
-    a.rel = 'noopener'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 60000)
-  } catch (e) { info.value = e.message }
-}
 onMounted(() => {
   window.addEventListener('hashchange', selectTab)
   selectTab()
@@ -112,7 +103,7 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
 
 <template>
   <main class="daybook">
-    <header><h2>事务与自主生活</h2><button :disabled="busy" @click="run()">刷新</button></header>
+    <header><h2>事务与自主生活</h2><button :disabled="busy" @click="tab==='album' ? calendarRefresh++ : run()">刷新</button></header>
     <nav class="desk-tabs" aria-label="事务与自主生活分区">
       <a v-for="[key, label] in deskTabs" :key="key" :href="'#'+deskHash(key)" :aria-current="tab === key ? 'page' : null">
         {{ label }} <small v-if="tabCounts[key]">{{ tabCounts[key] }}</small>
@@ -159,8 +150,11 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
       <a href="#desk?tab=tasks">当前事务 <strong>{{ pending.length }}</strong> · 待续问题 {{ data.questions?.length || 0 }} →</a>
       <a href="#proactive">近况与关心 →</a>
       <a href="#life_templates">日程模板 →</a>
+      <a href="#life?section=interests">兴趣与进展 →</a>
+      <a href="#desk?tab=album">回忆日历 →</a>
     </nav>
-    <div v-if="data" v-show="['tasks','preferences','album'].includes(tab)" :class="{columns: tab==='tasks'}">
+    <MemoryCalendar v-if="tab==='album'" :key="calendarRefresh" />
+    <div v-if="data" v-show="['tasks','preferences'].includes(tab)" :class="{columns: tab==='tasks'}">
       <section v-show="tab === 'tasks'">
         <h3>{{ form.draft ? '核对并启用' : form.id ? '修改事项' : '记下一件事' }}</h3>
         <form @submit.prevent="submit">
@@ -241,10 +235,6 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
           <label><input v-model="prefs.day_infer_enabled" type="checkbox">从明确计划自动记普通待办</label>
           <button class="primary" :disabled="busy" @click="run(()=>api.config.save(Object.fromEntries(Object.entries(prefs).filter(([k,v]) => saved[k] !== v))),'偏好已保存')">保存偏好</button>
           <article v-if="data.last.at"><small>最近一次判断 · {{ date(data.last.at) }}</small><p>{{ data.last.reason }} {{ data.last.execution_reason }}</p></article>
-        </section>
-        <section v-show="tab === 'album'">
-          <h3>私人相册</h3><p v-if="!data.photos.length">她选择私下留下的构图与照片会出现在这里。</p>
-          <article v-for="p in data.photos" :key="p.id">{{ p.idea }}<p>{{ date(p.at) }} <button v-if="p.picture" @click="photo(p.picture)">查看照片</button><span v-else>仅构图</span></p></article>
         </section>
       </aside>
     </div>

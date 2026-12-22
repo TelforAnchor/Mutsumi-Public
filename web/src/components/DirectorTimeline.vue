@@ -15,7 +15,7 @@ const episodes = computed(() => props.plan?.daily_episodes || [])
 const stages = { frozen: '已冻结', current: '进行中', future: '待发生' }
 const availability = { sleeping: '熟睡', busy: '专注中', break: '休息', free: '空闲' }
 const actions = {
-  interest: '个人兴趣', pass: '跳过', defer: '稍后再看', capture_note: '记下小事', read_glance: '浏览资料',
+  album_keep: '私下收藏', album_recall: '翻看相册', interest: '个人兴趣', pass: '跳过', defer: '稍后再看', capture_note: '记下小事', read_glance: '浏览资料',
   read_full: '完整阅读', post_brief: '发布短动态', post_image: '发布图文',
   contact_brief: '简短联系', contact_full: '主动联系',
 }

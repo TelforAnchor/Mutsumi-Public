@@ -1028,6 +1028,8 @@ input[type="checkbox"] {
     <button id="paceDesk">节奏与邀请</button>
     <button id="objectDesk">物品与环境</button>
     <button id="careDesk">近况与关心</button>
+    <button id="albumDesk">共同相册</button>
+    <button id="interestDesk">兴趣与进展</button>
   </div>
   <div id="lifeTheme" class="life-theme" hidden>
     <strong>当日基调</strong>
@@ -3119,7 +3121,7 @@ resume();
 setInterval(refresh, 1000);
 setInterval(refreshStatus, 4000);
 document.getElementById('memoryReview').onclick = () => window.open('/#packets', '_blank', 'noopener');
-for (const [id, page] of Object.entries({daybook:'desk?tab=tasks', paceDesk:'desk?tab=today', objectDesk:'desk?tab=objects', careDesk:'proactive'})) {
+for (const [id, page] of Object.entries({daybook:'desk?tab=tasks', paceDesk:'desk?tab=today', objectDesk:'desk?tab=objects', careDesk:'proactive', albumDesk:'desk?tab=album', interestDesk:'life?section=interests'})) {
   el(id).onclick = () => window.open('/#' + page, '_blank', 'noopener');
 }
 </script>

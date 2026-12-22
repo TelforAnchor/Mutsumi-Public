@@ -76,6 +76,8 @@ const q = (params) => ({ query: params })
 
 export const api = {
   desk: {
+    calendar: month => request('/api/desk/calendar?month=' + encodeURIComponent(month)),
+    mark: body => request('/api/desk/calendar', { method: 'PUT', body }),
     pace: body => request('/api/desk/pace', { method: 'PUT', body }),
     link: body => request('/api/desk/link', { method: 'POST', body }),
     dismiss: id => request(`/api/desk/questions/${id}/dismiss`, { method: 'POST' }),

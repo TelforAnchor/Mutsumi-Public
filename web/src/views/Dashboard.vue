@@ -11,6 +11,8 @@ import { deskHash } from '../deskTabs'
 const dailyLinks = [
   [deskHash('today'), 'life', '今日生活', '睡眠、精力与邀请'],
   [deskHash('tasks'), 'plans', '事务与提醒', '待办、闹钟与待续问题'],
+  [deskHash('album'), 'moments', '共同相册', '回忆日历与珍藏'],
+  ['life?section=interests', 'life', '个人兴趣', '动机、阅读与尝试'],
   [deskHash('objects'), 'desk', '物品与环境', '上次位置与更正'],
   ['packets', 'packets', '记忆核验', '查看依据与撤销'],
 ]
@@ -824,7 +826,7 @@ async function openConsole() {
 .quick-panel a:hover svg:last-child { transform: translateX(3px); color: var(--accent); }
 .quick-panel small { border-radius: 99px; padding: 2px 8px; color: var(--ok); background: var(--ok-soft); }
 .daily-links {
-  margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1px;
+  margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1px;
   background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
 }
 .daily-links a {

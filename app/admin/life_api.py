@@ -157,7 +157,9 @@ def _thread_payload(db: Any, thread: T.LifeThread) -> dict[str, Any]:
 
 
 class InterestChange(BaseModel):
-    op: Literal["start", "pause", "resume", "stopped"]
+    op: Literal["start", "pause", "resume", "stopped", "redirect", "enable", "disable"]
+    next: str = Field(default="", max_length=100)
+    why: str = Field(default="", max_length=100)
     revision: int | None = Field(default=None, gt=0, strict=True)
     title: str = Field(default="", max_length=60)
 
@@ -166,6 +168,9 @@ class InterestChange(BaseModel):
 async def edit_interest(context: Ctx, payload: InterestChange, world: str = Query(default="")):
     stack = context.memory.for_world(world) if world else context.memory
     now = local_time(context.clock.now(), context.settings.timezone)
+    if payload.op in {"enable", "disable"}:
+        stack.db.set_meta("interest-off:" + stack.world_id, "1" if payload.op == "disable" else "")
+        return {"ok": True}
     if not interests.apply(stack, now, payload.model_dump(), manual=True):
         raise HTTPException(409, "名称过短、重复或状态已更新，请刷新后再试")
     return {"ok": True}
@@ -206,6 +211,7 @@ async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, An
         },
         "threads": threads,
         "interests": interests.snapshot(stack),
+        "interestEnabled": interests.enabled(stack),
         "pendingShares": pending,
         "events": events,
         "duePlans": T.due_plans(stack.db, now=local_time(now, context.settings.timezone), world_id=stack.world_id),

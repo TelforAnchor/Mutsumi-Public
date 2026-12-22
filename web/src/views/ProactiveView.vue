@@ -39,7 +39,7 @@ const routineStates = { sent: '已履行', skipped: '当晚已有联系', pendin
 const followupStates = { pending: '待考虑', closed: '已结束', expired: '已过期', considered: '已考虑' }
 const reminderStates = { after_sleep: '醒来补发', pending: '待提醒', sent: '已提醒', cancelled: '已取消' }
 const autonomyActions = {
-  interest: '个人兴趣', close_note: '结束念头', pass: '沉默', defer: '稍后再看', capture_note: '记录念头', read_glance: '浏览', read_full: '阅读',
+  album_keep: '私下收藏', album_recall: '翻看相册', interest: '个人兴趣', close_note: '结束念头', pass: '沉默', defer: '稍后再看', capture_note: '记录念头', read_glance: '浏览', read_full: '阅读',
   post_brief: '发布动态', post_image: '发布图文', contact_brief: '考虑简短联系', contact_full: '考虑联系',
 }
 const decisionTag = (row) =>

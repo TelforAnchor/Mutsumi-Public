@@ -6,13 +6,17 @@ import re
 
 from app.companion.learning import _insert
 
-LABELS = {"start": "萌生", "progress": "有进展", "unchanged": "暂时没变化", "failed": "试过但没成",
+LABELS = {"redirect": "换个方法", "study": "查过资料", "start": "萌生", "progress": "有进展", "unchanged": "暂时没变化", "failed": "试过但没成",
           "pause": "搁置", "resume": "重新拾起", "finished": "完成", "stopped": "到此为止"}
 CLOSED = {"finished", "stopped"}
 OUTCOMES = {"progress", "unchanged", "failed", "finished"}
 DIRECTION = (
     "可选 interest 表示一件自己愿意跨天关注的小事。无需凑数、续写昨日或每次汇报。"
-    "仅此动作填 goal 对象，op 为 start、progress、unchanged、failed、pause、resume、finished 或 stopped。"
+    "仅此动作填 goal 对象，op 为 start、redirect、progress、unchanged、failed、pause、resume、finished 或 stopped。"
+    "redirect 用 next 提出与上次不同的具体尝试，无须虚构成果；method_hint 提示当前困境。"
+    "选 read_glance 或 read_full 查这项兴趣时可另填顶层 goal_revision，topic 只写公开问题。"
+    "research 是查过的资料，不等于已实践。允许只出于新的好奇心去读，不强制承接旧事。"
+    "用 why 写一句自己的动机。暂停后有新契机才能 resume，引用 sparks 的 evidence_id。"
     "start 填 title（简短明确的对象与愿望），不要把他的一次要求、约定、资料或旧话题当作自己的目标。"
     "其余填最新 revision。next 仅填可能想试的一步，允许空。进展、没变化、失败、完成须填匹配的 evidence_id，"
     "只采用该目标可用的已发生片段，练习时将 evidence.outcome 原样填入 goal.op，不额外写 outcome 字段。反复没变化可以换方法、搁置或放下。"
@@ -44,13 +48,19 @@ def snapshot(stack):
         root = data.get("root") or row["id"]
         group = groups.setdefault(root, {"id": root, "history": [], "stalls": 0, "result": ""})
         op = data["op"]
+        if op == "study":
+            group["research"] = data["evidence"]
+        if op == "start":
+            group["motive"] = data.get("why", "")
         if op in OUTCOMES:
             group["stalls"] = group["stalls"] + 1 if op in {"unchanged", "failed"} else 0
             group["result"] = data["evidence"]
+        if op == "redirect":
+            group["stalls"] = 0
         group.update(revision=row["id"], title=data["title"], at=row["at"], status=LABELS[op],
                      state="closed" if op in CLOSED else "paused" if op == "pause" else "active",
                      next=data["next"], manual_pause=op == "pause" and data["manual"])
-        group["history"].append({"at": row["at"], "status": LABELS[op], "manual": data["manual"],
+        group["history"].append({"at": row["at"], "why": data.get("why", ""), "status": LABELS[op], "manual": data["manual"],
                                  "evidence_id": data["evidence_id"], "note": data["evidence"], "next": data["next"]})
     return sorted(groups.values(), key=lambda g: g["revision"], reverse=True)
 
@@ -61,30 +71,60 @@ def _eligible(goal, row):
             and _matches(goal["title"], row["note"]))
 
 
+def enabled(stack):
+    return not stack.db.get_meta("interest-off:" + stack.world_id)
+
+
 def brief(stack, recent=(), *, planning=False):
+    if not enabled(stack):
+        return []
     goals = []
     for goal in snapshot(stack):
         if goal["state"] == "closed" or goal["manual_pause"] or (planning and goal["state"] != "active"):
             continue
         evidence = [{"evidence_id": r["id"], "note": r["note"][:220], "outcome": r.get("outcome")}
                     for r in recent if _eligible(goal, r)][:3]
-        if goal["state"] == "paused" and not evidence:
+        sparks = [{"evidence_id": r["id"], "note": r["note"][:140]} for r in recent
+                  if r["kind"] in {"reading_found", "personal_moment", "practice_finished"}
+                  and r["id"] > goal["revision"] and r["at"] >= goal["at"]
+                  and _matches(goal["title"], r["note"])][:2] if goal["state"] == "paused" else []
+        if goal["state"] == "paused" and not sparks:
             continue
         item = {k: goal[k] for k in ("revision", "title", "status", "at", "stalls", "next", "result")}
+        if goal.get("research"):
+            item["research"] = goal["research"][:160]
+        if goal.get("motive"):
+            item["motive"] = goal["motive"]
+        if goal["stalls"] >= 2:
+            item["method_hint"] = "同一困难再次出现，先换方法或搁置。不要把原困难重复写进日程。"
+            if planning:
+                continue
         if not planning:
             item["evidence"] = evidence
+            if sparks:
+                item["sparks"] = sparks
         goals.append(item)
-    goals.sort(key=lambda g: (not g.get("evidence"), g["revision"]))
-    return goals[:5]
+    # Give every open interest a turn across days, with new evidence taking priority.
+    if goals:
+        offset = stack.clock.now().date().toordinal() % len(goals)
+        goals = goals[offset:] + goals[:offset]
+        goals.sort(key=lambda g: not (g.get("evidence") or g.get("sparks")))
+    return goals[:2 if planning else 5]
 
 
 def relevant(stack, query):
     from app.companion.recollection import _DATE
     if not query or _DATE.search(query):
         return ""
-    for g in snapshot(stack):
-        if _matches(g["title"], query):
-            return f'{g["title"]}（{g["at"][:10]}，{g["status"]}）。最近一次记录：{g["result"] or "暂无结果"}'
+    candidates = [g for g in snapshot(stack) if _matches(g["title"], query)]
+    if len(candidates) == 1:
+        g = candidates[0]
+        info = [f'{g["title"]}（{g["at"][:10]}，{g["status"]}）', "实践记录：" + (g["result"] or "暂无结果")]
+        if g.get("research"):
+            info.append("查过的资料：" + g["research"][:120])
+        if g["state"] == "active" and g["next"]:
+            info.append("尚未做的打算：" + g["next"])
+        return "。".join(info)
     return ""
 
 
@@ -93,6 +133,8 @@ def apply(stack, now, request, *, manual=False, offered=()):
         return False
     op = request["op"]
     with stack.db.write():
+        if not manual and not enabled(stack):
+            return False
         groups = snapshot(stack)
         evidence, eid, root = "", None, None
         step = _clean(request.get("next"), 100) if op not in CLOSED else ""
@@ -113,8 +155,25 @@ def apply(stack, now, request, *, manual=False, offered=()):
             if not manual and not item:
                 return False
             root, title, parent = g["id"], g["title"], str(revision)
-            if op in {"pause", "resume"}:
+            if op == "redirect" and (len(_key(step)) < 2 or _key(step) == _key(g["next"])):
+                return False
+            if op == "resume" and not manual:
+                spark = request.get("evidence_id")
+                if type(spark) is not int or not any(r["evidence_id"] == spark for r in item.get("sparks", [])):
+                    return False
+                eid = spark
+            if op in {"pause", "resume", "study"}:
                 step = step or g["next"]
+            if op == "study":
+                eid = request.get("evidence_id")
+                if type(eid) is not int or eid <= revision:
+                    return False
+                note = stack.db.scalar("SELECT note FROM life_events WHERE id=? AND kind='reading_found' AND at>=? AND at<=?"
+                    " AND json_extract(details_json,'$.world_id')=? AND json_extract(details_json,'$.reading_id') IS NOT NULL",
+                    (eid, g["at"], now.isoformat(), stack.world_id))
+                if not note or not _matches(title, note) or any(h["evidence_id"] == eid for x in groups for h in x["history"]):
+                    return False
+                evidence = note[:240]
             if op in OUTCOMES:
                 eid = request.get("evidence_id")
                 if type(eid) is not int or not item or not any(x["evidence_id"] == eid for x in item["evidence"]):
@@ -132,7 +191,7 @@ def apply(stack, now, request, *, manual=False, offered=()):
                     op = row["outcome"]
                 evidence = row["note"][:300]
         details = dict(world_id=stack.world_id, root=root, title=title, op=op, next=step,
-                       manual=manual, evidence_id=eid, evidence=evidence)
+                       manual=manual, evidence_id=eid, evidence=evidence, why=_clean(request.get("why"), 100))
         return bool(_insert(stack.db, f"goal:{stack.world_id}:{parent}", "personal_goal", now,
                             f"{title} · {LABELS[op]}", details).rowcount)
 

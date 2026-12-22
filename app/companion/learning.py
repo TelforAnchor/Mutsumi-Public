@@ -497,7 +497,7 @@ async def study(stack, now, *, force: bool = False, topic: str = "") -> dict:
                 stack.db.set_meta(moment_key, claim_value)
 
 
-async def autonomous_read(stack, role, topic: str, *, glance: bool, ticket=None) -> dict:
+async def autonomous_read(stack, role, topic: str, *, glance: bool, ticket=None, goal_revision=None) -> dict:
     """Keep the source separate from any later attempt in the same active phase."""
     now = aware(stack.clock.now(), stack.settings.timezone)
     current = stack.role_snapshot(now)
@@ -520,11 +520,15 @@ async def autonomous_read(stack, role, topic: str, *, glance: bool, ticket=None)
             return study_result("failed", "未取得可阅读的网页正文")
         record = normalize_reading_record({"query": topic}, content=result)
         verb = "扫了一眼" if glance else "读了"
-        _insert(stack.db, f"reading:{stack.world_id}:{record['id']}", "reading_found", now,
+        saved = _insert(stack.db, f"reading:{stack.world_id}:{record['id']}", "reading_found", now,
                 f"{verb}《{record['title']}》，想弄清「{topic}」。",
                 {"source": "external_reading", "reading_id": record["id"], "world_id": stack.world_id,
                  "location": role.character.location, "depth": "glance" if glance else "full"},
                 shareable=True)
+        if saved.rowcount and goal_revision is not None:
+            from app.life import interests
+            interests.apply(stack, now, dict(op="study", revision=goal_revision, evidence_id=saved.lastrowid),
+                            offered=[dict(revision=goal_revision)])
         if not glance:
             await add_note(stack, result)
             record = normalize_reading_record({"query": topic}, content=result)

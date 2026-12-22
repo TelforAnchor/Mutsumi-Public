@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.admin.api import Ctx
 from app.companion import affairs, desk, invitations
@@ -143,3 +143,31 @@ def save_object(context: Ctx, body: belongings.Observation):
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return belongings.view(stack, now)
+
+
+@router.get("/calendar")
+def calendar(context: Ctx, month: str = ""):
+    from app.companion import album
+    try:
+        return album.calendar(context.memory, context.clock.now(), month)
+    except ValueError as exc:
+        raise HTTPException(422, "月份无效") from exc
+
+
+class AlbumChange(BaseModel):
+    op: Literal["favorite", "group", "hidden", "enabled", "kept"]
+    id: str = Field(default="", max_length=48)
+    month: str = Field(default="", max_length=7)
+    enabled: bool = False
+    group: str = Field(default="", max_length=40)
+    revision: int = Field(default=0, ge=0)
+
+
+@router.put("/calendar")
+def change_album(context: Ctx, body: AlbumChange):
+    from app.companion import album
+    try:
+        album.annotate(context.memory, context.clock.now(), body)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}

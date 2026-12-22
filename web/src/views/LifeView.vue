@@ -8,9 +8,14 @@ import { useAsync } from '../useAsync'
 const { loading, run, notify } = useAsync()
 const data = ref(null)
 const interestName = ref('')
+const nextStep = reactive({})
+const motivation = ref('')
+onMounted(() => {
+  if (location.hash.includes('section=interests')) document.getElementById('interests')?.scrollIntoView()
+})
 async function changeInterest(op, revision) {
-  const result = await run(() => api.life.interest({ op, revision, title: op === 'start' ? interestName.value.trim() : '' }), { success: '已更新个人兴趣' })
-  if (result && op === 'start') interestName.value = ''
+  const result = await run(() => api.life.interest({ op, revision, next: op === 'redirect' ? nextStep[revision] : '', why: op === 'start' ? motivation.value.trim() : '', title: op === 'start' ? interestName.value.trim() : '' }), { success: '已更新个人兴趣' })
+  if (result && op === 'start') { interestName.value = ''; motivation.value = '' }
   await load()
 }
 const anchorDraft = reactive({})
@@ -190,10 +195,12 @@ onMounted(load)
       </n-space>
     </n-card>
 
-    <n-card size="small" title="个人兴趣与进展" style="margin-bottom: 16px">
-      <p class="page-hint" style="margin-top:0">她在空闲时自行决定是否继续。手动搁置后，须在这里恢复。结束会保留经历。</p>
+    <n-card id="interests" size="small" title="个人兴趣与进展" style="margin-bottom: 16px">
+      <label><input type="checkbox" :checked="data?.interestEnabled" :disabled="!data || loading" @change="changeInterest($event.target.checked ? 'enable':'disable')">允许睦自主发展兴趣并纳入空闲日程</label>
+      <p class="page-hint">手动搁置须自行恢复。查资料与亲自尝试分开记录。反复受挫时先退出日程候选，仍可换方法、搁置或结束。关闭后保留历史与人工操作。</p>
       <n-space align="center">
         <n-input v-model:value="interestName" maxlength="60" placeholder="一件想慢慢做的小事" @keyup.enter="interestName.trim().length >= 2 && changeInterest('start')" />
+        <n-input v-model:value="motivation" maxlength="100" placeholder="为什么想做（可选）" />
         <n-button size="small" :disabled="loading || interestName.trim().length < 2" @click="changeInterest('start')">添加兴趣</n-button>
       </n-space>
       <p v-if="!data?.interests?.length" class="muted">暂时没有记录。</p>
@@ -208,13 +215,21 @@ onMounted(load)
             </n-popconfirm>
           </template>
         </n-space>
-        <p v-if="g.result">{{ g.result }}</p>
+        <p v-if="g.motive">最初的动机 · {{ g.motive }}</p>
+        <p v-if="g.research">查过的资料 · {{ g.research }}</p>
+        <p v-if="g.result">实际经历 · {{ g.result }}</p>
+        <p v-if="g.stalls >= 2 && g.state==='active'">连续 {{ g.stalls }} 次未有进展，等待新的做法。</p>
+        <n-space v-if="g.state==='active'" align="center">
+          <n-input v-model:value="nextStep[g.revision]" maxlength="100" placeholder="下次换个做法" />
+          <n-button size="small" :disabled="loading || !(nextStep[g.revision]?.trim().length>=2)" @click="changeInterest('redirect',g.revision)">调整下一步</n-button>
+        </n-space>
         <p v-if="g.next" class="muted">想试试 · {{ g.next }}</p>
         <details>
           <summary style="cursor:pointer">历程 · {{ g.history.length }} 条</summary>
           <p v-for="(h, index) in g.history" :key="index">
             {{ h.at.slice(0,16).replace('T',' ') }} · {{ h.manual ? '手动' : '自主' }}{{ h.status }}
-            <span v-if="h.note"> · 经历 #{{ h.evidence_id }} {{ h.note }}</span>
+            <span v-if="h.why"> · {{ h.why }}</span>
+            <span v-if="h.note"> · 来源 #{{ h.evidence_id }} {{ h.note }}</span>
             <span v-if="h.next"> · 想试试 {{ h.next }}</span>
           </p>
         </details>
