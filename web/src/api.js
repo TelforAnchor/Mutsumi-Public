@@ -140,6 +140,7 @@ export const api = {
     save: (values) => request("/api/config/opening", { method: "PUT", body: values }),
   },
   desktop: {
+    capturePreview: target => request('/api/desktop/capture-preview', { method: 'POST', body: { target }, blob: true }),
     capturePermission: (key, enabled) => request('/api/desktop/capture-permission', { method: 'PUT', body: { values: { [key]: enabled } } }),
     status: () => request('/api/desktop'),
     update: (values) => request('/api/desktop', { method: 'PUT', body: { values } }),

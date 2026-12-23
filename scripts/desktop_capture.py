@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -65,6 +66,7 @@ class LocalCapture:
         if not isinstance(self.target, str):
             self.target = "disconnected"
         self.revision = 0
+        self.retry_audio_at = 0.0
         self.running = True
         self.activity = ""
 
@@ -86,11 +88,25 @@ class LocalCapture:
         temp.write_text(json.dumps(values), encoding="utf-8")
         temp.replace(self.path)
         self.revision += 1
+        if key == "audio":
+            self.retry_audio_at = 0.0
         self.target = values.pop("target")
         self.grants = values
 
     def status(self):
-        return {**self.grants, "activity": self.activity, **selection(self.target)}
+        return {**self.grants, "activity": self.activity, **selection(self.target),
+                "audioRetrySeconds": max(0, round(self.retry_audio_at - time.monotonic())), "preview": True}
+
+    def preview(self, target):
+        revision = self.revision
+        if not self.running or not self.grants["screen"] or not desktop_unlocked():
+            raise ValueError("请先解锁电脑并授权屏幕采集")
+        if target != self.target:
+            raise ValueError("屏幕选择已变化，请刷新后再试")
+        raw = capture_selected(target)
+        if not raw or self.revision != revision or not self.running or not desktop_unlocked():
+            raise ValueError("画面不可用或授权已变更，请重试")
+        return raw
 
     def collect(self, job):
         kind = job.get("kind")
@@ -116,9 +132,14 @@ class LocalCapture:
                 seconds = int(job["seconds"])
                 if not 3 <= seconds <= 60:
                     raise ValueError("采样时长无效")
+                if time.monotonic() < self.retry_audio_at:
+                    raise ValueError("播放设备暂不可用，稍后自动恢复内录")
                 with tempfile.TemporaryDirectory(prefix="mutsumi-output-") as directory:
+                    start = time.monotonic()
                     path = capture_loopback(seconds, data_dir=Path(directory), allowed=allowed)
                     if not path:
+                        if allowed() and time.monotonic() - start >= seconds + 4:
+                            self.retry_audio_at = time.monotonic() + 60
                         raise ValueError("未取得播放设备声音或录音已取消")
                     raw = encode_output(path)
             if not allowed():

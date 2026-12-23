@@ -1,6 +1,7 @@
 <script setup>
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import { NTag } from 'naive-ui'
+import CaptureTarget from '../components/CaptureTarget.vue'
 import NavIcon from '../components/NavIcon.vue'
 import portrait from '../assets/companion-app.png'
 import { api } from '../api'
@@ -62,35 +63,6 @@ const access = computed(() => status.value.access ?? {})
 const voice = ref(null)
 const resources = computed(() => status.value.resources ?? {})
 const effective = computed(() => resources.value.effective)
-const binding = ref(0)
-const pinned = computed(() => status.value.localCapture?.target?.startsWith('window:'))
-let bindTimer
-function cancelBinding() {
-  clearInterval(bindTimer)
-  binding.value = 0
-}
-function bindWindow() {
-  if (binding.value) return
-  const initial = status.value.localCapture.target
-  const deadline = Date.now() + 5000
-  binding.value = 5
-  bindTimer = setInterval(() => {
-    binding.value = Math.ceil((deadline - Date.now()) / 1000)
-    if (binding.value > 0) return
-    cancelBinding()
-    if (Date.now() - deadline > 2000 || status.value.localCapture?.target !== initial || document.hasFocus()) {
-      void run(() => { throw new Error('未及时切换到目标窗口，绑定已取消') })
-      return
-    }
-    void setCapture('target', 'pin', true)
-  }, 250)
-}
-const displays = computed(() => [
-  ...(pinned.value ? [{ label: '仅看绑定窗口的可见区域', value: status.value.localCapture.target }] : []),
-  { label: '始终看主屏', value: 'primary' },
-  { label: '跟随前台窗口所在屏幕', value: 'foreground' },
-  ...(status.value.localCapture?.displays || []),
-])
 const backupTime = stamp => stamp ? new Date(stamp * 1000).toLocaleString('zh-CN', { hour12: false }) : '未发现'
 const gameObservationResult = computed(() => {
   const result = resources.value.gameObservation?.result ?? ''
@@ -274,7 +246,6 @@ onMounted(load)
 onMounted(() => { stateTimer = setInterval(() => { if (!document.hidden) refreshRoleState() }, 5000) })
 onUnmounted(() => {
   clearInterval(stateTimer)
-  cancelBinding()
 })
 async function shutdownBot() {
   if (shuttingDown.value) return
@@ -493,20 +464,7 @@ async function openConsole() {
             <div v-for="[key, label] in [['screen', '允许截取本机屏幕'], ['audio', '允许采集播放设备']]" :key="key" class="setting-row">
               {{ label }}<n-switch size="small" :aria-label="label" :value="status.localCapture[key]" :disabled="loading" @update:value="v => setCapture(key, v, true)" />
             </div>
-            <template v-if="status.localCapture.target">
-              <span v-if="!daily" class="kv-line">受邀读屏与游戏共用屏幕</span>
-              <div class="capture-target">
-                <n-select size="small" aria-label="采录显示器" :value="status.localCapture.target"
-                  :options="displays" :disabled="loading || binding > 0" :fallback-option="false" placeholder="请重新选择显示器"
-                  @update:value="value => setCapture('target', value, true)" />
-                <n-button v-if="!binding" size="small" title="点击后 5 秒内切至目标窗口" :disabled="loading" @click="bindWindow">绑定窗口 · 5 秒</n-button>
-                <n-button v-else size="small" @click="cancelBinding">请切换窗口 · {{ binding }} 秒 · 取消</n-button>
-              </div>
-              <n-text v-if="pinned" depth="3">随窗口移动，仅查看所在屏内的可见区域，切到其他窗口时暂停。请留意覆盖在游戏上的浮窗。</n-text>
-              <n-text v-if="status.localCapture.warning" type="warning">{{ status.localCapture.warning }}。本次不采录。</n-text>
-              <n-text v-else-if="!daily" depth="3">当前 · {{ status.localCapture.resolved }}</n-text>
-              <n-text v-if="status.localCapture.target === 'foreground'" depth="3">每次查看前台窗口所在的整块屏幕，切换应用时可能换屏。</n-text>
-            </template>
+            <CaptureTarget />
             <n-text v-if="status.localCapture.activity">{{ status.localCapture.activity }}</n-text>
           </template>
           <n-text v-else-if="resources.capture" depth="3">本机授权请在 Windows 接口程序打开的控制台设置。屏幕{{ resources.capture.screen ? '已授权' : '未就绪' }}，声音{{ resources.capture.audio ? '已授权' : '未就绪' }}。</n-text>
@@ -856,8 +814,7 @@ async function openConsole() {
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .voice-light::before { margin: 0 9px 2px 3px; background: var(--line-strong); box-shadow: none; }
 .running::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-.button-pair, .capture-target { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.capture-target { grid-template-columns: minmax(0, 1fr) auto; }
+.button-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .control-links { margin-top: auto; padding-top: 10px; gap: 18px; border-top: 1px solid var(--line); font-size: 13px; }
 .control-links a:hover { text-decoration: underline; }
 .control-links svg { margin-left: 5px; }

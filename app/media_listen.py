@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import re
 import struct
+import subprocess
+import sys
 import tempfile
 import time
 import wave
@@ -46,7 +49,51 @@ def _rms(path: Path) -> float:
 
 
 def capture_loopback(seconds: int = 10, *, data_dir: Path, allowed=None) -> Path | None:
-    """抓默认输出设备的 loopback；没有声音设备/权限就返回 None。"""
+    """Windows 音频驱动可能在静音或切换设备时一直阻塞，隔离在有时限的进程内。"""
+    if os.name != "nt":
+        return _record(seconds, data_dir=data_dir, allowed=allowed)
+    if allowed and not allowed():
+        return None
+    # Leave time for encoding and delivery before the bridge's seconds + 18 deadline.
+    deadline = time.monotonic() + seconds + 5
+    with tempfile.TemporaryDirectory(prefix="mutsumi-wasapi-") as tmp:
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-m", "app.media_listen", str(seconds), tmp],
+            cwd=Path(__file__).resolve().parents[1], creationflags=subprocess.CREATE_NO_WINDOW,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if not _wait_audio(proc, deadline, allowed):
+            return None
+        source = Path(tmp) / "media" / "loopback.wav"
+        if not source.is_file():
+            return None
+        target = data_dir / "media" / "loopback.wav"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+        return target
+
+
+def _wait_audio(proc, deadline, allowed):
+    try:
+        while proc.poll() is None:
+            if allowed and not allowed():
+                return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                log.warning("电脑内录超时，跳过本段，保留屏幕采录")
+                return False
+            try:
+                proc.wait(timeout=min(0.2, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+        return proc.returncode == 0 and (not allowed or allowed())
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=2)
+
+
+def _record(seconds: int, *, data_dir: Path, allowed=None) -> Path | None:
     try:
         import pyaudiowpatch as pyaudio
 
@@ -305,3 +352,7 @@ class MediaListener:
             "lastLine": self.last_line(),
             "lastError": self._last_error,
         }
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if _record(int(sys.argv[1]), data_dir=Path(sys.argv[2])) else 1)

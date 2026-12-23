@@ -680,6 +680,17 @@ def create_gateway_app(runtime: GatewayRuntime) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    @app.post("/api/desktop/capture-preview")
+    async def capture_preview(request: Request, payload: dict):
+        local_only(request)
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise HTTPException(415, "请发送 JSON")
+        try:
+            frame = await run_in_threadpool(runtime.capture.preview, payload.get("target"))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return Response(frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     @app.put("/api/desktop/capture-permission")
     async def capture_permission(request: Request, payload: DesktopSettingsIn):
         local_only(request)

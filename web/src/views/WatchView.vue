@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NButton, NCard, NCollapse, NCollapseItem, NEmpty, NInput, NInputNumber, NPopconfirm, NSelect, NSpace, NSwitch, NTag } from 'naive-ui'
 import { api } from '../api'
+import CaptureTarget from '../components/CaptureTarget.vue'
 import PlaybackControls from '../components/PlaybackControls.vue'
 const playback = ref(null)
 const emotions = { happy:'开心', shy:'害羞', surprised:'惊讶', sad:'难过', worried:'担心', tired:'疲倦' }
@@ -45,7 +46,7 @@ const modes = [{ label: '按住说话', value: 'hold' }, { label: '按下切换'
 const states = { idle: '待机', recording: '录音中', transcribing: '转写中', error: '出错' }
 const activities = { video: '一起看视频', game: '一起玩游戏' }
 const channels = [
-  ['screen', '屏幕画面', '跟随首页选择的显示器或窗口'],
+  ['screen', '屏幕画面', '与首页、受邀读屏和游戏共用采录目标'],
   ['audio', '内部音源 · WASAPI', '只听播放设备，台词与麦克风分开处理'],
 ]
 const cadence = [
@@ -288,6 +289,22 @@ onUnmounted(() => {
           </NSpace>
         </div>
       </NCard>
+      <NCard size="small" title="选屏与窗口">
+        <div class="screen-source">
+          <CaptureTarget />
+          <div class="stack">
+            <div class="row">
+              <b>电脑采录接口</b>
+              <NTag :type="live.capture.online ? 'success' : 'warning'" size="small">{{ live.capture.online ? '在线' : '离线' }}</NTag>
+            </div>
+            <small v-if="!live.capture.online">请确认电脑上的本机网关正在运行。重新连接后会自动恢复。</small>
+            <small v-else-if="capture && !capture.screen">请在下方「屏幕画面」打开本机授权。</small>
+            <small v-else-if="capture?.activity">{{ capture.activity }}</small>
+            <small v-else>游戏、视频和受邀读屏共用此选择。切换后从下一帧生效。</small>
+            <small v-if="capture?.audioRetrySeconds && config.audio_capture_enabled" class="failure">上次内录超时，约 {{ capture.audioRetrySeconds }} 秒后重试。画面继续采集。</small>
+          </div>
+        </div>
+      </NCard>
       <div class="sensors">
         <NCard v-for="[key, label, hint] in channels" :key="key" size="small">
           <div class="row"><b>{{ label }}</b><i :class="{ ready: live.capture[key] }" /></div>
@@ -397,6 +414,7 @@ onUnmounted(() => {
 .watch { grid-template-columns: minmax(0, 1fr); }
 .watch .page-head { margin-bottom: 2px; }
 .main { background-image: linear-gradient(115deg, var(--surface-soft), transparent); }
+.screen-source { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .sensors p { margin: 8px 0 14px; }
 .stack { gap: 12px; }
 .main strong { font-size: 20px; }
@@ -428,5 +446,5 @@ article:last-child { margin-bottom: 0; }
 article p { margin: 6px 0; }
 .response { border: 1px solid var(--line); background: var(--surface-soft); border-radius: 8px; padding: 8px 12px; }
 time { color: var(--accent); font-variant-numeric: tabular-nums; }
-@media(max-width: 960px) { .sensors, .controls { grid-template-columns: 1fr; } }
+@media(max-width: 960px) { .screen-source, .sensors, .controls { grid-template-columns: 1fr; } }
 </style>
