@@ -220,6 +220,7 @@ const receiptState = { pending: '已接收', processing: '处理中', failed: '�
   align-items: flex-end;
 }
 .chat-meta {
+  flex-wrap: wrap;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -259,6 +260,7 @@ const receiptState = { pending: '已接收', processing: '处理中', failed: '�
   .conversation-layout {
     flex-direction: column;
   }
+  .conversation-layout { align-items: stretch; }
   .conversation-list {
     width: 100%;
   }

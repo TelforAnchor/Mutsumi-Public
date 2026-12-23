@@ -50,21 +50,39 @@ const overrides = computed(() => {
       borderColor: isDark ? '#35463d' : '#dce2d7',
       titleFontWeight: '650',
       titleTextColor: isDark ? '#e8efe7' : '#21342b',
-      paddingSmall: '16px 18px',
+      paddingSmall: '18px 20px',
+      paddingMedium: '20px 22px',
+    },
+    Tabs: {
+      colorSegment: isDark ? '#141b18' : '#edf1e8',
+      tabColorSegment: isDark ? '#304338' : '#fffefa',
+      tabTextColorActiveSegment: isDark ? '#b2d7bd' : '#1d362b',
+    },
+    Modal: {
+      color: isDark ? '#1c2521' : '#fffefa',
+      boxShadow: isDark ? '0 20px 64px #0008' : '0 20px 64px #1d362b30',
+    },
+    DataTable: {
+      borderRadius: '14px',
+      thFontWeight: '600',
+      tdColorStriped: isDark ? '#202b25' : '#f8f8f2',
     },
     Button: {
       borderRadiusMedium: '10px',
       borderRadiusSmall: '9px',
       borderRadiusTiny: '7px',
       fontWeight: '550',
+      textColorPrimary: isDark ? '#141b18' : '#fffefa',
     },
     Tag: {
+      color: isDark ? '#28372e' : '#eef3ea',
       borderRadius: '999px',
     },
     Alert: {
       borderRadius: '12px',
     },
     Input: {
+      colorFocus: isDark ? '#1c2521' : '#fffefa',
       borderRadius: '10px',
     },
   }

@@ -4,17 +4,33 @@ import { NTag } from 'naive-ui'
 import NavIcon from '../components/NavIcon.vue'
 import portrait from '../assets/companion-app.png'
 import { api } from '../api'
-import { formatBytes, formatDuration, formatTime, refreshStatus, setWorkspaceMode, store } from '../store'
+import { formatBytes, formatDuration, formatTime, refreshStatus, store } from '../store'
 import { useAsync } from '../useAsync'
 import { deskHash } from '../deskTabs'
 
-const dailyLinks = [
-  [deskHash('today'), 'life', '今日生活', '睡眠、精力与邀请'],
-  [deskHash('tasks'), 'plans', '事务与提醒', '待办、闹钟与待续问题'],
-  [deskHash('album'), 'moments', '共同相册', '回忆日历与珍藏'],
-  ['life?section=interests', 'life', '个人兴趣', '动机、阅读与尝试'],
-  [deskHash('objects'), 'desk', '物品与环境', '上次位置与更正'],
-  ['packets', 'packets', '记忆核验', '查看依据与撤销'],
+const controlsOpen = ref(false)
+const hubs = [
+  {
+    title: '生活与日常',
+    links: [
+      [deskHash('today'), 'life', '今日生活', '睡眠、精力与邀请'],
+      [deskHash('tasks'), 'plans', '事务与提醒', '待办、闹钟与待续问题'],
+      ['moments', 'moments', '空间动态', '查看近况与留言'],
+      ['proactive', 'proactive', '主动消息与阅读', '联系频率与阅读安排'],
+      ['life?section=interests', 'heart', '个人兴趣', '动机、阅读与尝试'],
+      ['main-arcs', 'main-arcs', '主线与底账', '追踪长期进展'],
+    ],
+  },
+  {
+    title: '记忆与表达',
+    links: [
+      [deskHash('album'), 'moments', '共同相册', '回忆日历与珍藏'],
+      [deskHash('objects'), 'desk', '物品与环境', '上次位置与更正'],
+      ['packets', 'packets', '记忆核验', '查看依据与撤销'],
+      ['image-gen', 'image-gen', '生图工坊', '创作与图库'],
+      ['desktop', 'desktop', '桌宠与语音', '桌面陪伴与声音设置'],
+    ],
+  },
 ]
 
 const { loading, run } = useAsync()
@@ -242,10 +258,6 @@ const notes = computed(() => [
   ['态度', state.value.attitude], ['关键词', Array.isArray(state.value.keywords) ? state.value.keywords.join('、') : state.value.keywords],
   ['近况', state.value.recent_note],
 ])
-const shortcuts = [
-  ['watch', '沉浸陪伴（一起看 / 玩）'], ['moments', '空间动态'], ['main-arcs', '主线与世界底账'],
-  ['proactive', '主动消息与阅读'], ['image-gen', '生图工坊'],
-]
 function renderFailures(row) {
   return row.failures > 0 ? h(NTag, { type: 'error', size: 'small' }, () => String(row.failures)) : 0
 }
@@ -282,8 +294,7 @@ async function openConsole() {
     <div class="page-head">
       <h2>{{ daily ? '今日总览' : '运行与运维总览' }}</h2>
       <div class="head-actions">
-        <a v-if="daily" class="soft-link" href="/companion" target="_blank" rel="noopener">打开伴侣聊天 <NavIcon name="external" :size="16" /></a>
-        <template v-else>
+        <template v-if="!daily">
           <n-button size="small" @click="openConsole"><NavIcon name="logs" :size="16" />打开 PowerShell 日志</n-button>
           <n-button size="small" type="error" secondary :disabled="shuttingDown" @click="shutdownBot">{{ shuttingDown ? '正在关闭…' : '关闭程序' }}</n-button>
         </template>
@@ -296,53 +307,36 @@ async function openConsole() {
     </n-alert>
 
     <template v-if="daily">
-      <section class="overview-lead">
-        <div class="snapshot">
-          <div class="snapshot-copy">
-            <div class="snapshot-top">
-              <span class="snapshot-label" :class="{ resting: status.sleeping || !online }"><i />{{ presence }}</span>
-              <time>{{ status.now?.match(/\d\d:\d\d/)?.[0] }}</time>
-            </div>
-            <h3>{{ state.activity || (status.sleeping ? '休息中' : '若叶睦') }}</h3>
-            <div class="snapshot-meta">
-              <span v-for="[icon, label, value] in meta" :key="icon" :title="label"><NavIcon :name="icon" :size="16" />{{ value }}</span>
-            </div>
-            <p v-if="state.recent_note || state.attitude" class="clamp-2">{{ state.recent_note || state.attitude }}</p>
+      <section class="snapshot">
+        <div class="snapshot-copy">
+          <div class="snapshot-top">
+            <span class="snapshot-label" :class="{ resting: status.sleeping || !online }"><i />{{ presence }}</span>
+            <time>{{ status.now?.match(/\d\d:\d\d/)?.[0] }}</time>
           </div>
-          <div class="portrait-frame">
-            <svg viewBox="0 0 260 240" fill="none" aria-hidden="true">
-              <g stroke="currentColor" stroke-width="1.2">
-                <circle cx="130" cy="120" r="95" opacity=".5" />
-                <circle cx="130" cy="120" r="111" opacity=".25" stroke-dasharray="2 5" />
-                <path d="M100 225Q19 204 20 115M19 141Q-2 124 8 104Q23 117 19 141M26 164Q20 140 39 128Q41 151 26 164M43 192Q14 184 9 165Q34 171 43 192M63 208Q43 187 54 168Q70 186 63 208M84 220Q53 232 36 216Q55 207 84 220" fill="currentColor" fill-opacity=".16" />
-                <path d="M180 219Q246 182 240 110M232 168Q229 143 213 135Q210 155 232 168M212 193Q237 187 249 166Q225 166 212 193M191 213Q208 193 196 177Q180 189 191 213" fill="currentColor" fill-opacity=".2" />
-              </g>
-              <path fill="var(--amber)" d="M53 21q1 11 10 12-9 1-10 12-1-11-10-12 9-1 10-12M217 38q2 16 14 17-12 1-14 17-2-16-14-17 12-1 14-17M233 26l2 6 5 2-5 2-2 6-2-6-5-2 5-2z" />
-            </svg>
-            <img :src="portrait" alt="若叶睦" />
+          <h3>{{ state.activity || (status.sleeping ? '休息中' : '若叶睦') }}</h3>
+          <div class="snapshot-meta">
+            <span v-for="[icon, label, value] in meta" :key="icon" :title="label"><NavIcon :name="icon" :size="16" />{{ value }}</span>
           </div>
-          <div class="snapshot-actions">
-            <a href="/companion" target="_blank" rel="noopener">打开伴侣聊天<NavIcon name="external" :size="16" /></a>
-            <a href="#watch">进入陪伴模式</a>
-            <a href="#state">查看详细状态<NavIcon name="arrow-right" :size="16" /></a>
-          </div>
+          <p v-if="state.recent_note || state.attitude" class="clamp-2">{{ state.recent_note || state.attitude }}</p>
         </div>
-        <div class="quick-panel">
-          <h3><NavIcon name="sparkles" />常用入口</h3>
-          <a v-for="[key, label] in shortcuts" :key="key" :href="'#' + key">
-            <NavIcon :name="key" />{{ label }}
-            <small v-if="key === 'watch' && status.watch?.enabled">运行中</small>
-            <NavIcon name="arrow-right" :size="16" />
-          </a>
+        <div class="portrait-frame">
+          <svg viewBox="0 0 260 240" fill="none" aria-hidden="true">
+            <g stroke="currentColor" stroke-width="1.2">
+              <circle cx="130" cy="120" r="95" opacity=".5" />
+              <circle cx="130" cy="120" r="111" opacity=".25" stroke-dasharray="2 5" />
+              <path d="M100 225Q19 204 20 115M19 141Q-2 124 8 104Q23 117 19 141M26 164Q20 140 39 128Q41 151 26 164M43 192Q14 184 9 165Q34 171 43 192M63 208Q43 187 54 168Q70 186 63 208M84 220Q53 232 36 216Q55 207 84 220" fill="currentColor" fill-opacity=".16" />
+              <path d="M180 219Q246 182 240 110M232 168Q229 143 213 135Q210 155 232 168M212 193Q237 187 249 166Q225 166 212 193M191 213Q208 193 196 177Q180 189 191 213" fill="currentColor" fill-opacity=".2" />
+            </g>
+            <path fill="var(--amber)" d="M53 21q1 11 10 12-9 1-10 12-1-11-10-12 9-1 10-12M217 38q2 16 14 17-12 1-14 17-2-16-14-17 12-1 14-17M233 26l2 6 5 2-5 2-2 6-2-6-5-2 5-2z" />
+          </svg>
+          <img :src="portrait" alt="若叶睦" />
+        </div>
+        <div class="snapshot-actions">
+          <a href="/companion" target="_blank" rel="noopener">打开伴侣聊天<NavIcon name="external" :size="16" /></a>
+          <a href="#watch">进入陪伴模式</a>
+          <a href="#state">查看详细状态<NavIcon name="arrow-right" :size="16" /></a>
         </div>
       </section>
-
-      <nav class="daily-links" aria-label="生活与记忆">
-        <a v-for="[href, icon, label, hint] in dailyLinks" :key="href" :href="'#' + href">
-          <NavIcon :name="icon" :size="20" />
-          <span>{{ label }}<small>{{ hint }}</small></span>
-        </a>
-      </nav>
       <section class="pulse-grid" aria-label="此刻概况">
         <a href="#conversation">
           <h3><NavIcon name="conversation" />今日陪伴与互动</h3>
@@ -350,7 +344,7 @@ async function openConsole() {
           <span>已发 {{ sender.sent ?? '—' }} 条 · 对话 {{ pipeline.turns ?? '—' }} 轮</span>
         </a>
         <a href="#watch">
-          <h3><NavIcon name="watch" />陪伴模式与本机感知</h3>
+          <h3><NavIcon name="watch" />陪伴模式与感知</h3>
           <strong>{{ status.watch?.enabled ? (status.watch.activity === 'game' ? '已开启 · 一起玩' : '已开启 · 一起看') : '待机' }}</strong>
           <span>{{ captureSummary }}</span>
         </a>
@@ -365,6 +359,16 @@ async function openConsole() {
           <span>情景 {{ db.episodes ?? '—' }} · 事实 {{ db.facts ?? '—' }} · 固定 {{ db.pinned ?? '—' }}</span>
         </a>
       </section>
+      <div class="hub-grid">
+        <nav v-for="hub in hubs" :key="hub.title" :aria-label="hub.title">
+          <h3>{{ hub.title }}</h3>
+          <a v-for="[href, icon, label, hint] in hub.links" :key="href" :href="'#' + href">
+            <NavIcon :name="icon" :size="20" />
+            <span>{{ label }}<small>{{ hint }}</small></span>
+            <NavIcon name="arrow-right" :size="16" />
+          </a>
+        </nav>
+      </div>
     </template>
     <template v-else>
       <section class="ops-summary">
@@ -428,14 +432,17 @@ async function openConsole() {
         </n-card>
       </div>
     </template>
-    <div class="subheading">
-      <h3>{{ daily ? '日常快捷控制' : '服务、采录与底层资源控制' }}</h3>
-      <n-space v-if="!daily">
+    <button v-if="daily" class="control-toggle" :aria-expanded="controlsOpen" @click="controlsOpen = !controlsOpen">
+      日常快捷控制 <span>{{ controlsOpen ? '收起 −' : '展开 ＋' }}</span>
+    </button>
+    <div v-else class="subheading">
+      <h3>服务、采录与底层资源控制</h3>
+      <n-space>
         <a href="/companion" target="_blank" rel="noopener">伴侣窗口与手机配对 <NavIcon name="external" :size="16" /></a>
         <a href="#config">所有设置 <NavIcon name="arrow-right" :size="16" /></a>
       </n-space>
     </div>
-    <section :class="daily ? 'companion-controls' : 'control-grid'">
+    <section v-if="!daily || controlsOpen" :class="daily ? 'companion-controls' : 'control-grid'">
       <n-card size="small" class="voice-control">
         <template #header><NavIcon name="voice" />桌宠与角色语音</template>
         <div class="control-stack">
@@ -515,7 +522,7 @@ async function openConsole() {
           </template>
           <template v-else>
             <div class="setting-row">每日生活导演<n-switch size="small" aria-label="每日生活导演" :value="templatesEnabled" :disabled="!settings || loading" @update:value="toggleTemplates" /></div>
-            <div class="control-links"><a href="#watch">陪伴模式</a><a href="#life_templates">日程模板</a></div>
+            <div class="control-links"><a href="#life_templates">日程模板</a></div>
           </template>
         </div>
       </n-card>
@@ -635,11 +642,7 @@ async function openConsole() {
         </n-card>
       </template>
     </section>
-    <div v-if="daily" class="mode-callout">
-      <NavIcon name="ops" />底层运行参数、QQ 网关、内存/模型释放、云端备份校验与定时任务表已自动隐藏
-      <button @click="setWorkspaceMode('ops')">切换至开发者运维模式 <NavIcon name="arrow-right" :size="16" /></button>
-    </div>
-    <template v-else>
+    <template v-if="!daily">
       <n-card size="small" title="私人记忆库与存储健康" style="margin-bottom: 18px">
         <template #header-extra>
           <n-text depth="3" class="mono" style="font-size: 12px">
@@ -721,23 +724,20 @@ async function openConsole() {
 .dashboard { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .dashboard a { text-decoration: none; }
 .dashboard a:hover { color: var(--accent-hover); }
-.head-actions, .snapshot-top, .snapshot-meta, .snapshot-actions, .control-links, .mode-callout, .ops-summary,
-.soft-link, .snapshot-label, .snapshot-meta span, .snapshot-actions a, .quick-panel h3, .quick-panel a, .pulse-grid h3 {
+.head-actions, .snapshot-top, .snapshot-meta, .snapshot-actions, .control-links, .ops-summary,
+.snapshot-label, .snapshot-meta span, .snapshot-actions a, .hub-grid a, .pulse-grid h3 {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .head-actions, .snapshot-actions, .snapshot-meta { flex-wrap: wrap; }
 .head-actions :deep(.n-button__content) { gap: 6px; }
-.soft-link { font-size: 13px; font-weight: 600; background: var(--tint); padding: 6px 12px; border-radius: 9px; }
-.soft-link:hover { box-shadow: inset 0 0 0 1px var(--accent-line); }
-.overview-lead, .pulse-grid, .companion-controls, .stat-grid, .control-grid {
+.pulse-grid, .companion-controls, .stat-grid, .control-grid {
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.overview-lead { grid-template-columns: minmax(0, 2fr) minmax(285px, 1fr); }
-.snapshot, .quick-panel, .pulse-grid a, .ops-summary {
+.snapshot, .hub-grid nav, .pulse-grid a, .ops-summary {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -750,6 +750,7 @@ async function openConsole() {
   gap: 20px 0;
   align-content: center;
   overflow: hidden;
+  min-height: 278px;
   padding: 24px 0 24px clamp(18px, 2.1vw, 32px);
   background: linear-gradient(112deg, var(--tint), color-mix(in srgb, var(--tint) 56%, var(--surface)) 52%, var(--surface-warm));
   border-color: color-mix(in srgb, var(--accent-line) 52%, var(--line));
@@ -796,10 +797,10 @@ async function openConsole() {
   position: relative;
   align-self: center;
   justify-self: center;
-  width: 72%;
-  max-width: 174px;
+  width: 60%;
+  max-width: 156px;
   aspect-ratio: 1;
-  margin-right: 12%;
+  margin-right: 5%;
 }
 .portrait-frame img, .portrait-frame svg {
   position: absolute;
@@ -817,33 +818,31 @@ async function openConsole() {
 .snapshot-actions a:first-child { background: var(--accent); color: var(--paper); }
 .snapshot-actions a:nth-child(2) { background: var(--surface); border: 1px solid var(--line-strong); }
 .snapshot-actions a:hover { box-shadow: 0 0 0 1px var(--accent-line); }
-.quick-panel { padding: 17px 22px 12px; display: grid; grid-template-rows: auto repeat(5, minmax(38px, 1fr)); }
-.quick-panel h3 { margin: 0 0 8px; font-size: 16px; }
-.quick-panel h3 svg { color: var(--amber); }
-.quick-panel a { gap: 11px; font-size: 14px; color: var(--ink-soft); padding: 6px 0; }
-.quick-panel a + a { border-top: 1px solid var(--line); }
-.quick-panel a svg:first-child { color: var(--accent); }
-.quick-panel a svg:last-child { margin-left: auto; color: var(--muted); transition: transform .15s; }
-.quick-panel a:hover svg:last-child { transform: translateX(3px); color: var(--accent); }
-.quick-panel small { border-radius: 99px; padding: 2px 8px; color: var(--ok); background: var(--ok-soft); }
-.daily-links {
-  margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1px;
-  background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
 }
-.daily-links a {
-  display: flex; align-items: center; gap: 12px; background: var(--surface);
-  padding: 14px clamp(10px,1.2vw,20px); font-weight: 600; color: var(--ink); text-decoration: none;
-}
-.daily-links a:hover, .daily-links a:focus-visible { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
-.daily-links svg { color: var(--accent); flex-shrink: 0; }
-.daily-links small { display: block; margin-top: 2px; font-weight: 400; color: var(--muted); font-size: 12px; }
-@media (max-width: 1120px) { .daily-links { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-@media (max-width: 540px) {
-  .daily-links a { font-size: 14px; padding: 12px 10px; gap: 7px; }
-  .daily-links svg { display: none; }
+.hub-grid nav { padding: 20px; }
+.hub-grid h3 { margin: 0 0 10px; font: 650 19px/1.5 var(--display-font); }
+.hub-grid h3::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 10px 3px 0; transform: rotate(45deg); background: var(--amber); }
+.hub-grid a { padding: 11px 8px; gap: 12px; color: var(--ink); font-weight: 600; border-radius: 12px; }
+.hub-grid a:hover, .hub-grid a:focus-visible { background: var(--surface-soft); }
+.hub-grid a > svg:first-child { box-sizing: content-box; padding: 10px; color: var(--accent); background: var(--tint); border-radius: 12px; }
+.hub-grid nav:last-child a > svg:first-child { color: var(--warn); background: var(--warn-soft); }
+.hub-grid a > svg:last-child { margin-left: auto; color: var(--muted); }
+.hub-grid small { display: block; font-size: 12px; font-weight: 400; margin-top: 2px; color: var(--muted); }
+.control-toggle { border: 0; background: transparent; display: flex; justify-content: space-between; width: 100%; color: var(--accent); padding: 16px 4px; font-weight: 600; }
+.control-toggle:hover { color: var(--accent-hover); }
+.snapshot time { font-size: 16px; font-weight: 600; letter-spacing: .04em; }
+.snapshot-actions a { min-height: 42px; }
+.snapshot-actions a:first-child:hover { color: var(--paper); background: var(--accent-hover); }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .pulse-grid a:hover { transform: translateY(-3px); }
 }
 .pulse-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; }
-.pulse-grid a { padding: 16px 19px; color: var(--ink); transition: box-shadow .16s, border-color .16s; }
+.pulse-grid a { padding: 19px 20px; color: var(--ink); transition: transform .18s, box-shadow .16s, border-color .16s; }
 .pulse-grid h3 { margin: 0; font-size: 14px; font-weight: 550; }
 .pulse-grid h3 svg { color: var(--accent); }
 .pulse-grid a:nth-child(3) svg { color: var(--warn); }
@@ -866,13 +865,14 @@ async function openConsole() {
 .state-control dl { display: grid; grid-template-columns: repeat(2,minmax(0, 1fr)); gap: 9px 18px; margin: 0 0 12px; }
 .state-control dt { color: var(--muted); font-size: 12px; }
 .state-control dd { margin: 3px 0 0; font-size: 13px; line-height: 1.45; }
-.mode-callout { flex-wrap: wrap; margin-top: 16px; font-size: 13px; color: var(--muted); padding: 12px 16px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; }
-.mode-callout button, .ops-summary a { margin-left: auto; }
+.ops-summary a { margin-left: auto; }
 .ops-summary { padding: 14px 20px; gap: 16px; background: linear-gradient(110deg, var(--tint), var(--surface)); }
 .ops-summary img { width: 48px; border-radius: 50%; }
 .ops-summary span { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
 .ops-summary a { white-space: nowrap; font-size: 13px; }
-.stat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.stat-grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
+.stat-grid :deep(.n-card) { background: linear-gradient(155deg, var(--surface), var(--surface-soft)); }
+.stat-grid :deep(.n-statistic-value) { flex-wrap: wrap; }
 .stat-grid :deep(.n-statistic-value) { color: var(--accent); }
 .stat-grid .kv-line { font-size: 12.5px; }
 .control-grid { margin-bottom: 20px; grid-auto-flow: dense; }
@@ -880,18 +880,29 @@ async function openConsole() {
 .control-grid .capture-control .control-stack { gap: 10px; }
 .control-grid :deep(.n-space > div) { min-width: 0; max-width: 100%; }
 .control-grid .kv-line :deep(.n-select) { max-width: 100%; }
-@media (max-width: 1230px) and (min-width: 981px), (max-width: 960px) {
-  .stat-grid { grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr)); }
+@media (min-width: 769px) and (max-width: 1360px) {
+  .stat-grid { grid-template-columns: repeat(6, minmax(0,1fr)); }
+  .stat-grid > :deep(.n-card) { grid-column: span 2; }
+  .stat-grid > :deep(.n-card:nth-child(n+4)) { grid-column: span 3; }
+}
+@media (max-width: 768px) {
+  .stat-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .stat-grid > :deep(.n-card:first-child) { grid-column: 1 / -1; }
+}
+@media (max-width: 540px) {
+  .stat-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 1230px) and (min-width: 1025px), (max-width: 960px) {
+
   .control-grid, .companion-controls, .pulse-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .state-control { grid-column: 1 / -1; }
   .snapshot-actions { grid-column: 1 / -1; }
   .portrait-frame { grid-row: 1; }
-  .overview-lead { grid-template-columns: minmax(0, 1fr) 274px; }
 }
-@media (max-width: 760px) {
-  .overview-lead, .control-grid, .companion-controls { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 768px) {
+  .hub-grid, .control-grid, .companion-controls { grid-template-columns: minmax(0, 1fr); }
   .snapshot { padding: 20px; grid-template-columns: minmax(0, 1fr) 27%; gap: 15px 0; }
-  .portrait-frame { align-self: start; margin: 19px 0 0 20%; }
+  .portrait-frame { align-self: center; margin: 0; }
   .snapshot-actions a { padding: 7px 9px; font-size: 12px; gap: 4px; }
   .snapshot-actions { gap: 4px; }
   .pulse-grid { gap: 10px; }
@@ -902,18 +913,21 @@ async function openConsole() {
   .ops-summary { padding: 12px; gap: 10px; }
 }
 @media (max-width: 480px) {
-  .snapshot { padding: 17px 14px; }
-  .snapshot-copy { grid-column: 1 / -1; grid-row: 1; }
-  .snapshot-top, .snapshot h3 { max-width: 67%; }
-  .snapshot h3 { min-height: 56px; font-size: clamp(19px, 5.6vw, 24px); display: flex; align-items: center; margin: 7px 0 12px; }
-  .portrait-frame { margin: 6px 9px 0 0; width: 88%; }
+  .snapshot { padding: 20px 16px; grid-template-columns: minmax(0,1fr); text-align: center; gap: 14px; }
+  .portrait-frame { grid-area: 1 / 1; width: 94px; margin: 12px 0; }
+  .snapshot-top, .snapshot-meta { justify-content: center; }
+  .snapshot h3 { font-size: 22px; }
+  .snapshot-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .snapshot-actions a { justify-content: center; font-size: 13px; }
+  .snapshot-actions a:first-child { grid-column: 1 / -1; }
+  .hub-grid nav { padding: 16px; }
+  .ops-summary { flex-wrap: wrap; }
+  .ops-summary div { flex: 1; }
+  .button-pair { grid-template-columns: minmax(0,1fr); }
   .snapshot-meta { gap: 5px; }
   .snapshot-actions a { padding-inline: 7px; }
   .snapshot-meta span { font-size: 11.5px; padding: 3px 5px; gap: 3px; }
   .head-actions { gap: 6px; }
-  .head-actions a { padding-inline: 8px; }
-  .mode-callout { display: block; line-height: 1.8; }
-  .mode-callout button { display: block; margin: 6px 0 0; }
 }
 @media (max-width: 365px) {
   .pulse-grid { grid-template-columns: 1fr; }

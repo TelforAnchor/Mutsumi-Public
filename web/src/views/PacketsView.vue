@@ -251,7 +251,7 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
   <div class="page">
     <div class="page-head">
       <h2>记忆索引</h2>
-      <n-space align="center">
+      <n-space class="packet-filters" align="center">
         <n-input v-model:value="keyword" size="small" placeholder="搜索标题、经过或感受" clearable style="width: 240px" @keyup.enter="load" />
         <n-checkbox v-model:checked="showPinned" @update:checked="load">只看固定</n-checkbox>
         <n-select v-model:value="sortBy" :options="sortOptions" size="small" style="width:200px" @update:value="load" />
@@ -574,10 +574,15 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
 .episode-section p { margin: 5px 0 0; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
 .episode-experience { border-inline-start: 3px solid #86a98d; background: rgba(118, 159, 125, .09); padding: 12px 16px; border-radius: 3px 10px 10px 3px; }
 .review { padding: 10px 14px; margin: 12px 0; background: rgba(100, 145, 112, .08); border-radius: 10px; overflow-wrap: anywhere; }
-.review-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin: 12px 0; }
+.review-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 10px; margin: 12px 0; }
 .review-fields label { min-width: 0; font-size: 13px; }
 .review summary { cursor: pointer; font-weight: 500; }
 .review p { margin: 6px 0; }
 .review :deep(.n-button__content) { white-space: normal; text-align: left; }
 .packet-diagnostics summary { cursor: pointer; font-size: 13px; opacity: .75; }
+@media (max-width: 540px) {
+  .packet-filters { width: 100%; }
+  .packet-filters :deep(> div:first-child) { flex-basis: 100%; }
+  .packet-filters .n-input { width: 100% !important; }
+}
 </style>

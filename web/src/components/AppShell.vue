@@ -96,10 +96,9 @@ const clusters = [
 const tabLabels = { backups: '备份迁移', setup: '初始化', logs: '透视日志' }
 const companionLabels = { dashboard: '首页总览', life: '日程与生活', packets: '私人记忆', media: '影音与阅读', desktop: '桌宠与表达', adaptation: '人设与习惯' }
 const dailyGroups = [
-  { key: 'now', label: '对话与陪伴', items: ['dashboard', 'watch', 'conversation', 'state'] },
+  { key: 'now', label: '此时此刻', items: ['dashboard', 'watch', 'conversation', 'state'] },
   { key: 'story', label: '生活与关系', items: ['life', 'desk', 'proactive', 'adaptation', 'moments'] },
-  { key: 'create', label: '记忆与内容', items: ['packets', 'media'] },
-  { key: 'expression', label: '外观与表达', items: ['desktop', 'image-gen'] },
+  { key: 'create', label: '记忆与表达', items: ['packets', 'media', 'desktop', 'image-gen'] },
 ]
 const GROUPS = [
   { key: 'overview', label: '工作台', items: ['dashboard', 'state', 'conversation'] },
@@ -357,10 +356,7 @@ async function confirmGc() {
           </div>
         </div>
       </nav>
-      <button v-if="!ops" class="rail-companion" @click="switchMode('ops')">
-        <NavIcon name="ops" :size="16" />开发者运维模式<NavIcon name="arrow-right" :size="16" />
-      </button>
-      <a v-else href="/companion" target="_blank" rel="noopener" class="rail-companion">
+      <a href="/companion" target="_blank" rel="noopener" class="rail-companion">
         打开伴侣聊天<NavIcon name="external" :size="16" />
       </a>
       <div class="rail-footer" role="status"><i :class="connection.tone" />{{ connection.text }}<span v-if="connection.solo">· 仅伴侣</span></div>

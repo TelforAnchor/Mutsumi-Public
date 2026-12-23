@@ -490,8 +490,8 @@ onUnmounted(() => {
   color: white; background: color-mix(in srgb, var(--pine) 88%, transparent); border: 0; border-radius: 50%; cursor: pointer;
 }
 .moment {
-  display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 16px;
-  box-shadow: var(--card-shadow); background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 14px; padding: 20px;
+  box-shadow: var(--card-shadow); background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
 }
 .avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
 .avatar.placeholder { display: grid; place-items: center; background: var(--tint); color: var(--accent); font-weight: 650; }
@@ -523,7 +523,8 @@ onUnmounted(() => {
 @media (max-width: 900px) { .settings-grid { grid-template-columns: 1fr; } }
 @media (max-width: 540px) {
   .moments-view { padding-inline: 12px; }
-  .trigger-row { flex-wrap: wrap; }
+  .trigger-row, .composer-footer, .moment-head, .thread li, .reply-form { flex-wrap: wrap; }
+  .composer-footer .n-input { flex: 1 1 100%; max-width: none; }
   .trigger-row .n-input { min-width: 125px; }
   .moment { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; padding: 12px; }
   .avatar { width: 32px; height: 32px; }

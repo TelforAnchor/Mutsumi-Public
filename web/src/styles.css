@@ -47,13 +47,17 @@ body {
 }
 
 .page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
   padding: 20px 24px 48px;
   max-width: 1400px;
 }
 
 .page-head {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 18px;
@@ -161,4 +165,21 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
   gap: 14px;
+}
+
+.page-head > *, .page .n-space > *, .page .n-card-header__extra {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 768px) {
+  .n-modal-container .n-modal { width: 94vw; }
+  .page .n-card-header__extra, .page .n-card-header__main { flex-wrap: wrap; }
+  .page .n-button:not(.n-button--text-type, .n-button--circle-type) {
+    max-width: 100%;
+    min-height: 38px;
+    height: auto;
+    padding-block: 7px;
+  }
+  .page .n-button__content { white-space: normal; line-height: 1.45; }
+  .page .n-input, .page .n-select, .page .n-input-number { max-width: 100%; }
 }

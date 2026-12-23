@@ -882,6 +882,7 @@ onUnmounted(() => {
   }
 }
 @media (max-width: 480px) {
+  .care-view select, .contact-form button { min-height: 40px; }
   .routine-item { flex-wrap: wrap; gap: 8px; }
   .frequency-form .section-grid { grid-template-columns: minmax(0, 1fr); }
   .contact-form input[type='text'] { width: auto; flex: 1 1 115px; }
@@ -892,8 +893,9 @@ onUnmounted(() => {
 .care-view {
   margin: 14px 0;
   padding: 12px 16px;
-  border-left: 3px solid #749483;
-  background: rgba(116, 148, 131, .07);
+  border-left: 3px solid var(--accent-line);
+  border-radius: 0 14px 14px 0;
+  background: var(--surface-soft);
   overflow-wrap: anywhere;
 }
 .care-view h3 { margin: 0 0 8px; font-size: 16px; }

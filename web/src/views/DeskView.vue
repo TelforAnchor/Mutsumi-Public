@@ -252,20 +252,20 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
 .desk-query{margin:12px 0 2px;width:100%}
 .activity{font-size:20px;line-height:1.5;font-weight:600}
 .pace progress{display:block;width:100%;height:9px;margin:16px 0 4px;accent-color:var(--accent)}
-.daybook{padding:clamp(14px,2.4vw,32px);box-sizing:border-box;max-width:1280px;margin:auto;line-height:1.65;overflow-wrap:anywhere}
+.daybook{padding:24px var(--gutter);box-sizing:border-box;max-width:1280px;margin:auto;line-height:1.65;overflow-wrap:anywhere}
 header,form,nav,.level{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 header,.level{justify-content:space-between}
 .columns{display:grid;grid-template-columns:1.55fr 1fr;align-items:start;gap:16px}
-section{min-width:0;padding:20px;border:1px solid #829b8b44;background:var(--surface);border-radius:16px;margin-bottom:14px}
+section{min-width:0;padding:20px;box-shadow:var(--card-shadow);border:1px solid var(--line);background:var(--surface);border-radius:16px;margin-bottom:14px}
 h3{margin:0 0 14px}p,small{color:var(--ink-soft);font-size:14px;margin:8px 0}
 button,input,select{font:inherit;color:inherit;border:1px solid #829b8b66;background:var(--surface);border-radius:9px;padding:5px 10px;max-width:100%;box-sizing:border-box;accent-color:#38604e}
 button{cursor:pointer}button:hover,.primary{background:#345747;color:white}
 label{display:inline-flex;align-items:center;gap:5px;margin:5px 10px 8px 0}
-.pace strong{color:#38604e;background:#eef5e9;border-radius:12px;padding:3px 12px}
+.pace strong{color:var(--accent);background:var(--tint);border-radius:12px;padding:3px 12px}
 .pace summary{color:var(--accent);cursor:pointer}
 .pace label{flex-wrap:wrap;min-width:0}
 .pace section{max-height:500px;overflow:auto;overscroll-behavior:contain}
 .level{display:flex}input[type=number]{width:80px}
 #deskTitle{width:100%}article{border-top:1px solid #829b8b44;margin-top:16px;padding-top:12px}
-@media(max-width:850px){.desk-tabs a{padding:9px 11px;font-size:14px}.desk-next a{white-space:normal}.columns{grid-template-columns:1fr}section{padding:14px}}
+@media(max-width:850px){.desk-tabs a{padding:9px 11px;font-size:14px}.desk-next a{white-space:normal}.columns{grid-template-columns:1fr}section{padding:16px}label{max-width:100%;flex-wrap:wrap}button,select,input:not([type=checkbox]){min-height:40px}}
 </style>

@@ -51,28 +51,34 @@ public final class CompanionActivity extends Activity {
     static volatile boolean foregroundVisible = false;
     private static final int PICK_USER_AVATAR = 21, PICK_ASSISTANT_AVATAR = 22, PICK_MOMENT_IMAGES = 23;
     private static final int MAX_MOMENT_IMAGES = 9;
-    private static final int UNREAD_RED = Color.rgb(184, 100, 80);
-    private static final int BG_PAPER = 0xfffaf9f3;
-    private static final int BG_SURFACE = Color.rgb(255, 254, 250);
-    private static final int BG_SOFT = 0xfff2f5ee;
-    private static final int BG_TRACK = Color.rgb(228, 235, 224);
-    private static final int BG_USER = 0xffdce9d5;
-    private static final int STROKE_LINE = 0xffdce2d7;
-    private static final int STROKE_STRONG = 0xffc4d0be;
-    private static final int MOMENT_SOFT = 0xffeef3ec;
-    private static final int MOMENT_INK = 0xff3f5a47;
-    private static final int DANGER = 0xffa64632;
-    private static final int DANGER_SOFT = 0xfffcedea;
-    private static final int STROKE_USER = Color.rgb(193, 214, 184);
-    private static final int INK_PRIMARY = Color.rgb(33, 52, 43);
-    private static final int INK_SOFT = Color.rgb(54, 75, 64);
-    private static final int INK_MUTED = 0xff617267;
-    private static final int ACCENT_PINE = Color.rgb(49, 92, 69);
-    private static final int ACCENT_AMBER = Color.rgb(200, 154, 66);
-    private static final int AMBER_SOFT = Color.rgb(251, 242, 219);
-    private static final int AMBER_INK = Color.rgb(140, 99, 28);
-    private static final int TINT_SAGE = 0xffe4efe0;
-    private static final int RIPPLE_COLOR = Color.argb(38, 49, 92, 69);
+    private boolean darkTheme;
+    private int cPaper() { return darkTheme ? 0xff141b18 : 0xfffaf9f3; }
+    private int cSurface() { return darkTheme ? 0xff1c2521 : 0xfffffefa; }
+    private int cSoft() { return darkTheme ? 0xff222e28 : 0xfff2f5ee; }
+    private int cTrack() { return darkTheme ? 0xff1d2923 : 0xffe4ebe0; }
+    private int cUser() { return darkTheme ? 0xff243b2e : 0xffdce9d5; }
+    private int cUserStroke() { return darkTheme ? 0xff3a5a46 : 0xffc1d6b8; }
+    private int cStroke() { return darkTheme ? 0xff35463d : 0xffdce2d7; }
+    private int cStrokeStrong() { return darkTheme ? 0xff496354 : 0xffc4d0be; }
+    private int cInk() { return darkTheme ? 0xffe6ede5 : 0xff21342b; }
+    private int cInkSoft() { return darkTheme ? 0xffcad5ca : 0xff364b40; }
+    private int cMuted() { return darkTheme ? 0xffa3b6a8 : 0xff617267; }
+    private int cAccent() { return darkTheme ? 0xff9bc7a8 : 0xff315c45; }
+    private int cAccentInk() { return darkTheme ? 0xff122019 : 0xffffffff; }
+    private int cAmber() { return darkTheme ? 0xffdfb765 : 0xffc89a42; }
+    private int cTint() { return darkTheme ? 0xff293f32 : 0xffe4efe0; }
+    private int cAmberSoft() { return darkTheme ? 0xff403524 : 0xfffbf2db; }
+    private int cAmberInk() { return darkTheme ? 0xffdfb765 : 0xff8c631c; }
+    private int cDanger() { return darkTheme ? 0xffffaa99 : 0xffa64632; }
+    private int cDangerSoft() { return darkTheme ? 0xff462b27 : 0xfffcedea; }
+    private int cUnread() { return darkTheme ? 0xffff8876 : 0xffb86450; }
+    private int cMomentSoft() { return darkTheme ? 0xff222e28 : 0xffeef3ec; }
+    private int cMomentInk() { return darkTheme ? 0xffcad5ca : 0xff3f5a47; }
+    private int cRipple() { return darkTheme ? 0x329bc7a8 : 0x26315c45; }
+
+    private LinearLayout navRow;
+    private ScrollView drawer;
+    private Button plus, chatTab;
 
     Peer peer;
     TextView status, history;
@@ -109,7 +115,7 @@ public final class CompanionActivity extends Activity {
     boolean stickyBottom = true;
     FrameLayout avatarCard;
     Button allTab, remoteTab, togetherTab, momentsTab, sendBtn;
-    private View momentsUnread, chatDivider, chatComposer, chatSearchButton, chatModelButton;
+    private View momentsUnread, chatDivider, chatComposer, chatSearchButton;
     private ScrollView momentsScroll;
     private LinearLayout momentsFeed;
     private TextView momentsStatus;
@@ -159,9 +165,10 @@ public final class CompanionActivity extends Activity {
         GradientDrawable d = new GradientDrawable();
         if (mine) {
             d.setOrientation(GradientDrawable.Orientation.TL_BR);
-            d.setColors(new int[]{0xffe1eed9, 0xffd7e7cf});
-        } else d.setColor(BG_SURFACE);
-        d.setStroke(dp(1), mine ? STROKE_USER : STROKE_LINE);
+            if (darkTheme) d.setColor(cUser());
+            else d.setColors(new int[]{0xffe1eed9, 0xffd7e7cf});
+        } else d.setColor(cSurface());
+        d.setStroke(dp(1), mine ? cUserStroke() : cStroke());
         float big = dp(18), tail = dp(5);
         d.setCornerRadii(mine
                 ? new float[]{big, big, big, big, tail, tail, big, big}
@@ -172,7 +179,7 @@ public final class CompanionActivity extends Activity {
     Drawable interactiveBg(int fill, int stroke, int strokeDp, int radiusDp) {
         GradientDrawable content = roundedBg(fill, stroke, strokeDp, radiusDp);
         GradientDrawable mask = roundedBg(Color.WHITE, 0, 0, radiusDp);
-        return new RippleDrawable(ColorStateList.valueOf(RIPPLE_COLOR), content, mask);
+        return new RippleDrawable(ColorStateList.valueOf(cRipple()), content, mask);
     }
 
     Drawable loadIcon(String name, int sizeDp) {
@@ -212,6 +219,7 @@ public final class CompanionActivity extends Activity {
         button.setStateListAnimator(null);
         Drawable art = loadIcon(icon, iconDp);
         if (art != null) {
+            if (darkTheme) art.setTint(textColor);
             button.setCompoundDrawables(art, null, null, null);
             button.setCompoundDrawablePadding(dp(5));
         }
@@ -219,14 +227,35 @@ public final class CompanionActivity extends Activity {
         return button;
     }
 
+    private AlertDialog.Builder dialogBuilder() {
+        return new AlertDialog.Builder(this) {
+            @Override public AlertDialog create() {
+                AlertDialog dialog = super.create();
+                dialog.setOnShowListener(ignored -> {
+                    dialog.getWindow().setBackgroundDrawable(roundedBg(cSurface(), cStroke(), 1, 18));
+                    for (int id : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE,
+                            AlertDialog.BUTTON_NEUTRAL}) {
+                        Button action = dialog.getButton(id);
+                        if (action != null) action.setTextColor(cAccent());
+                    }
+                    TextView message = dialog.findViewById(android.R.id.message);
+                    if (message != null) message.setTextColor(cInkSoft());
+                });
+                return dialog;
+            }
+        };
+    }
+
     void styleSystemBars() {
         Window window = getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        window.setStatusBarColor(BG_PAPER);
-        window.setNavigationBarColor(BG_SURFACE);
+        window.setStatusBarColor(cPaper());
+        window.setNavigationBarColor(cSurface());
         View decor = window.getDecorView();
-        int flags = decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT >= 27) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 27) mask |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int flags = decor.getSystemUiVisibility() & ~mask;
+        if (!darkTheme) flags |= mask;
         decor.setSystemUiVisibility(flags);
     }
 
@@ -240,8 +269,6 @@ public final class CompanionActivity extends Activity {
         livePresence = !peer.pref.getBoolean("active", false) && !peer.pref.getBoolean("refreshOnConnect", false)
                 && ("remote".equals(presence) || "together".equals(presence)) ? presence : "";
         String destination = "together".equals(sendScene()) ? "面对面" : "线上";
-        String label = "all".equals(scene) ? destination + "发送" : "发送";
-        if (!label.contentEquals(sendBtn.getText())) sendBtn.setText(label);
         sendBtn.setContentDescription("发送到" + destination);
         if (encounterBar != null) {
             boolean face = "together".equals(sendScene());
@@ -257,11 +284,12 @@ public final class CompanionActivity extends Activity {
         styleSceneTab(remoteTab, !momentsVisible && "remote".equals(scene));
         styleSceneTab(togetherTab, !momentsVisible && "together".equals(scene));
         styleSceneTab(momentsTab, momentsVisible);
+        styleSceneTab(chatTab, !momentsVisible);
     }
 
     private void styleSceneTab(Button tab, boolean selected) {
-        tab.setBackground(interactiveBg(selected ? ACCENT_PINE : Color.TRANSPARENT, 0, 0, 18));
-        tab.setTextColor(selected ? Color.WHITE : INK_SOFT);
+        tab.setBackground(interactiveBg(selected ? cAccent() : Color.TRANSPARENT, 0, 0, 18));
+        tab.setTextColor(selected ? cAccentInk() : cInkSoft());
         tab.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
         tab.setSelected(selected);
         tab.setElevation(selected ? dp(2) : 0);
@@ -291,6 +319,8 @@ public final class CompanionActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         peer = new Peer(this);
+        darkTheme = peer.pref.getBoolean("darkTheme", false);
+        if (darkTheme) setTheme(android.R.style.Theme_Material_NoActionBar);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                 != PackageManager.PERMISSION_GRANTED && !peer.pref.getBoolean("askedNotifyPerm", false)) {
             peer.pref.edit().putBoolean("askedNotifyPerm", true).apply();
@@ -303,7 +333,7 @@ public final class CompanionActivity extends Activity {
 
         frame = new LinearLayout(this);
         frame.setOrientation(LinearLayout.VERTICAL);
-        frame.setBackgroundColor(BG_PAPER);
+        frame.setBackgroundColor(cPaper());
         frame.setOnApplyWindowInsetsListener((v, i) -> {
             v.setPadding(0, i.getSystemWindowInsetTop(), 0, i.getSystemWindowInsetBottom());
             return i;
@@ -313,7 +343,7 @@ public final class CompanionActivity extends Activity {
         // Top AppBar
         LinearLayout topShell = new LinearLayout(this);
         topShell.setOrientation(LinearLayout.VERTICAL);
-        topShell.setBackgroundColor(BG_SURFACE);
+        topShell.setBackgroundColor(cSurface());
         topShell.setElevation(dp(1));
         frame.addView(topShell, new LinearLayout.LayoutParams(-1, -2));
 
@@ -324,7 +354,7 @@ public final class CompanionActivity extends Activity {
         topShell.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout avatarWrap = new FrameLayout(this);
-        avatarWrap.setBackground(roundedBg(BG_SURFACE, 0x73c89a42, 2, 14));
+        avatarWrap.setBackground(roundedBg(cSurface(), cAmber(), 2, 14));
         avatarWrap.setElevation(dp(2));
         avatarWrap.setPadding(dp(2), dp(2), dp(2), dp(2));
         ImageView badge = new ImageView(this);
@@ -350,53 +380,50 @@ public final class CompanionActivity extends Activity {
         title.setLetterSpacing(.04f);
         title.setAutoSizeTextTypeUniformWithConfiguration(15, 22, 1, TypedValue.COMPLEX_UNIT_SP);
         title.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        title.setTextColor(INK_PRIMARY);
+        title.setTextColor(cInk());
         titleBox.addView(title);
         status = new TextView(this);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        status.setTextColor(INK_MUTED);
-        status.setMaxLines(2);
-        status.setPadding(dp(8), dp(2), dp(8), dp(2));
+        status.setTextColor(cMuted());
+        status.setSingleLine(true);
+        status.setPadding(0, dp(1), 0, 0);
         status.setGravity(Gravity.CENTER_VERTICAL);
         status.setEllipsize(TextUtils.TruncateAt.END);
         notice("打开「连接」扫码配对");
         titleBox.addView(status);
         header.addView(titleBox, new LinearLayout.LayoutParams(0, -2, 1));
 
-        Button linkBtn = makePillButton("连接", compact ? null : "tools", 16, BG_SURFACE, STROKE_LINE, INK_SOFT, 38, this::connectMenu);
-        LinearLayout.LayoutParams linkLp = new LinearLayout.LayoutParams(-2, -2);
-        linkLp.setMargins(0, 0, dp(6), 0);
-        header.addView(linkBtn, linkLp);
-        Button scheduleBtn = makePillButton("日程", null, 0, BG_SURFACE, STROKE_LINE, INK_SOFT, 38, this::schedule);
-        LinearLayout.LayoutParams scheduleLp = new LinearLayout.LayoutParams(-2, -2);
-        scheduleLp.setMargins(0, 0, dp(6), 0);
-        header.addView(scheduleBtn, scheduleLp);
-        Button consoleBtn = makePillButton("控制台", compact ? null : "settings", 16, BG_SURFACE, STROKE_LINE, INK_SOFT, 38, () -> openConsole("dashboard"));
-        header.addView(consoleBtn, new LinearLayout.LayoutParams(-2, -2));
-
-        for (Button control : new Button[]{linkBtn, scheduleBtn, consoleBtn}) {
-            control.setBackground(interactiveBg(BG_SURFACE, STROKE_LINE, 1, 10));
-            if (compact) control.setPadding(dp(7), dp(4), dp(7), dp(4));
+        chatSearchButton = makePillButton("搜索", null, 0, cSoft(), 0, cInkSoft(), 38, this::toggleSearchBar);
+        Button theme = makePillButton(darkTheme ? "日间" : "夜间", null, 0, cTint(), 0, cAccent(), 38, () -> {
+            peer.pref.edit().putBoolean("darkTheme", !darkTheme).apply();
+            recreate();
+        });
+        Button link = makePillButton("连接", null, 0, cSurface(), cStroke(), cInkSoft(), 38, this::connectMenu);
+        for (View control : new View[]{chatSearchButton, theme, link}) {
+            int pad = dp(compact ? 7 : 12);
+            control.setPadding(pad, 0, pad, 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMarginStart(dp(5));
+            header.addView(control, lp);
         }
 
-        // Segmented Scene Switcher + Live2D & Search
-        LinearLayout navRow = new LinearLayout(this);
+        navRow = new LinearLayout(this);
         navRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(-1, -2);
-        navRow.setBackgroundColor(BG_SOFT);
+        navRow.setBackgroundColor(cSoft());
         navRow.setPadding(dp(12), dp(8), dp(12), dp(8));
 
         LinearLayout switcher = new LinearLayout(this);
-        switcher.setBackground(roundedBg(BG_TRACK, 0xffd1dccb, 1, 22));
+        switcher.setBackground(roundedBg(cTrack(), cStroke(), 1, 22));
         switcher.setPadding(dp(3), dp(3), dp(3), dp(3));
-        allTab = makePillButton("对话", null, 0, ACCENT_PINE, 0, Color.WHITE, 36, () -> switchScene("all"));
-        remoteTab = makePillButton("线上", null, 0, Color.TRANSPARENT, 0, INK_SOFT, 36, () -> switchScene("remote"));
-        togetherTab = makePillButton("面对面", null, 0, Color.TRANSPARENT, 0, INK_SOFT, 36, () -> switchScene("together"));
-        momentsTab = makePillButton("空间", null, 0, Color.TRANSPARENT, 0, INK_SOFT, 36, () -> setMomentsVisible(true));
+        allTab = makePillButton("对话", null, 0, cAccent(), 0, cAccentInk(), 36, () -> switchScene("all"));
+        remoteTab = makePillButton("线上", null, 0, Color.TRANSPARENT, 0, cInkSoft(), 36, () -> switchScene("remote"));
+        togetherTab = makePillButton("面对面", null, 0, Color.TRANSPARENT, 0, cInkSoft(), 36, () -> switchScene("together"));
+        momentsTab = makePillButton("空间", null, 0, Color.TRANSPARENT, 0, cInkSoft(), 36, () -> setMomentsVisible(true));
         FrameLayout momentsTabFrame = new FrameLayout(this);
         momentsTabFrame.addView(momentsTab, new FrameLayout.LayoutParams(-1, -2));
         momentsUnread = new View(this);
-        momentsUnread.setBackground(roundedBg(UNREAD_RED, 0, 0, 3));
+        momentsUnread.setBackground(roundedBg(cUnread(), 0, 0, 3));
         momentsUnread.setVisibility(View.GONE);
         FrameLayout.LayoutParams unreadLp = new FrameLayout.LayoutParams(dp(6), dp(6), Gravity.TOP | Gravity.END);
         unreadLp.setMargins(0, dp(4), dp(5), 0);
@@ -409,19 +436,14 @@ public final class CompanionActivity extends Activity {
         switcher.addView(allTab, new LinearLayout.LayoutParams(0, -2, 1));
         switcher.addView(remoteTab, new LinearLayout.LayoutParams(0, -2, 1));
         switcher.addView(togetherTab, new LinearLayout.LayoutParams(0, -2, 1.35f));
-        switcher.addView(momentsTabFrame, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, -2, 1);
         swLp.setMargins(0, 0, dp(8), 0);
         navRow.addView(switcher, swLp);
 
-        Button live2dBtn = makePillButton("模型", compact ? null : "together", 16, BG_SURFACE, STROKE_LINE, INK_SOFT, 38, this::openLive2dMenu);
-        chatModelButton = live2dBtn;
+        Button live2dBtn = makePillButton("模型", compact ? null : "together", 16, cSurface(), cStroke(), cInkSoft(), 38, this::openLive2dMenu);
         LinearLayout.LayoutParams l2dLp = new LinearLayout.LayoutParams(-2, -2);
         l2dLp.setMargins(0, 0, dp(6), 0);
         navRow.addView(live2dBtn, l2dLp);
-        Button searchBtn = makePillButton("搜索", null, 0, BG_SURFACE, STROKE_LINE, INK_SOFT, 38, this::toggleSearchBar);
-        chatSearchButton = searchBtn;
-        navRow.addView(searchBtn, new LinearLayout.LayoutParams(-2, -2));
 
         // Collapsible Telegram-style Chat Search Bar
         searchBar = new LinearLayout(this);
@@ -430,14 +452,14 @@ public final class CompanionActivity extends Activity {
         searchBar.setPadding(dp(12), 0, dp(12), dp(8));
         searchInput = new EditText(this);
         searchInput.setHint("搜索当前对话");
-        searchInput.setHintTextColor(INK_MUTED);
-        searchInput.setTextColor(INK_PRIMARY);
+        searchInput.setHintTextColor(cMuted());
+        searchInput.setTextColor(cInk());
         searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         searchInput.setSingleLine(true);
         searchInput.setPadding(dp(12), dp(7), dp(12), dp(7));
-        searchInput.setBackground(roundedBg(BG_SURFACE, STROKE_STRONG, 1, 11));
+        searchInput.setBackground(roundedBg(cSurface(), cStrokeStrong(), 1, 11));
         searchInput.setOnFocusChangeListener((v, focused) -> v.setBackground(
-                roundedBg(BG_SURFACE, focused ? ACCENT_AMBER : STROKE_STRONG, focused ? 2 : 1, 11)));
+                roundedBg(cSurface(), focused ? cAmber() : cStrokeStrong(), focused ? 2 : 1, 11)));
         searchInput.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -453,12 +475,12 @@ public final class CompanionActivity extends Activity {
         searchBar.addView(searchInput, siLp);
         searchCountView = new TextView(this);
         searchCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        searchCountView.setTextColor(INK_MUTED);
+        searchCountView.setTextColor(cMuted());
         searchCountView.setPadding(0, 0, dp(6), 0);
         searchBar.addView(searchCountView, new LinearLayout.LayoutParams(-2, -2));
-        Button prevBtn = makePillButton("↑", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 32, () -> stepSearchMatch(-1));
-        Button nextBtn = makePillButton("↓", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 32, () -> stepSearchMatch(1));
-        Button cloudSearchBtn = makePillButton("全库", null, 0, TINT_SAGE, STROKE_USER, ACCENT_PINE, 32, this::searchCloudHistory);
+        Button prevBtn = makePillButton("↑", null, 0, cSoft(), cStroke(), cInkSoft(), 32, () -> stepSearchMatch(-1));
+        Button nextBtn = makePillButton("↓", null, 0, cSoft(), cStroke(), cInkSoft(), 32, () -> stepSearchMatch(1));
+        Button cloudSearchBtn = makePillButton("全库", null, 0, cTint(), cUserStroke(), cAccent(), 32, this::searchCloudHistory);
         LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-2, -2);
         sbLp.setMargins(0, 0, dp(4), 0);
         searchBar.addView(prevBtn, sbLp);
@@ -469,14 +491,14 @@ public final class CompanionActivity extends Activity {
 
         // Divider hairline
         View topLine = new View(this);
-        topLine.setBackgroundColor(STROKE_LINE);
+        topLine.setBackgroundColor(cStroke());
         frame.addView(topLine, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
 
         // Collapsible Server OTA Update Banner
         updateBanner = new TextView(this);
         updateBanner.setVisibility(View.GONE);
-        updateBanner.setBackgroundColor(AMBER_SOFT);
-        updateBanner.setTextColor(AMBER_INK);
+        updateBanner.setBackgroundColor(cAmberSoft());
+        updateBanner.setTextColor(cAmberInk());
         updateBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         updateBanner.setTypeface(null, Typeface.BOLD);
         updateBanner.setGravity(Gravity.CENTER);
@@ -519,95 +541,90 @@ public final class CompanionActivity extends Activity {
         // Docked Composer
         View botLine = new View(this);
         chatDivider = botLine;
-        botLine.setBackgroundColor(STROKE_LINE);
+        botLine.setBackgroundColor(cStroke());
         frame.addView(botLine, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
 
         LinearLayout composer = new LinearLayout(this);
         chatComposer = composer;
         composer.setOrientation(LinearLayout.VERTICAL);
-        composer.setBackground(roundedBg(BG_SURFACE, STROKE_STRONG, 1, 18));
-        composer.setElevation(dp(2));
-        composer.setPadding(dp(12), dp(8), dp(12), dp(10));
-        LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(-1, -2);
-        dockLp.setMargins(dp(12), dp(10), dp(12), dp(12));
-        frame.addView(composer, dockLp);
-
-        LinearLayout toolStrip = new LinearLayout(this);
-        toolStrip.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(-1, -2);
-        stripLp.setMargins(0, 0, 0, dp(8));
-        HorizontalScrollView toolsScroll = new HorizontalScrollView(this);
-        toolsScroll.setHorizontalScrollBarEnabled(false);
-        toolsScroll.addView(toolStrip);
-        composer.addView(toolsScroll, stripLp);
-
-        Button photoBtn = makePillButton("照片与合照", "photo", 16, BG_SOFT, STROKE_LINE, INK_SOFT, 34,
-                () -> startActivityForResult(new Intent(this, PhotoActivity.class), 12));
-        Button docBtn = makePillButton("发送文档", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34,
-                () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 13));
-        Button readingBtn = makePillButton("一起阅读", "records", 16, BG_SOFT, STROKE_LINE, INK_SOFT, 34,
-                () -> openReadingShelf(-1));
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, -2);
-        chipLp.setMargins(0, 0, dp(6), 0);
-        toolStrip.addView(photoBtn, chipLp);
-        voiceInput = makePillButton("语音", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, this::voiceDraft);
-        toolStrip.addView(voiceInput, new LinearLayout.LayoutParams(chipLp));
-        LinearLayout.LayoutParams docLp = new LinearLayout.LayoutParams(-2, -2);
-        docLp.setMargins(0, 0, dp(6), 0);
-        toolStrip.addView(makePillButton("音乐与视频", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34,
-                () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*","video/*"}), 14)),
-                new LinearLayout.LayoutParams(docLp));
-        toolStrip.addView(docBtn, docLp);
-        toolStrip.addView(readingBtn, new LinearLayout.LayoutParams(-2, -2));
-        toolStrip.addView(makePillButton("事务与提醒", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk?tab=tasks")), new LinearLayout.LayoutParams(chipLp));
-        toolStrip.addView(makePillButton("陪伴与播放", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("watch")), new LinearLayout.LayoutParams(chipLp));
-        toolStrip.addView(makePillButton("物品与环境", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk?tab=objects")), new LinearLayout.LayoutParams(chipLp));
-        toolStrip.addView(makePillButton("共同相册", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("desk?tab=album")), new LinearLayout.LayoutParams(chipLp));
-        toolStrip.addView(makePillButton("兴趣与进展", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("life?section=interests")), new LinearLayout.LayoutParams(chipLp));
-        toolStrip.addView(makePillButton("记忆核验", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> openConsole("packets")), new LinearLayout.LayoutParams(chipLp));
-        toolStrip.addView(makePillButton("手机闹钟", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 34, () -> dayClock.show(true)), new LinearLayout.LayoutParams(chipLp));
+        composer.setBackgroundColor(cSurface());
+        composer.setPadding(dp(10), dp(8), dp(10), dp(8));
+        frame.addView(composer, new LinearLayout.LayoutParams(-1, -2));
 
         outwardLine = new TextView(this);
         outwardLine.setTextSize(13);
-        outwardLine.setTextColor(INK_SOFT);
+        outwardLine.setTextColor(cInkSoft());
         outwardLine.setMaxLines(2);
-        composer.addView(outwardLine);
         encounterBar = new LinearLayout(this);
+        encounterBar.setVisibility(View.GONE);
+        encounterBar.setOrientation(LinearLayout.VERTICAL);
+        encounterBar.setBackground(roundedBg(cTint(), 0, 0, 15));
+        encounterBar.setPadding(dp(6), dp(5), dp(6), dp(5));
+        outwardLine.setPadding(dp(6), 0, dp(6), dp(4));
+        encounterBar.addView(outwardLine);
+        LinearLayout actions = new LinearLayout(this);
+        encounterBar.addView(actions);
         String[] labels = {"动作", "观察", "位置", "内心"};
         for (String label : labels) {
-            encounterBar.addView(makePillButton(label, null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 32,
+            actions.addView(makePillButton(label, null, 0, cSoft(), cStroke(), cInkSoft(), 32,
                     () -> encounterDialog(label)), new LinearLayout.LayoutParams(0,dp(34),1));
         }
-        composer.addView(encounterBar, new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(-1, -2);
+        strip.bottomMargin = dp(6);
+        composer.addView(encounterBar, strip);
         quotePreview = composerPreview(composer);
         picturePreview = composerPreview(composer);
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setGravity(Gravity.BOTTOM);
         composer.addView(inputRow, new LinearLayout.LayoutParams(-1, -2));
-
+        voiceInput = makePillButton("语音", null, 0, cSoft(), 0, cAccent(), 44, this::voiceDraft);
+        inputRow.addView(voiceInput);
         draft = new EditText(this);
         draft.setHint("说点什么…");
-        draft.setHintTextColor(INK_MUTED);
-        draft.setTextColor(INK_PRIMARY);
+        draft.setHintTextColor(cMuted());
+        draft.setTextColor(cInk());
         draft.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         draft.setMaxLines(4);
         draft.setMinHeight(dp(44));
-        draft.setPadding(dp(4), dp(8), dp(4), dp(8));
-        draft.setBackground(null);
-        draft.setOnFocusChangeListener((v, focused) -> composer.setBackground(
-                roundedBg(BG_SURFACE, focused ? ACCENT_PINE : STROKE_STRONG, 1, 18)));
+        draft.setPadding(dp(12), dp(8), dp(12), dp(8));
+        draft.setBackground(roundedBg(cSoft(), cStroke(), 1, 20));
+        draft.setOnFocusChangeListener((v, focused) -> {
+            if (focused) setDrawer(false);
+            v.setBackground(roundedBg(cSoft(), focused ? cAccent() : cStroke(), 1, 20));
+        });
         LinearLayout.LayoutParams draftLp = new LinearLayout.LayoutParams(0, -2, 1);
-        draftLp.setMargins(0, 0, dp(8), 0);
+        draftLp.setMargins(dp(6), 0, dp(6), 0);
         inputRow.addView(draft, draftLp);
 
-        sendBtn = makePillButton("发送", "send", 17, ACCENT_PINE, 0, Color.WHITE, 44, this::sendDraft);
+        plus = makePillButton("＋", null, 0, cSoft(), 0, cAccent(), 44,
+                () -> setDrawer(drawer.getVisibility() != View.VISIBLE));
+        plus.setTextSize(20);
+        plus.setPadding(0, 0, 0, 0);
+        plus.setContentDescription("展开附件");
+        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        plusLp.setMarginEnd(dp(6));
+        inputRow.addView(plus, plusLp);
+        sendBtn = makePillButton("发送", null, 0, cAccent(), 0, cAccentInk(), 44, this::sendDraft);
         sendBtn.setTypeface(null, Typeface.BOLD);
         sendBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         sendBtn.setElevation(dp(2));
         inputRow.addView(sendBtn, new LinearLayout.LayoutParams(-2, -2));
+        buildDrawer(composer);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(cStroke());
+        frame.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setBackgroundColor(cSurface());
+        bottom.setPadding(dp(8), 0, dp(8), 0);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        chatTab = makePillButton("对话", null, 0, 0, 0, cInkSoft(), 36, () -> setMomentsVisible(false));
+        Button life = makePillButton("生活", null, 0, 0, 0, cInkSoft(), 36, this::schedule);
+        Button console = makePillButton("控制台", null, 0, 0, 0, cInkSoft(), 36, () -> openConsole("dashboard"));
+        for (View item : new View[]{chatTab, momentsTabFrame, life, console}) {
+            bottom.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        frame.addView(bottom, new LinearLayout.LayoutParams(-1, dp(56)));
 
         if (state != null) {
             draft.setText(state.getString("draft", ""));
@@ -644,7 +661,7 @@ public final class CompanionActivity extends Activity {
         int inset = Math.max(12, (getResources().getConfiguration().screenWidthDp - 680) / 2);
         LinearLayout content = readingColumn(inset, 12);
         momentsScroll = readingScroll(content);
-        momentsScroll.setBackgroundColor(0xfff6f4ee);
+        momentsScroll.setBackgroundColor(cPaper());
         momentsScroll.setVisibility(View.GONE);
         frame.addView(momentsScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         momentsScroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> picturesNeedRefresh = true);
@@ -652,17 +669,17 @@ public final class CompanionActivity extends Activity {
 
         LinearLayout cover = readingColumn(20, 18);
         GradientDrawable wash = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xffe0ebdd, MOMENT_SOFT, 0xfff8f2e4});
+                new int[]{cTint(), cMomentSoft(), cAmberSoft()});
         wash.setCornerRadius(dp(16));
-        wash.setStroke(dp(1), STROKE_LINE);
+        wash.setStroke(dp(1), cStroke());
         cover.setBackground(wash);
-        addReadingText(cover, "空间动态", 22, MOMENT_INK, true, false, 0);
+        addReadingText(cover, "空间动态", 22, cMomentInk(), true, false, 0);
         LinearLayout faces = momentRow(cover, 8);
         for (String role : new String[]{"assistant", "user"}) {
             faces.addView(new ChatAvatar(role, 20, momentCoverAvatars), new LinearLayout.LayoutParams(dp(40), dp(40)));
             TextView name = new TextView(this);
             name.setText(momentName(role));
-            name.setTextColor(INK_SOFT);
+            name.setTextColor(cInkSoft());
             name.setTextSize(13);
             name.setPadding(dp(6), 0, dp(14), 0);
             faces.addView(name);
@@ -671,7 +688,7 @@ public final class CompanionActivity extends Activity {
         addMomentButton(actions, "发动态", true, v -> openMomentComposer());
         addMomentButton(actions, "刷新", false, v -> refreshMoments(true));
         content.addView(cover);
-        momentsStatus = addReadingText(content, "", 13, INK_MUTED, false, false, 8);
+        momentsStatus = addReadingText(content, "", 13, cMuted(), false, false, 8);
         momentsStatus.setVisibility(View.GONE);
         momentsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         momentsFeed = readingColumn(0, 0);
@@ -688,8 +705,8 @@ public final class CompanionActivity extends Activity {
     }
 
     private Button addMomentButton(LinearLayout row, String label, boolean primary, View.OnClickListener action) {
-        Button button = makePillButton(label, null, 0, primary ? ACCENT_PINE : BG_SOFT,
-                primary ? 0 : STROKE_LINE, primary ? Color.WHITE : ACCENT_PINE, 36, action);
+        Button button = makePillButton(label, null, 0, primary ? cAccent() : cSoft(),
+                primary ? 0 : cStroke(), primary ? cAccentInk() : cAccent(), 36, action);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMarginEnd(dp(6));
         row.addView(button, lp);
@@ -704,10 +721,11 @@ public final class CompanionActivity extends Activity {
         if (show != momentsVisible) {
             momentsVisible = show;
             int chatVisibility = show ? View.GONE : View.VISIBLE;
-            for (View view : new View[]{scroll, chatDivider, chatComposer, chatSearchButton, chatModelButton}) {
+            for (View view : new View[]{scroll, chatDivider, chatComposer, chatSearchButton, navRow}) {
                 view.setVisibility(chatVisibility);
             }
             if (show) {
+                setDrawer(false);
                 searchVisibleBeforeMoments = searchBar.getVisibility() == View.VISIBLE;
                 searchBar.setVisibility(View.GONE);
                 ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
@@ -800,7 +818,7 @@ public final class CompanionActivity extends Activity {
             if (post != null) addMomentPost(post);
         }
         if (items.length() == 0) {
-            TextView empty = addReadingText(momentsFeed, "空间还没有动态，发一条或等小睦分享日常吧。", 14, INK_MUTED, false, false, 28);
+            TextView empty = addReadingText(momentsFeed, "空间还没有动态，发一条或等小睦分享日常吧。", 14, cMuted(), false, false, 28);
             empty.setGravity(Gravity.CENTER);
         }
         momentsScroll.post(() -> { if (!closed) momentsScroll.scrollTo(0, scrollY); });
@@ -810,7 +828,8 @@ public final class CompanionActivity extends Activity {
     private void addMomentPost(JSONObject post) {
         long postId = post.optLong("id");
         LinearLayout card = readingColumn(16, 16);
-        card.setBackground(roundedBg(BG_SURFACE, STROKE_LINE, 1, 16));
+        card.setBackground(roundedBg(cSurface(), cStroke(), 1, 20));
+        card.setElevation(dp(1));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
         cardLp.topMargin = dp(12);
         momentsFeed.addView(card, cardLp);
@@ -820,10 +839,10 @@ public final class CompanionActivity extends Activity {
         heading.addView(new ChatAvatar(role, 20, momentFeedAvatars), new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout byline = readingColumn(9, 0);
         heading.addView(byline, new LinearLayout.LayoutParams(0, -2, 1));
-        addReadingText(byline, momentName(role), 15, MOMENT_INK, true, false, 0);
+        addReadingText(byline, momentName(role), 15, cMomentInk(), true, false, 0);
         long createdAt = post.optLong("created_at");
         String time = formatDayDivider(createdAt) + " " + new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(createdAt * 1000));
-        addReadingText(byline, time, 12, INK_MUTED, false, false, 1);
+        addReadingText(byline, time, 12, cMuted(), false, false, 1);
         addMomentButton(heading, "删除", false, v -> confirmMomentDelete("删除这条动态？", () -> peer.deleteMomentPost(postId)));
 
         String mood = post.optString("mood"), location = post.optString("location");
@@ -834,9 +853,9 @@ public final class CompanionActivity extends Activity {
                 TextView tag = new TextView(this);
                 tag.setText(value);
                 tag.setTextSize(12);
-                tag.setTextColor(INK_MUTED);
+                tag.setTextColor(cMuted());
                 tag.setPadding(dp(8), dp(2), dp(8), dp(2));
-                tag.setBackground(roundedBg(MOMENT_SOFT, 0, 0, 12));
+                tag.setBackground(roundedBg(cMomentSoft(), 0, 0, 12));
                 if (!mood.isEmpty() && !location.isEmpty()) {
                     tag.setMaxWidth(Math.min(dp(300), (getResources().getDisplayMetrics().widthPixels - dp(64)) / 2));
                 }
@@ -846,16 +865,16 @@ public final class CompanionActivity extends Activity {
             }
         }
         String text = post.optString("text");
-        if (!text.isEmpty()) addReadingText(card, text, 15, INK_PRIMARY, false, false, 10);
+        if (!text.isEmpty()) addReadingText(card, text, 15, cInk(), false, false, 10);
 
         long readingId = post.optLong("reading_id", 0);
         String title = post.optString("reading_title"), url = post.optString("reading_url");
         if (readingId > 0 || !title.isEmpty() || !url.isEmpty()) {
             String label = title.isEmpty() ? "📖 阅读原文" : "📖 《" + title + "》";
             android.net.Uri uri = android.net.Uri.parse(url);
-            TextView chip = addReadingText(card, label, 13, ACCENT_PINE, true, false, 8);
+            TextView chip = addReadingText(card, label, 13, cAccent(), true, false, 8);
             chip.setPadding(dp(9), dp(6), dp(9), dp(6));
-            chip.setBackground(roundedBg(MOMENT_SOFT, STROKE_LINE, 1, 8));
+            chip.setBackground(roundedBg(cMomentSoft(), cStroke(), 1, 8));
             if (readingId > 0) chip.setOnClickListener(v -> openReadingShelf(readingId));
             else if ("https".equalsIgnoreCase(uri.getScheme()) && !TextUtils.isEmpty(uri.getHost())) {
                 chip.setOnClickListener(v -> openReadingLink(uri));
@@ -878,8 +897,8 @@ public final class CompanionActivity extends Activity {
         });
         like.setSelected(liked);
         if (liked) {
-            like.setBackground(interactiveBg(DANGER_SOFT, STROKE_LINE, 1, 18));
-            like.setTextColor(DANGER);
+            like.setBackground(interactiveBg(cDangerSoft(), cStroke(), 1, 18));
+            like.setTextColor(cDanger());
         }
         addMomentButton(actions, "评论", false, v -> openMomentComment(postId, null));
         addMomentDiscussion(card, postId, names, post.optJSONArray("comments"));
@@ -916,15 +935,15 @@ public final class CompanionActivity extends Activity {
     private void addMomentDiscussion(LinearLayout card, long postId, ArrayList<String> names, JSONArray comments) {
         if (names.isEmpty() && (comments == null || comments.length() == 0)) return;
         LinearLayout footer = readingColumn(10, 6);
-        footer.setBackground(roundedBg(MOMENT_SOFT, 0, 0, 10));
+        footer.setBackground(roundedBg(cMomentSoft(), 0, 0, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
         card.addView(footer, lp);
         if (!names.isEmpty()) {
-            addReadingText(footer, "♥ " + TextUtils.join("、", names), 13, MOMENT_INK, true, false, 0);
+            addReadingText(footer, "♥ " + TextUtils.join("、", names), 13, cMomentInk(), true, false, 0);
             if (comments != null && comments.length() > 0) {
                 View rule = new View(this);
-                rule.setBackgroundColor(STROKE_LINE);
+                rule.setBackgroundColor(cStroke());
                 LinearLayout.LayoutParams divider = new LinearLayout.LayoutParams(-1, dp(1));
                 divider.topMargin = dp(5);
                 footer.addView(rule, divider);
@@ -937,10 +956,10 @@ public final class CompanionActivity extends Activity {
             String recipient = comment.optString("reply_to_author");
             String author = momentName(comment.optString("author"));
             String prefix = author + (recipient.isEmpty() ? "" : " 回复 " + momentName(recipient)) + "：";
-            TextView row = addReadingText(footer, prefix + comment.optString("text"), 14, INK_SOFT, false, false, 1);
+            TextView row = addReadingText(footer, prefix + comment.optString("text"), 14, cInkSoft(), false, false, 1);
             android.text.SpannableString line = new android.text.SpannableString(row.getText());
             line.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, prefix.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            line.setSpan(new android.text.style.ForegroundColorSpan(MOMENT_INK), 0, prefix.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            line.setSpan(new android.text.style.ForegroundColorSpan(cMomentInk()), 0, prefix.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             row.setText(line);
             row.setPadding(0, dp(5), 0, dp(5));
             row.setOnClickListener(v -> openMomentComment(postId, comment));
@@ -954,7 +973,7 @@ public final class CompanionActivity extends Activity {
     private interface MomentWork { void run() throws Exception; }
 
     private void confirmMomentDelete(String title, MomentWork work) {
-        new AlertDialog.Builder(this).setMessage(title).setNegativeButton("取消", null)
+        dialogBuilder().setMessage(title).setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) -> runMomentChange(work, () -> {})).show();
     }
 
@@ -980,11 +999,11 @@ public final class CompanionActivity extends Activity {
     private EditText momentField(String hint, int limit, boolean multiline) {
         EditText field = new EditText(this);
         field.setHint(hint);
-        field.setTextColor(INK_PRIMARY);
-        field.setHintTextColor(INK_MUTED);
+        field.setTextColor(cInk());
+        field.setHintTextColor(cMuted());
         field.setTextSize(15);
         field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(limit)});
-        field.setBackground(roundedBg(BG_SURFACE, STROKE_LINE, 1, 10));
+        field.setBackground(roundedBg(cSurface(), cStroke(), 1, 10));
         field.setPadding(dp(10), dp(8), dp(10), dp(8));
         if (multiline) {
             field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -999,10 +1018,10 @@ public final class CompanionActivity extends Activity {
         LinearLayout content = readingColumn(16, 10);
         String replyName = reply == null ? "" : momentName(reply.optString("author"));
         if (reply != null) addReadingText(content, replyName + "：" + clipQuote(reply.optString("text"), 120),
-                13, INK_MUTED, false, false, 0);
+                13, cMuted(), false, false, 0);
         EditText input = momentField(reply == null ? "写评论…" : "回复 " + replyName + "…", 1000, true);
         content.addView(input);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(reply == null ? "评论" : "回复 " + replyName)
+        AlertDialog dialog = dialogBuilder().setTitle(reply == null ? "评论" : "回复 " + replyName)
                 .setView(content).setNegativeButton("取消", null).setPositiveButton("发送", null).create();
         dialog.show();
         Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -1075,7 +1094,7 @@ public final class CompanionActivity extends Activity {
                         .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 startActivityForResult(select, PICK_MOMENT_IMAGES);
             });
-            dialog = new AlertDialog.Builder(CompanionActivity.this).setTitle("发动态").setView(readingScroll(content))
+            dialog = dialogBuilder().setTitle("发动态").setView(readingScroll(content))
                     .setNegativeButton("取消", null).setPositiveButton("发布", null).create();
             dialog.setOnDismissListener(value -> { if (momentComposer == this) momentComposer = null; });
         }
@@ -1127,7 +1146,7 @@ public final class CompanionActivity extends Activity {
             previews.removeAllViews();
             for (MomentImage image : images) {
                 FrameLayout tile = new FrameLayout(CompanionActivity.this);
-                tile.setBackground(roundedBg(BG_SOFT, STROKE_LINE, 1, 8));
+                tile.setBackground(roundedBg(cSoft(), cStroke(), 1, 8));
                 tile.setClipToOutline(true);
                 ImageView preview = new ImageView(CompanionActivity.this);
                 preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1135,9 +1154,9 @@ public final class CompanionActivity extends Activity {
                 tile.addView(preview, new FrameLayout.LayoutParams(-1, -1));
                 TextView remove = new TextView(CompanionActivity.this);
                 remove.setText("×");
-                remove.setTextColor(INK_PRIMARY);
+                remove.setTextColor(cInk());
                 remove.setGravity(Gravity.CENTER);
-                remove.setBackground(roundedBg(BG_SURFACE, 0, 0, 10));
+                remove.setBackground(roundedBg(cSurface(), 0, 0, 10));
                 tile.addView(remove, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.END));
                 tile.setContentDescription("移除此图片");
                 tile.setOnClickListener(v -> {
@@ -1211,7 +1230,7 @@ public final class CompanionActivity extends Activity {
         if ("位置".equals(label)) {
             String[] choices = {"去找她","坐到身旁","暂时离开","回到身边","已分开","叫醒她"};
             String[] keys = {"visit","near","away","back","leave","wake"};
-            new AlertDialog.Builder(this).setTitle("主世界 · 位置与互动")
+            dialogBuilder().setTitle("主世界 · 位置与互动")
                     .setItems(choices, (d,i) -> submitEncounter(keys[i],choices[i])).show();
             return;
         }
@@ -1220,13 +1239,95 @@ public final class CompanionActivity extends Activity {
         entry.setHint(thought ? "只留在当前页面，不发送" : observe ? "留空看看此刻的她" : "递给她一杯水，或（递过水）喝一点？");
         if (thought) entry.setText(privateThought);
         entry.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(600)});
-        new AlertDialog.Builder(this).setTitle(label).setView(entry).setNegativeButton("取消",null)
+        dialogBuilder().setTitle(label).setView(entry).setNegativeButton("取消",null)
                 .setPositiveButton(thought ? "仅本页保留" : label, (d,i) -> {
                     String value = entry.getText().toString().trim();
                     if (thought) { privateThought = value; return; }
                     if (observe) submitEncounter("observe", value.isEmpty() ? "看看她" : value);
                     else if (!value.isEmpty()) submitEncounter("action", value);
                 }).show();
+    }
+
+    private void addShortcut(LinearLayout row, String label, Runnable action) {
+        Button button = makePillButton(label, null, 0, cSoft(), 0, cAccent(), 40, action);
+        button.setPadding(dp(2), 0, dp(2), 0);
+        button.setSingleLine(true);
+        button.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, TypedValue.COMPLEX_UNIT_SP);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1);
+        lp.setMargins(dp(2), 0, dp(2), 0);
+        row.addView(button, lp);
+    }
+
+    private void buildDrawer(LinearLayout composer) {
+        LinearLayout grid = readingColumn(0, 0);
+        drawer = readingScroll(grid);
+        drawer.setBackgroundColor(cSurface());
+        drawer.setVisibility(View.GONE);
+        int height = Math.min(276, getResources().getConfiguration().screenHeightDp / 3);
+        composer.addView(drawer, new LinearLayout.LayoutParams(-1, dp(height)));
+
+        addReadingText(grid, "发送与分享", 12, cMuted(), true, false, 8);
+        LinearLayout share = momentRow(grid, 4);
+        addTool(share, "照片与合照", "photo", () -> startActivityForResult(new Intent(this, PhotoActivity.class), 12));
+        addTool(share, "音乐与视频", "remote", () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*","video/*"}), 14));
+        addTool(share, "发送文档", "records", () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 13));
+        addTool(share, "一起阅读", "together", () -> openReadingShelf(-1));
+
+        addReadingText(grid, "日常与空间", 12, cMuted(), true, false, 8);
+        LinearLayout daily = momentRow(grid, 4);
+        addTool(daily, "事务与提醒", "records", () -> openConsole("desk?tab=tasks"));
+        addTool(daily, "陪伴与播放", "remote", () -> openConsole("watch"));
+        addTool(daily, "物品与环境", "tools", () -> openConsole("desk?tab=objects"));
+        addTool(daily, "共同相册", "photo", () -> openConsole("desk?tab=album"));
+        LinearLayout extra = momentRow(grid, 6);
+        addTool(extra, "兴趣与进展", "life", () -> openConsole("life?section=interests"));
+        addTool(extra, "记忆核验", "settings", () -> openConsole("packets"));
+        addTool(extra, "手机闹钟", "action", () -> dayClock.show(true));
+        addTool(extra, "Live2D 模型", "together", this::openLive2dMenu);
+    }
+
+    private void addTool(LinearLayout row, String label, String icon, Runnable action) {
+        Button tile = makePillButton(label, null, 0, cSoft(), 0, cInkSoft(), 64, () -> {
+            setDrawer(false);
+            action.run();
+        });
+        tile.setBackground(interactiveBg(cSoft(), cStroke(), 1, 14));
+        tile.setPadding(dp(2), dp(5), dp(2), dp(5));
+        Drawable art = loadIcon(icon, 24);
+        if (art != null && darkTheme) art.setTint(cAccent());
+        tile.setCompoundDrawables(null, art, null, null);
+        tile.setCompoundDrawablePadding(dp(4));
+        tile.setSingleLine(true);
+        tile.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(64), 1);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        row.addView(tile, lp);
+    }
+
+    private void setDrawer(boolean open) {
+        if (drawer == null || open == (drawer.getVisibility() == View.VISIBLE)) return;
+        drawer.setVisibility(open ? View.VISIBLE : View.GONE);
+        plus.setText(open ? "×" : "＋");
+        plus.setContentDescription(open ? "收起附件" : "展开附件");
+        plus.setBackground(interactiveBg(open ? cTint() : cSoft(), 0, 0, 22));
+        if (open) {
+            draft.clearFocus();
+            searchInput.clearFocus();
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(draft.getWindowToken(), 0);
+            drawer.scrollTo(0, 0);
+            drawer.setAlpha(0f);
+            drawer.setTranslationY(dp(12));
+            drawer.animate().alpha(1f).translationY(0).setDuration(160).start();
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (drawer.getVisibility() == View.VISIBLE) setDrawer(false);
+        else super.onBackPressed();
     }
 
     private void sendDraft() {
@@ -1239,6 +1340,7 @@ public final class CompanionActivity extends Activity {
             if (!stagedOriginal.isEmpty()) body.put("original", stagedOriginal);
             if (activeQuote != null) body.put("quote", activeQuote);
             peer.enqueueBody(body);
+            setDrawer(false);
             draft.setText("");
             stagePhoto("", "");
             stageQuote(null, false);
@@ -1248,11 +1350,11 @@ public final class CompanionActivity extends Activity {
     }
 
     private void showFailedMessage(String id, JSONObject body) {
-        new AlertDialog.Builder(this).setTitle("消息未发送")
+        dialogBuilder().setTitle("消息未发送")
                 .setMessage("可以将原消息复制到输入框修改。仍在本机的照片会一并带入。")
                 .setNegativeButton("关闭", null)
                 .setNeutralButton("移除", (dialog, which) -> {
-                    new AlertDialog.Builder(this).setMessage("移除这条未发送的消息？")
+                    dialogBuilder().setMessage("移除这条未发送的消息？")
                             .setNegativeButton("取消", null)
                             .setPositiveButton("移除", (confirm, button) -> {
                                 peer.discardSendFailed(id);
@@ -1281,7 +1383,7 @@ public final class CompanionActivity extends Activity {
     private LinearLayout composerPreview(LinearLayout composer) {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(roundedBg(BG_SOFT, STROKE_LINE, 1, 10));
+        bar.setBackground(roundedBg(cSoft(), cStroke(), 1, 10));
         bar.setPadding(dp(11), dp(5), dp(6), dp(5));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(6);
@@ -1292,11 +1394,11 @@ public final class CompanionActivity extends Activity {
 
     private void previewContents(LinearLayout bar, String title, String snippet, String clearLabel, Runnable clear) {
         LinearLayout lines = readingColumn(0, 0);
-        TextView label = addReadingText(lines, title, 12, ACCENT_PINE, true, false, 0);
+        TextView label = addReadingText(lines, title, 12, cAccent(), true, false, 0);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         if (!snippet.isEmpty()) {
-            TextView detail = addReadingText(lines, snippet, 12.5f, INK_MUTED, false, false, 1);
+            TextView detail = addReadingText(lines, snippet, 12.5f, cMuted(), false, false, 1);
             detail.setSingleLine(true);
             detail.setEllipsize(TextUtils.TruncateAt.END);
         }
@@ -1304,10 +1406,10 @@ public final class CompanionActivity extends Activity {
         TextView remove = new TextView(this);
         remove.setText("×");
         remove.setTextSize(18);
-        remove.setTextColor(INK_SOFT);
+        remove.setTextColor(cInkSoft());
         remove.setGravity(Gravity.CENTER);
         remove.setContentDescription(clearLabel);
-        remove.setBackground(interactiveBg(BG_SURFACE, STROKE_STRONG, 1, 14));
+        remove.setBackground(interactiveBg(cSurface(), cStrokeStrong(), 1, 14));
         remove.setOnClickListener(v -> clear.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(28), dp(28));
         lp.leftMargin = dp(8);
@@ -1324,7 +1426,7 @@ public final class CompanionActivity extends Activity {
         String key = stagedPicture;
         ImageView thumbnail = new ImageView(this);
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumbnail.setBackground(roundedBg(BG_TRACK, 0, 0, 7));
+        thumbnail.setBackground(roundedBg(cTrack(), 0, 0, 7));
         thumbnail.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
         lp.rightMargin = dp(8);
@@ -1405,14 +1507,14 @@ public final class CompanionActivity extends Activity {
         String notes = rel.optString("notes", "").trim();
         String msg = "将通过加密连接从你的云服务器下载 " + vName + "（约 " + sizeMb + " MB），下载后自动校验 SHA-256 并覆盖安装（保留全部本地数据）。"
                 + (notes.isEmpty() ? "" : "\n\n更新说明：\n" + notes);
-        new AlertDialog.Builder(this).setTitle("从服务器更新 App").setMessage(msg)
+        dialogBuilder().setTitle("从服务器更新 App").setMessage(msg)
                 .setPositiveButton("立即下载安装", (d, w) -> startOtaDownload(rel))
                 .setNegativeButton("稍后", null).show();
     }
     void startOtaDownload(JSONObject rel) {
         if (otaBusy) return;
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(this).setTitle("开启应用内安装权限")
+            dialogBuilder().setTitle("开启应用内安装权限")
                     .setMessage("首次从服务器更新需要允许「若叶睦伴侣」安装应用，开启后返回再点顶部更新条即可。")
                     .setPositiveButton("去开启", (d, w) -> startActivity(new Intent(
                             android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -1448,12 +1550,11 @@ public final class CompanionActivity extends Activity {
             if (closed || s == null || s.contentEquals(status.getText())) return;
             boolean warn = s.contains("失联") || s.contains("失败") || s.contains("离线") || s.contains("未完成");
             boolean ready = s.contains("已连接") || s.contains("手机总控");
-            GradientDrawable dot = roundedBg(warn ? DANGER : ready ? 0xff6ea471 : ACCENT_AMBER, 0, 0, 4);
+            GradientDrawable dot = roundedBg(warn ? cDanger() : ready ? (darkTheme ? cAccent() : 0xff6ea471) : cAmber(), 0, 0, 4);
             dot.setBounds(0, 0, dp(7), dp(7));
             status.setCompoundDrawables(dot, null, null, null);
             status.setCompoundDrawablePadding(dp(5));
-            status.setBackground(roundedBg(warn ? DANGER_SOFT : BG_SURFACE, STROKE_LINE, 1, 14));
-            status.setTextColor(warn ? DANGER : INK_MUTED);
+            status.setTextColor(warn ? cDanger() : cMuted());
             status.setText(s);
         });
     }
@@ -1493,11 +1594,11 @@ public final class CompanionActivity extends Activity {
         title.setText(label);
         title.setTextSize(12);
         title.setLetterSpacing(.05f);
-        title.setTextColor(INK_SOFT);
+        title.setTextColor(cInkSoft());
         title.setPadding(dp(12), 0, dp(12), 0);
         for (int i = 0; i < 2; i++) {
             View rule = new View(this);
-            rule.setBackgroundColor(STROKE_LINE);
+            rule.setBackgroundColor(cStroke());
             row.addView(rule, new LinearLayout.LayoutParams(dp(44), dp(1)));
             if (i == 0) row.addView(title);
         }
@@ -1513,8 +1614,8 @@ public final class CompanionActivity extends Activity {
         TextView pill = new TextView(this);
         pill.setText(label);
         pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        pill.setTextColor(INK_MUTED);
-        pill.setBackground(roundedBg(BG_SOFT, STROKE_LINE, 1, 12));
+        pill.setTextColor(cMuted());
+        pill.setBackground(roundedBg(cSoft(), cStroke(), 1, 12));
         pill.setPadding(dp(12), dp(3), dp(12), dp(3));
         wrap.addView(pill, new LinearLayout.LayoutParams(-2, -2));
         return wrap;
@@ -1526,8 +1627,8 @@ public final class CompanionActivity extends Activity {
         if (idx < 0) return text;
         android.text.SpannableString sp = new android.text.SpannableString(text);
         while (idx >= 0) {
-            sp.setSpan(new android.text.style.BackgroundColorSpan(0xfff5df9f), idx, idx + q.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sp.setSpan(new android.text.style.ForegroundColorSpan(INK_PRIMARY), idx, idx + q.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sp.setSpan(new android.text.style.BackgroundColorSpan(darkTheme ? 0xff705524 : 0xfff5df9f), idx, idx + q.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sp.setSpan(new android.text.style.ForegroundColorSpan(cInk()), idx, idx + q.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             idx = lower.indexOf(q, idx + q.length());
         }
         return sp;
@@ -1653,12 +1754,12 @@ public final class CompanionActivity extends Activity {
     }
 
     private void addFeedback(LinearLayout foot, String id) {
-        Button up = makePillButton("👍", null, 0, 0, 0, INK_MUTED, 32, () -> {
+        Button up = makePillButton("👍", null, 0, 0, 0, cMuted(), 32, () -> {
             JSONObject old = ratings.get(id);
             boolean remove = old != null && "up".equals(old.optString("rating"));
             submitFeedback(id, remove ? null : "up", new JSONArray(), "", null);
         });
-        Button down = makePillButton("👎", null, 0, 0, 0, INK_MUTED, 32, () -> editFeedback(id));
+        Button down = makePillButton("👎", null, 0, 0, 0, cMuted(), 32, () -> editFeedback(id));
         Button[] pair = {up, down};
         feedbackButtons.put(id, pair);
         for (Button button : pair) {
@@ -1666,7 +1767,7 @@ public final class CompanionActivity extends Activity {
             button.setTextSize(12);
             button.setIncludeFontPadding(false);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(32));
-            lp.leftMargin = dp(button == up ? 6 : 1);
+            lp.leftMargin = dp(button == up ? 6 : 4);
             foot.addView(button, lp);
         }
         paintFeedback(id);
@@ -1683,9 +1784,9 @@ public final class CompanionActivity extends Activity {
             Button button = pair[i];
             button.setSelected(selected);
             button.setEnabled(!busy);
-            button.setAlpha(busy ? .35f : selected ? 1f : .52f);
+            button.setAlpha(busy ? .35f : selected ? 1f : .76f);
             button.setContentDescription(up ? (selected ? "取消赞" : "赞") : (selected ? "编辑或取消踩" : "踩"));
-            button.setBackground(interactiveBg(selected ? (up ? TINT_SAGE : AMBER_SOFT) : 0, 0, 0, 16));
+            button.setBackground(interactiveBg(selected ? (up ? cTint() : cAmberSoft()) : cSoft(), 0, 0, 16));
         }
     }
 
@@ -1695,8 +1796,8 @@ public final class CompanionActivity extends Activity {
         if (values == null) values = old;
         JSONArray tags = values == null ? null : values.optJSONArray("defect_tags");
         LinearLayout panel = readingColumn(18, 14);
-        addReadingText(panel, "这条回复哪里不合适？", 17, INK_PRIMARY, true, false, 0);
-        addReadingText(panel, "标签和补充内容都可以留空", 12, INK_MUTED, false, false, 3);
+        addReadingText(panel, "这条回复哪里不合适？", 17, cInk(), true, false, 0);
+        addReadingText(panel, "标签和补充内容都可以留空", 12, cMuted(), false, false, 3);
         ArrayList<CheckBox> boxes = new ArrayList<>();
         LinearLayout tagRow = null;
         for (String[] tag : DEFECT_TAGS) {
@@ -1707,8 +1808,8 @@ public final class CompanionActivity extends Activity {
             CheckBox box = new CheckBox(this);
             box.setText(tag[1]);
             box.setTextSize(13);
-            box.setTextColor(INK_SOFT);
-            box.setButtonTintList(ColorStateList.valueOf(ACCENT_PINE));
+            box.setTextColor(cInkSoft());
+            box.setButtonTintList(ColorStateList.valueOf(cAccent()));
             if (tags != null) for (int j = 0; j < tags.length(); j++) {
                 if (tag[0].equals(tags.optString(j))) box.setChecked(true);
             }
@@ -1725,7 +1826,7 @@ public final class CompanionActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
         panel.addView(note, lp);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this).setView(readingScroll(panel))
+        AlertDialog.Builder builder = dialogBuilder().setView(readingScroll(panel))
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", (dialog, which) -> {
                     JSONArray chosen = new JSONArray();
@@ -1737,9 +1838,7 @@ public final class CompanionActivity extends Activity {
         if (old != null && "down".equals(old.optString("rating"))) {
             builder.setNeutralButton("取消踩", (dialog, which) -> submitFeedback(id, null, null, null, null));
         }
-        AlertDialog dialog = builder.show();
-        dialog.getWindow().setBackgroundDrawable(roundedBg(BG_SURFACE, STROKE_LINE, 1, 18));
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(ACCENT_PINE);
+        builder.show();
     }
 
     private void submitFeedback(String id, String rating, JSONArray tags, String rewrite, String note) {
@@ -1776,7 +1875,7 @@ public final class CompanionActivity extends Activity {
 
     private Drawable insetNote(int stripe) {
         android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
-                new Drawable[]{roundedBg(STROKE_STRONG, 0, 0, 9), roundedBg(BG_SOFT, 0, 0, 9)});
+                new Drawable[]{roundedBg(cAccent(), 0, 0, 11), roundedBg(cSoft(), 0, 0, 11)});
         layers.setLayerInset(1, dp(stripe), 0, 0, 0);
         return layers;
     }
@@ -1808,7 +1907,7 @@ public final class CompanionActivity extends Activity {
         String rawText = b.optString("text", "");
         if (b.has("interaction") || "scene_result".equals(b.optString("source"))) {
             TextView caption = new TextView(this);
-            caption.setTextColor(INK_SOFT);
+            caption.setTextColor(cInkSoft());
             caption.setGravity(Gravity.CENTER);
             caption.setTextSize(14);
             String kind = b.optString("interaction");
@@ -1866,9 +1965,9 @@ public final class CompanionActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         if (!imageOnly) {
             card.setBackground(bubbleBg(mine));
-            card.setPadding(dp(14), dp(10), dp(14), dp(10));
+            card.setPadding(dp(15), dp(11), dp(15), dp(11));
             card.setMinimumWidth(dp(72));
-            card.setElevation(dp(1));
+            card.setElevation(mine ? 0 : dp(1));
         }
         card.setOnClickListener(v -> messageActions(v, reply));
         card.setOnLongClickListener(v -> { messageActions(v, reply); return true; });
@@ -1882,9 +1981,9 @@ public final class CompanionActivity extends Activity {
             LinearLayout excerpt = readingColumn(10, 7);
             long quotedReadingId = readingQuote ? quote.optLong("id", 0) : 0;
             excerpt.setBackground(insetNote(3));
-            TextView source = addReadingText(excerpt, author, 12, ACCENT_PINE, true, false, 0);
+            TextView source = addReadingText(excerpt, author, 12, cAccent(), true, false, 0);
             TextView preview = addReadingText(excerpt, detail.isEmpty() ? "引用消息" : detail,
-                    12.5f, INK_MUTED, false, false, 2);
+                    12.5f, cMuted(), false, false, 2);
             for (TextView line : new TextView[]{source, preview}) {
                 line.setMaxWidth(bubbleTextWidth - dp(20));
                 line.setSingleLine(true);
@@ -1907,7 +2006,7 @@ public final class CompanionActivity extends Activity {
             actView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             actView.setTypeface(null, Typeface.ITALIC);
             actView.setLineSpacing(dp(3), 1.0f);
-            actView.setTextColor(INK_MUTED);
+            actView.setTextColor(cMuted());
             actView.setBackground(insetNote(2));
             actView.setPadding(dp(10), dp(7), dp(10), dp(7));
             actView.setMaxWidth(bubbleTextWidth);
@@ -1921,7 +2020,7 @@ public final class CompanionActivity extends Activity {
             body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             body.setLineSpacing(dp(5), 1.0f);
             body.setIncludeFontPadding(true);
-            body.setTextColor(mine ? 0xff1c3327 : INK_PRIMARY);
+            body.setTextColor(cInk());
             body.setTextIsSelectable(true);
             body.setMaxWidth(bubbleTextWidth);
             body.setOnClickListener(v -> { if (!body.hasSelection()) messageActions(v, reply); });
@@ -1955,12 +2054,12 @@ public final class CompanionActivity extends Activity {
             mediaBar.setOrientation(LinearLayout.VERTICAL);
             if (!origKey.isEmpty()) {
                 Button origBtn = makePillButton("查看底图", null, 0,
-                        mine ? BG_SURFACE : BG_SOFT, STROKE_LINE, INK_SOFT, 32, () -> viewPicture(origKey));
+                        mine ? cSurface() : cSoft(), cStroke(), cInkSoft(), 32, () -> viewPicture(origKey));
                 mediaBar.addView(origBtn, bubbleContentParams(6));
             }
             if (hasVoice) {
                 Button voiceBtn = makePillButton("▶  播放语音", null, 0,
-                        mine ? BG_SURFACE : BG_SOFT, STROKE_STRONG, ACCENT_PINE, 36, v -> {
+                        mine ? cSurface() : cSoft(), cStrokeStrong(), cAccent(), 36, v -> {
                             if (v == playingVoiceButton) stopVoice();
                             else playVoice(b, (Button) v);
                         });
@@ -1971,7 +2070,7 @@ public final class CompanionActivity extends Activity {
                     TextView transcript = new TextView(this);
                     transcript.setText(voiceText);
                     transcript.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-                    transcript.setTextColor(INK_PRIMARY);
+                    transcript.setTextColor(cInk());
                     transcript.setLineSpacing(dp(3), 1.0f);
                     transcript.setTextIsSelectable(true);
                     transcript.setMaxWidth(bubbleTextWidth);
@@ -1980,7 +2079,7 @@ public final class CompanionActivity extends Activity {
             }
             if (readingId > 0) {
                 Button readingBtn = makePillButton("查看这篇文章", null, 0,
-                        BG_SOFT, STROKE_LINE, ACCENT_PINE, 32, () -> openReadingShelf(readingId));
+                        cSoft(), cStroke(), cAccent(), 32, () -> openReadingShelf(readingId));
                 mediaBar.addView(readingBtn, bubbleContentParams(6));
             }
             (imageOnly ? imageMeta : card).addView(mediaBar, bubbleContentParams(0));
@@ -1991,8 +2090,8 @@ public final class CompanionActivity extends Activity {
             narration.setText(highlightText(cueFull.toString(), searchQuery));
             narration.setTextSize(13);
             narration.setLineSpacing(dp(3), 1f);
-            narration.setTextColor(INK_MUTED);
-            narration.setBackground(roundedBg(BG_SOFT, 0, 0, 9));
+            narration.setTextColor(cMuted());
+            narration.setBackground(roundedBg(cSoft(), 0, 0, 9));
             narration.setPadding(dp(9), dp(6), dp(9), dp(6));
             narration.setMaxWidth(bubbleTextWidth);
             card.addView(narration, bubbleContentParams(7));
@@ -2014,15 +2113,15 @@ public final class CompanionActivity extends Activity {
                 timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                 timeView.setFontFeatureSettings("tnum");
                 if (canRate) timeView.setMaxWidth(Math.max(dp(48), bubbleTextWidth - dp(80)));
-                timeView.setTextColor(INK_MUTED);
+                timeView.setTextColor(cMuted());
                 foot.addView(timeView, new LinearLayout.LayoutParams(-2, -2));
             }
             if (pending) {
                 TextView badge = new TextView(this);
                 badge.setText(sendFailed ? "未发送 · 处理" : "queued".equals(rowState) ? "待处理" : "待核对");
                 badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-                badge.setTextColor(AMBER_INK);
-                badge.setBackground(roundedBg(AMBER_SOFT, 0, 0, 10));
+                badge.setTextColor(cAmberInk());
+                badge.setBackground(roundedBg(cAmberSoft(), 0, 0, 10));
                 badge.setPadding(dp(7), dp(2), dp(7), dp(2));
                 if (sendFailed) badge.setOnClickListener(v -> showFailedMessage(eventId, b));
                 LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
@@ -2048,9 +2147,9 @@ public final class CompanionActivity extends Activity {
             tinyPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
             tinyPill.setIncludeFontPadding(false);
             tinyPill.setTypeface(null, Typeface.BOLD);
-            tinyPill.setTextColor(opened ? ACCENT_PINE : INK_MUTED);
+            tinyPill.setTextColor(opened ? cAccent() : cMuted());
             tinyPill.setGravity(Gravity.CENTER);
-            tinyPill.setBackground(interactiveBg(opened ? TINT_SAGE : BG_SOFT, STROKE_LINE, 1, 12));
+            tinyPill.setBackground(interactiveBg(opened ? cTint() : cSoft(), cStroke(), 1, 12));
             LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(24), dp(24));
             pLp.setMargins(dp(6), 0, 0, dp(4));
             tinyPill.setOnClickListener(v -> {
@@ -2060,8 +2159,8 @@ public final class CompanionActivity extends Activity {
                 detail.setVisibility(show ? View.VISIBLE : View.GONE);
                 tinyPill.setText(show ? "×" : "·");
                 tinyPill.setSelected(show);
-                tinyPill.setTextColor(show ? ACCENT_PINE : INK_MUTED);
-                tinyPill.setBackground(interactiveBg(show ? TINT_SAGE : BG_SOFT, STROKE_LINE, 1, 12));
+                tinyPill.setTextColor(show ? cAccent() : cMuted());
+                tinyPill.setBackground(interactiveBg(show ? cTint() : cSoft(), cStroke(), 1, 12));
             });
             lineWrap.addView(tinyPill, pLp);
         }
@@ -2095,7 +2194,7 @@ public final class CompanionActivity extends Activity {
             super(CompanionActivity.this);
             this.role = role;
             boolean mine = "user".equals(role);
-            setBackground(interactiveBg(BG_USER, STROKE_STRONG, 1, radius));
+            setBackground(interactiveBg(cUser(), cStrokeStrong(), 1, radius));
             setPadding(dp(1), dp(1), dp(1), dp(1));
             setClipToOutline(true);
             String label = mine ? "点击更换我的头像" : "点击更换若叶睦头像";
@@ -2110,7 +2209,7 @@ public final class CompanionActivity extends Activity {
             if (fallback != null) {
                 fallback.setText("我");
                 fallback.setTextSize(13);
-                fallback.setTextColor(ACCENT_PINE);
+                fallback.setTextColor(cAccent());
                 fallback.setGravity(Gravity.CENTER);
                 fallback.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 addView(fallback, new FrameLayout.LayoutParams(-1, -1));
@@ -2211,7 +2310,7 @@ public final class CompanionActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         content.addView(hint, new LinearLayout.LayoutParams(-1, -2));
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("调整头像").setView(content)
+        AlertDialog dialog = dialogBuilder().setTitle("调整头像").setView(content)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确定", (d, which) -> {
                     Bitmap cropped = crop.exportCropped(320);
@@ -2357,7 +2456,7 @@ public final class CompanionActivity extends Activity {
             super(CompanionActivity.this);
             this.bitmap = bitmap;
             setContentDescription("圆形头像预览");
-            setBackgroundColor(BG_TRACK);
+            setBackgroundColor(cTrack());
             maskPaint.setColor(0x99000000);
             ringPaint.setColor(Color.WHITE);
             ringPaint.setStyle(Paint.Style.STROKE);
@@ -2552,9 +2651,9 @@ public final class CompanionActivity extends Activity {
             TextView empty = new TextView(this);
             empty.setText("安静的温室里还没有消息，想到什么就可以跟睦说。");
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            empty.setTextColor(INK_MUTED);
+            empty.setTextColor(cMuted());
             empty.setGravity(Gravity.CENTER);
-            empty.setBackground(roundedBg(BG_SOFT, STROKE_LINE, 1, 14));
+            empty.setBackground(roundedBg(cSoft(), cStroke(), 1, 14));
             empty.setPadding(dp(20), dp(18), dp(20), dp(18));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.setMargins(dp(12), dp(28), dp(12), dp(12));
@@ -2605,10 +2704,11 @@ public final class CompanionActivity extends Activity {
     }
 
     void toggleSearchBar() {
+        setDrawer(false);
         boolean show = searchBar.getVisibility() != View.VISIBLE;
         searchBar.setVisibility(show ? View.VISIBLE : View.GONE);
         chatSearchButton.setSelected(show);
-        chatSearchButton.setBackground(interactiveBg(show ? TINT_SAGE : BG_SURFACE, STROKE_LINE, 1, 19));
+        chatSearchButton.setBackground(interactiveBg(show ? cTint() : cSurface(), cStroke(), 1, 19));
         if (show) {
             searchInput.requestFocus();
         } else {
@@ -2624,7 +2724,7 @@ public final class CompanionActivity extends Activity {
         highlightedCard = null;
         if (searchIndex >= 0 && searchIndex < searchMatchViews.size()) {
             highlightedCard = (View) searchMatchViews.get(searchIndex).getTag();
-            highlightedCard.setForeground(roundedBg(Color.TRANSPARENT, ACCENT_AMBER, 2, 18));
+            highlightedCard.setForeground(roundedBg(Color.TRANSPARENT, cAmber(), 2, 18));
         }
         if (searchCountView == null) return;
         if (searchQuery.isEmpty()) { searchCountView.setText(""); return; }
@@ -2654,7 +2754,7 @@ public final class CompanionActivity extends Activity {
             Toast.makeText(this, "请先在「连接」中扫码配对", Toast.LENGTH_SHORT).show();
             return;
         }
-        AlertDialog loading = new AlertDialog.Builder(this)
+        AlertDialog loading = dialogBuilder()
                 .setMessage("正在打开阅读记录…").setNegativeButton("取消", null).show();
         executor.execute(() -> {
             try {
@@ -2675,7 +2775,7 @@ public final class CompanionActivity extends Activity {
                 runOnUiThread(() -> {
                     if (closed || isFinishing() || !loading.isShowing()) return;
                     loading.dismiss();
-                    new AlertDialog.Builder(this).setMessage("暂时无法读取阅读记录，请稍后再试。")
+                    dialogBuilder().setMessage("暂时无法读取阅读记录，请稍后再试。")
                             .setPositiveButton("关闭", null).show();
                 });
             }
@@ -2684,20 +2784,20 @@ public final class CompanionActivity extends Activity {
 
     private void showReadingShelf(JSONArray items) {
         LinearLayout content = readingColumn(16, 12);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("一起阅读")
+        AlertDialog dialog = dialogBuilder().setTitle("一起阅读")
                 .setView(readingScroll(content)).setNegativeButton("关闭", null).create();
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null) continue;
             LinearLayout row = readingColumn(12, 10);
-            row.setBackground(interactiveBg(BG_SURFACE, STROKE_LINE, 1, 12));
-            addReadingText(row, readingTitle(item), 16, INK_PRIMARY, true, false, 0);
+            row.setBackground(interactiveBg(cSurface(), cStroke(), 1, 12));
+            addReadingText(row, readingTitle(item), 16, cInk(), true, false, 0);
             String when = formatReadingTime(item);
-            if (!when.isEmpty()) addReadingText(row, when, 12, INK_MUTED, false, false, 3);
+            if (!when.isEmpty()) addReadingText(row, when, 12, cMuted(), false, false, 3);
             String preview = item.optString("mutsumi_note", "").trim();
             if (preview.isEmpty()) preview = item.optString("query", "").trim();
             if (!preview.isEmpty()) {
-                TextView snippet = addReadingText(row, preview, 13.5f, INK_SOFT, false, false, 5);
+                TextView snippet = addReadingText(row, preview, 13.5f, cInkSoft(), false, false, 5);
                 snippet.setMaxLines(2);
                 snippet.setEllipsize(TextUtils.TruncateAt.END);
             }
@@ -2711,7 +2811,7 @@ public final class CompanionActivity extends Activity {
             content.addView(row, lp);
         }
         if (content.getChildCount() == 0) {
-            addReadingText(content, "书架上还没有阅读记录。", 14, INK_MUTED, false, false, 0);
+            addReadingText(content, "书架上还没有阅读记录。", 14, cMuted(), false, false, 0);
         }
         dialog.show();
     }
@@ -2731,28 +2831,28 @@ public final class CompanionActivity extends Activity {
         final android.net.Uri articleLink = link;
 
         LinearLayout content = readingColumn(18, 16);
-        addReadingText(content, title, 20, INK_PRIMARY, true, false, 0);
-        if (!when.isEmpty()) addReadingText(content, when, 12.5f, INK_MUTED, false, false, 4);
+        addReadingText(content, title, 20, cInk(), true, false, 0);
+        if (!when.isEmpty()) addReadingText(content, when, 12.5f, cMuted(), false, false, 4);
 
-        LinearLayout notes = addReadingCard(content, "若叶睦的读书笔记", BG_SOFT);
+        LinearLayout notes = addReadingCard(content, "若叶睦的读书笔记", cSoft());
         addReadingText(notes, note.isEmpty() ? "旧记录暂未生成读书笔记" : note,
-                14.5f, note.isEmpty() ? INK_MUTED : INK_PRIMARY, false, !note.isEmpty(), 6);
-        if (!feeling.isEmpty()) addReadingText(notes, feeling, 14, INK_SOFT, false, true, 8);
+                14.5f, note.isEmpty() ? cMuted() : cInk(), false, !note.isEmpty(), 6);
+        if (!feeling.isEmpty()) addReadingText(notes, feeling, 14, cInkSoft(), false, true, 8);
 
-        LinearLayout address = addReadingCard(content, "原文地址", BG_SURFACE);
+        LinearLayout address = addReadingCard(content, "原文地址", cSurface());
         TextView urlView = addReadingText(address, url.isEmpty() ? "暂无原文地址" : url,
-                13.5f, articleLink == null ? INK_MUTED : ACCENT_PINE, false, false, 6);
+                13.5f, articleLink == null ? cMuted() : cAccent(), false, false, 6);
         if (articleLink != null) {
             urlView.setPaintFlags(urlView.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
             urlView.setFocusable(true);
             urlView.setOnClickListener(v -> openReadingLink(articleLink));
         }
 
-        LinearLayout source = addReadingCard(content, "原文内容", BG_SURFACE);
+        LinearLayout source = addReadingCard(content, "原文内容", cSurface());
         addReadingText(source, original.isEmpty() ? "暂无原文内容" : original,
-                14.5f, original.isEmpty() ? INK_MUTED : INK_PRIMARY, false, !original.isEmpty(), 6);
+                14.5f, original.isEmpty() ? cMuted() : cInk(), false, !original.isEmpty(), 6);
 
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setView(readingScroll(content))
+        AlertDialog.Builder dialog = dialogBuilder().setView(readingScroll(content))
                 .setNegativeButton("关闭", null)
                 .setPositiveButton("聊聊这篇", (d, button) -> {
                     try {
@@ -2796,15 +2896,15 @@ public final class CompanionActivity extends Activity {
 
     private ScrollView readingScroll(LinearLayout content) {
         ScrollView paper = new ScrollView(this);
-        paper.setBackgroundColor(BG_PAPER);
+        paper.setBackgroundColor(cPaper());
         paper.addView(content, new FrameLayout.LayoutParams(-1, -2));
         return paper;
     }
 
     private LinearLayout addReadingCard(LinearLayout content, String heading, int fill) {
         LinearLayout card = readingColumn(12, 10);
-        card.setBackground(roundedBg(fill, STROKE_LINE, 1, 12));
-        addReadingText(card, heading, 14, ACCENT_PINE, true, false, 0);
+        card.setBackground(roundedBg(fill, cStroke(), 1, 12));
+        addReadingText(card, heading, 14, cAccent(), true, false, 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(12);
         content.addView(card, lp);
@@ -2958,7 +3058,7 @@ public final class CompanionActivity extends Activity {
                 "从服务器刷新模型包",
                 "去控制台切换服装与桌宠设置"
         };
-        new AlertDialog.Builder(this).setTitle("Live2D 模型管理").setItems(items, (d, which) -> {
+        dialogBuilder().setTitle("Live2D 模型管理").setItems(items, (d, which) -> {
             if (which == 0) {
                 peer.pref.edit().putBoolean("live2dVisible", !visible).apply();
                 removeAvatar(); renderAvatar();
@@ -3007,7 +3107,7 @@ public final class CompanionActivity extends Activity {
                 int offset = 0;
                 if (isExpression) { names[0] = "默认表情（重置）"; offset = 1; }
                 for (int i = 0; i < arr.length(); i++) names[i + offset] = arr.getString(i);
-                new AlertDialog.Builder(this).setTitle(isExpression ? "选择表情" : "播放动作")
+                dialogBuilder().setTitle(isExpression ? "选择表情" : "播放动作")
                         .setItems(names, (d, idx) -> {
                             if (isExpression) {
                                 String target = idx == 0 ? "" : names[idx];
@@ -3046,8 +3146,8 @@ public final class CompanionActivity extends Activity {
         stageReady = false;
         FrameLayout card = new FrameLayout(this);
         GradientDrawable backdrop = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xffeff4ea, 0xffe1ebdc});
-        backdrop.setStroke(dp(1), STROKE_LINE);
+                new int[]{cSoft(), cTint()});
+        backdrop.setStroke(dp(1), cStroke());
         backdrop.setCornerRadius(dp(18));
         card.setBackground(backdrop);
         card.setClipToOutline(true);
@@ -3113,15 +3213,15 @@ public final class CompanionActivity extends Activity {
             this.maxWidth = maxWidth;
             this.square = square;
             this.moment = moment;
-            setBackground(roundedBg(BG_SOFT, STROKE_LINE, 1, 11));
-            setForeground(interactiveBg(0, STROKE_LINE, 1, 11));
+            setBackground(roundedBg(cSoft(), cStroke(), 1, 11));
+            setForeground(interactiveBg(0, cStroke(), 1, 11));
             setClipToOutline(true);
             setLayoutParams(bubbleContentParams(8));
             applySize(pictureSizes.get(key));
 
             placeholder = new TextView(CompanionActivity.this);
             placeholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            placeholder.setTextColor(INK_MUTED);
+            placeholder.setTextColor(cMuted());
             placeholder.setGravity(Gravity.CENTER);
             placeholder.setPadding(dp(4), 0, dp(4), 0);
             addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
@@ -3330,21 +3430,21 @@ public final class CompanionActivity extends Activity {
         runOnUiThread(this::render);
     }
     void connectMenu(){
-        new AlertDialog.Builder(this).setTitle("连接与维护").setItems(new String[]{"扫描二维码","粘贴配对或重连链接","检查服务器更新","打开云端控制台","手机接力模型设置","立即同步",peer.usbSession?"切回无线网络":"已配对设备 · USB 调试连接","同步与存储",peer.pref.getBoolean("lockLink",true)?"锁屏保持实时连接 · 开":"锁屏保持实时连接 · 关","系统后台设置"},(d,i)->{
+        dialogBuilder().setTitle("连接与维护").setItems(new String[]{"扫描二维码","粘贴配对或重连链接","检查服务器更新","打开云端控制台","手机接力模型设置","立即同步",peer.usbSession?"切回无线网络":"已配对设备 · USB 调试连接","同步与存储",peer.pref.getBoolean("lockLink",true)?"锁屏保持实时连接 · 开":"锁屏保持实时连接 · 关","系统后台设置"},(d,i)->{
             if(i==0){
                 if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)scan();
                 else requestPermissions(new String[]{Manifest.permission.CAMERA},7);
             }else if(i==1){
                 LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(LinearLayout.VERTICAL);wrap.setPadding(dp(20),dp(12),dp(20),dp(4));
-                EditText field=new EditText(this);field.setHint("粘贴 mutsumi:// 配对链接");field.setBackground(roundedBg(BG_PAPER,STROKE_LINE,1,12));field.setPadding(dp(12),dp(10),dp(12),dp(10));
+                EditText field=new EditText(this);field.setHint("粘贴 mutsumi:// 配对链接");field.setBackground(roundedBg(cPaper(),cStroke(),1,12));field.setPadding(dp(12),dp(10),dp(12),dp(10));
                 wrap.addView(field,new LinearLayout.LayoutParams(-1,-2));
-                new AlertDialog.Builder(this).setTitle("配对链接").setView(wrap).setPositiveButton("连接",(x,y)->pair(field.getText().toString())).setNegativeButton("取消",null).show();
+                dialogBuilder().setTitle("配对链接").setView(wrap).setPositiveButton("连接",(x,y)->pair(field.getText().toString())).setNegativeButton("取消",null).show();
             }else if(i==2){
                 checkServerUpdate(true);
             }else if(i==3){
                 openConsole("dashboard");
             }else if(i==4){
-                new AlertDialog.Builder(this).setTitle("手机接力模型")
+                dialogBuilder().setTitle("手机接力模型")
                     .setItems(new String[]{"对话", "记忆向量", "图片理解"}, (x, idx) -> settings(new String[]{"chat", "embedding", "vision"}[idx])).show();
             }else if(i==9){
                 Intent settings=new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",getPackageName(),null));
@@ -3368,12 +3468,12 @@ public final class CompanionActivity extends Activity {
             body.setPadding(dp(20), dp(14), dp(20), dp(16));
             body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             body.setLineSpacing(0, 1.42f);
-            body.setTextColor(INK_PRIMARY);
+            body.setTextColor(cInk());
             body.setTextIsSelectable(true);
             body.setText(content);
             ScrollView sc = new ScrollView(this);
             sc.addView(body);
-            new AlertDialog.Builder(this).setTitle(title).setView(sc).setPositiveButton("关闭", null).show();
+            dialogBuilder().setTitle(title).setView(sc).setPositiveButton("关闭", null).show();
         });
     }
     void schedule() {
@@ -3419,7 +3519,7 @@ public final class CompanionActivity extends Activity {
         TextView label = new TextView(this);
         label.setText(text);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, heading ? 15 : 13);
-        label.setTextColor(heading ? INK_PRIMARY : INK_MUTED);
+        label.setTextColor(heading ? cInk() : cMuted());
         if (heading) label.setTypeface(null, android.graphics.Typeface.BOLD);
         label.setPadding(0, dp(3), 0, dp(3));
         parent.addView(label);
@@ -3431,13 +3531,22 @@ public final class CompanionActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(20), dp(12), dp(20), dp(16));
 
+        LinearLayout shortcuts = momentRow(body, 0);
+        addShortcut(shortcuts, "手机闹钟", () -> dayClock.show(true));
+        addShortcut(shortcuts, "事务与提醒", () -> openConsole("desk?tab=tasks"));
+        LinearLayout more = momentRow(body, 4);
+        addShortcut(more, "共同相册", () -> openConsole("desk?tab=album"));
+        addShortcut(more, "兴趣与进展", () -> openConsole("life?section=interests"));
+        addShortcut(more, "物品与环境", () -> openConsole("desk?tab=objects"));
+        more.setPadding(0, 0, 0, dp(12));
+
         JSONObject current = view.optJSONObject("current");
         String minute = "";
         if (current != null) {
             LinearLayout nowCard = new LinearLayout(this);
             nowCard.setOrientation(LinearLayout.VERTICAL);
             nowCard.setPadding(dp(14), dp(10), dp(14), dp(10));
-            nowCard.setBackground(roundedBg(TINT_SAGE, STROKE_LINE, 1, 16));
+            nowCard.setBackground(roundedBg(cTint(), cStroke(), 1, 16));
             body.addView(nowCard);
             String presence = current.optString("presence", current.optString("scene"));
             String scope = "together".equals(presence) ? "同处" : "remote".equals(presence) ? "隔屏" : "场景待确认";
@@ -3454,7 +3563,7 @@ public final class CompanionActivity extends Activity {
                     android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
                     bar.setMax(elapsed + left);
                     bar.setProgress(elapsed);
-                    bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT_PINE));
+                    bar.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent()));
                     nowCard.addView(bar, new LinearLayout.LayoutParams(-1, dp(10)));
                     scheduleLine(nowCard, (energy.isEmpty() ? "" : energy + " · ") + "已过 " + elapsed
                             + " 分钟 · 还剩 " + left + " 分钟", false);
@@ -3467,15 +3576,9 @@ public final class CompanionActivity extends Activity {
             }
         }
         if (!offline) {
-            LinearLayout shortcuts = new LinearLayout(this);
-            LinearLayout.LayoutParams link = new LinearLayout.LayoutParams(0, -2, 1);
-            link.setMargins(dp(2), dp(8), dp(2), dp(8));
-            String[][] links = {{"生活节奏", "desk?tab=today"}, {"物品", "desk?tab=objects"}, {"近况", "proactive"}};
-            for (String[] entry : links) {
-                shortcuts.addView(makePillButton(entry[0], null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 38,
-                        () -> openConsole(entry[1])), new LinearLayout.LayoutParams(link));
-            }
-            body.addView(shortcuts);
+            LinearLayout links = momentRow(body, 8);
+            addShortcut(links, "生活节奏", () -> openConsole("desk?tab=today"));
+            addShortcut(links, "近况", () -> openConsole("proactive"));
         }
         String dayTheme = view.optString("day_theme", "");
         if (!dayTheme.isEmpty()) {
@@ -3490,7 +3593,7 @@ public final class CompanionActivity extends Activity {
         }
 
         java.util.ArrayList<View> past = new java.util.ArrayList<>();
-        Button historyToggle = makePillButton("全天", null, 0, BG_SOFT, STROKE_LINE, INK_SOFT, 40, v -> {
+        Button historyToggle = makePillButton("全天", null, 0, cSoft(), cStroke(), cInkSoft(), 40, v -> {
             boolean expand = past.get(0).getVisibility() == View.GONE;
             for (View item : past) item.setVisibility(expand ? View.VISIBLE : View.GONE);
             ((Button) v).setText(expand ? "收起已结束的时段" : "展开已结束的 " + past.size() + " 段");
@@ -3514,7 +3617,7 @@ public final class CompanionActivity extends Activity {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(12), dp(7), dp(12), dp(7));
-            card.setBackground(roundedBg("current".equals(stage) ? TINT_SAGE : BG_SOFT, STROKE_LINE, 1, 12));
+            card.setBackground(roundedBg("current".equals(stage) ? cTint() : cSoft(), cStroke(), 1, 12));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.topMargin = dp(7);
             body.addView(card, params);
@@ -3537,7 +3640,7 @@ public final class CompanionActivity extends Activity {
         }
         ScrollView scrollView = new ScrollView(this);
         scrollView.addView(body);
-        new AlertDialog.Builder(this).setTitle(offline ? "今日生活 · 离线" : "今日生活").setView(scrollView)
+        dialogBuilder().setTitle(offline ? "今日生活 · 离线" : "今日生活").setView(scrollView)
                 .setNeutralButton("生活控制台", (dialog, which) -> openConsole("life"))
                 .setPositiveButton("关闭", null).show();
     }
@@ -3613,15 +3716,15 @@ public final class CompanionActivity extends Activity {
         TextView label = new TextView(this);
         label.setText(labelText);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        label.setTextColor(INK_MUTED);
+        label.setTextColor(cMuted());
         LinearLayout.LayoutParams lbLp = new LinearLayout.LayoutParams(-1, -2);
         lbLp.setMargins(0, dp(10), 0, dp(4));
         box.addView(label, lbLp);
-        input.setTextColor(INK_PRIMARY);
-        input.setHintTextColor(INK_MUTED);
+        input.setTextColor(cInk());
+        input.setHintTextColor(cMuted());
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
-        input.setBackground(roundedBg(BG_PAPER, STROKE_LINE, 1, 12));
+        input.setBackground(roundedBg(cPaper(), cStroke(), 1, 12));
         box.addView(input, new LinearLayout.LayoutParams(-1, -2));
     }
 
@@ -3643,7 +3746,7 @@ public final class CompanionActivity extends Activity {
         addDialogField(box, "兼容 API 地址（HTTPS）", api);
         addDialogField(box, "模型名称", model);
         addDialogField(box, "API Key", key);
-        new AlertDialog.Builder(this).setTitle(chat ? "应急对话" : slot.equals("vision") ? "图片理解" : "记忆向量").setView(box).setNegativeButton("取消", null).setPositiveButton("保存", (d, i) -> {
+        dialogBuilder().setTitle(chat ? "应急对话" : slot.equals("vision") ? "图片理解" : "记忆向量").setView(box).setNegativeButton("取消", null).setPositiveButton("保存", (d, i) -> {
             String addr = api.getText().toString().trim();
             if (!addr.startsWith("https://")) { notice("模型接口需要 HTTPS 地址"); return; }
             try { if (key.length() > 0) peer.secret(keyPref, key.getText().toString().trim()); android.content.SharedPreferences.Editor edit = peer.pref.edit().putString(apiPref, addr); if (model.length() > 0) edit.putString(modelPref, model.getText().toString().trim()); else edit.remove(modelPref); edit.commit(); }
@@ -3685,7 +3788,7 @@ public final class CompanionActivity extends Activity {
         voiceInput.setEnabled(false);
         discardVoice = false;
         recordingVoice = true;
-        voiceDialog = new AlertDialog.Builder(this).setTitle("正在录音 · 最长 60 秒")
+        voiceDialog = dialogBuilder().setTitle("正在录音 · 最长 60 秒")
             .setMessage("录音经配对服务转写，确认后再发送。识别方式见 Web 陪伴模式。全云转写开启时，所有语音输入均交百炼标准接口，按量计费。")
             .setPositiveButton("结束并转写", (d, i) -> recordingVoice = false)
             .setNegativeButton("取消", (d, i) -> cancelVoiceDraft())

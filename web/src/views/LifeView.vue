@@ -240,59 +240,61 @@ onMounted(load)
       <n-space justify="end" style="margin-bottom: 8px">
         <n-button size="tiny" quaternary @click="restoreThreads">恢复默认生活线</n-button>
       </n-space>
-      <n-table :single-line="false" size="small">
-        <thead>
-          <tr>
-            <th>线</th>
-            <th style="width: 150px">阶段</th>
-            <th>标志物</th>
-            <th style="width: 260px">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="thread in threads" :key="thread.id">
-            <td>
-              {{ thread.title }}
-              <n-tag v-if="thread.status === 'done'" size="tiny" :bordered="false">本轮完成</n-tag>
-              <n-tag v-if="thread.paused" size="tiny" type="warning" :bordered="false">已暂停</n-tag>
-            </td>
-            <td>
-              <template v-if="thread.progression_mode === 'schedule'">{{ thread.stage }} · 按作息循环</template>
-              <template v-else>
-                {{ thread.stage }}（{{ thread.stage_index + 1 }}/{{ thread.stages.length }}）
-                <n-text depth="3">第 {{ thread.cycle_no || 1 }} 轮</n-text>
-              </template>
-              <div v-if="thread.progress?.adjustment"><n-text depth="3">{{ thread.progress.adjustment }}</n-text></div>
-            </td>
-            <td>
-              <n-space size="small">
-                <n-tag v-for="anchor in thread.anchors" :key="anchor.id" size="tiny" :bordered="false">
-                  {{ anchor.name }}
-                </n-tag>
-                <n-text v-if="!thread.anchors.length" depth="3">—</n-text>
-              </n-space>
-            </td>
-            <td>
-              <n-space size="small" align="center">
-                <n-input v-model:value="anchorDraft[thread.id]" size="tiny" placeholder="起个名字" style="width: 100px" />
-                <n-button size="tiny" @click="addAnchor(thread)">记住</n-button>
-                <n-button v-if="thread.progression_mode !== 'schedule' && (!thread.paused) && (thread.status !== 'done' || thread.progression_mode === 'cycle')" size="tiny" @click="advance(thread)">
-                  {{ thread.status === 'done' ? '开始下一轮' : '推进' }}
-                </n-button>
-                <n-button size="tiny" quaternary @click="togglePause(thread)">
-                  {{ thread.paused ? '恢复' : '暂停' }}
-                </n-button>
-                <n-popconfirm @positive-click="removeThread(thread)">
-                  <template #trigger>
-                    <n-button size="tiny" quaternary type="error">删</n-button>
-                  </template>
-                  删除这条生活线？账本会保留。
-                </n-popconfirm>
-              </n-space>
-            </td>
-          </tr>
-        </tbody>
-      </n-table>
+      <div class="life-table" tabindex="0" role="region" aria-label="主线与阶段">
+        <n-table style="min-width: 680px" :single-line="false" size="small">
+          <thead>
+            <tr>
+              <th>线</th>
+              <th style="width: 150px">阶段</th>
+              <th>标志物</th>
+              <th style="width: 260px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="thread in threads" :key="thread.id">
+              <td>
+                {{ thread.title }}
+                <n-tag v-if="thread.status === 'done'" size="tiny" :bordered="false">本轮完成</n-tag>
+                <n-tag v-if="thread.paused" size="tiny" type="warning" :bordered="false">已暂停</n-tag>
+              </td>
+              <td>
+                <template v-if="thread.progression_mode === 'schedule'">{{ thread.stage }} · 按作息循环</template>
+                <template v-else>
+                  {{ thread.stage }}（{{ thread.stage_index + 1 }}/{{ thread.stages.length }}）
+                  <n-text depth="3">第 {{ thread.cycle_no || 1 }} 轮</n-text>
+                </template>
+                <div v-if="thread.progress?.adjustment"><n-text depth="3">{{ thread.progress.adjustment }}</n-text></div>
+              </td>
+              <td>
+                <n-space size="small">
+                  <n-tag v-for="anchor in thread.anchors" :key="anchor.id" size="tiny" :bordered="false">
+                    {{ anchor.name }}
+                  </n-tag>
+                  <n-text v-if="!thread.anchors.length" depth="3">—</n-text>
+                </n-space>
+              </td>
+              <td>
+                <n-space size="small" align="center">
+                  <n-input v-model:value="anchorDraft[thread.id]" size="tiny" placeholder="起个名字" style="width: 100px" />
+                  <n-button size="tiny" @click="addAnchor(thread)">记住</n-button>
+                  <n-button v-if="thread.progression_mode !== 'schedule' && (!thread.paused) && (thread.status !== 'done' || thread.progression_mode === 'cycle')" size="tiny" @click="advance(thread)">
+                    {{ thread.status === 'done' ? '开始下一轮' : '推进' }}
+                  </n-button>
+                  <n-button size="tiny" quaternary @click="togglePause(thread)">
+                    {{ thread.paused ? '恢复' : '暂停' }}
+                  </n-button>
+                  <n-popconfirm @positive-click="removeThread(thread)">
+                    <template #trigger>
+                      <n-button size="tiny" quaternary type="error">删</n-button>
+                    </template>
+                    删除这条生活线？账本会保留。
+                  </n-popconfirm>
+                </n-space>
+              </td>
+            </tr>
+          </tbody>
+        </n-table>
+      </div>
     </n-card>
 
     <n-modal :show="Boolean(review)" preset="card" title="确认实际完成结果" style="max-width: 580px" @update:show="(shown) => { if (!shown) review = null }">

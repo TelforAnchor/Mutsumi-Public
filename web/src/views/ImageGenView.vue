@@ -564,4 +564,9 @@ onUnmounted(() => {
   .image-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .studio-panels, .generated-result { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 480px) {
+  .studio-fields { grid-template-columns: minmax(0, 1fr); }
+  .reference-row { gap: 10px; }
+  .gallery-footer { align-items: flex-start; }
+}
 </style>

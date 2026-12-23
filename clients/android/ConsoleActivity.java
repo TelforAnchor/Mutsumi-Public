@@ -17,10 +17,12 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class ConsoleActivity extends Activity {
-    private static final int BG_PAPER = Color.rgb(244, 243, 236);
-    private static final int STROKE_LINE = Color.rgb(218, 224, 213);
-    private static final int INK_PRIMARY = Color.rgb(33, 52, 43);
-    private static final int ACCENT_PINE = Color.rgb(49, 92, 69);
+    private boolean darkTheme;
+    private int cPaper() { return darkTheme ? 0xff141b18 : 0xfffaf9f3; }
+    private int cSurface() { return darkTheme ? 0xff1c2521 : 0xfffffefa; }
+    private int cStroke() { return darkTheme ? 0xff35463d : 0xffdce2d7; }
+    private int cInk() { return darkTheme ? 0xffe6ede5 : 0xff21342b; }
+    private int cAccent() { return darkTheme ? 0xff9bc7a8 : 0xff315c45; }
 
     private Peer peer;
     private WebView web;
@@ -30,34 +32,42 @@ public final class ConsoleActivity extends Activity {
 
     private int dp(int n) { return (int) (getResources().getDisplayMetrics().density * n + .5f); }
 
+    private void styleSystemBars() {
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(cPaper());
+        w.setNavigationBarColor(cPaper());
+        View decor = w.getDecorView();
+        int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 27) mask |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int flags = decor.getSystemUiVisibility() & ~mask;
+        if (!darkTheme) flags |= mask;
+        decor.setSystemUiVisibility(flags);
+    }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         peer = new Peer(this);
         peer.usbSession = getIntent().getBooleanExtra("paired_usb", false) && peer.pref.contains("token");
 
-        Window w = getWindow();
-        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        w.setStatusBarColor(BG_PAPER);
-        w.setNavigationBarColor(BG_PAPER);
-        View decor = w.getDecorView();
-        int flags = decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT >= 27) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        decor.setSystemUiVisibility(flags);
+        darkTheme = peer.pref.getBoolean("darkTheme", false);
+        if (darkTheme) setTheme(android.R.style.Theme_Material_NoActionBar);
+        styleSystemBars();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG_PAPER);
+        root.setBackgroundColor(cPaper());
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12), dp(6), dp(12), dp(6));
-        bar.setBackgroundColor(BG_PAPER);
+        bar.setBackgroundColor(cSurface());
 
         Button back = new Button(this);
         back.setAllCaps(false);
         back.setText("← 聊天");
-        back.setTextColor(ACCENT_PINE);
+        back.setTextColor(cAccent());
         back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         back.setBackgroundColor(Color.TRANSPARENT);
         back.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -66,16 +76,18 @@ public final class ConsoleActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("若叶睦 · 云端控制台");
-        title.setTextColor(INK_PRIMARY);
+        title.setTextColor(cInk());
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         title.setTypeface(null, Typeface.BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setGravity(Gravity.CENTER);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button reload = new Button(this);
         reload.setAllCaps(false);
         reload.setText("刷新");
-        reload.setTextColor(ACCENT_PINE);
+        reload.setTextColor(cAccent());
         reload.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         reload.setBackgroundColor(Color.TRANSPARENT);
         reload.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -87,10 +99,11 @@ public final class ConsoleActivity extends Activity {
         bar.addView(reload);
 
         View divider = new View(this);
-        divider.setBackgroundColor(STROKE_LINE);
+        divider.setBackgroundColor(cStroke());
         divider.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
         web = new WebView(this);
+        web.setBackgroundColor(cPaper());
         web.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
@@ -131,7 +144,12 @@ public final class ConsoleActivity extends Activity {
             int port = startLoopbackBridge();
             String hash = getIntent().getStringExtra("hash");
             String suffix = (hash != null && !hash.isEmpty()) ? ("#" + hash) : "";
-            web.loadUrl("http://127.0.0.1:" + port + "/" + suffix);
+            // Set the console preference on this ephemeral origin before Vue initializes.
+            String origin = "http://127.0.0.1:" + port + "/";
+            String target = org.json.JSONObject.quote(origin + suffix).replace("<", "\\u003c");
+            String bootstrap = "<script>try{localStorage.setItem('mutsumi.theme','"
+                    + (darkTheme ? "dark" : "light") + "')}catch(e){}location.replace(" + target + ")</script>";
+            web.loadDataWithBaseURL(origin + "theme-init", bootstrap, "text/html", "UTF-8", null);
         } catch (Exception e) {
             Toast.makeText(this, "控制台启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
             finish();

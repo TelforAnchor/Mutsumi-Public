@@ -393,6 +393,7 @@ onUnmounted(() => {
 
 <style scoped>
 .watch, .stack { display: grid; gap: 16px; overflow-wrap: anywhere; min-width: 0; }
+.watch .page-head { margin-bottom: 0; }
 .watch { grid-template-columns: minmax(0, 1fr); }
 .watch .page-head { margin-bottom: 2px; }
 .main { background-image: linear-gradient(115deg, var(--surface-soft), transparent); }
@@ -413,7 +414,7 @@ onUnmounted(() => {
 .route { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 14px 16px; margin-bottom: 16px; border-radius: 10px; background: var(--surface-soft); }
 .route small { flex: 1 1 100%; }
 .route a { color: var(--accent); }
-@media(max-width: 600px) { .pair.choices { grid-template-columns: 1fr; } }
+@media(max-width: 600px) { .pair.choices, .watch .pair { grid-template-columns: minmax(0, 1fr); } }
 .sensors { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
 .talk { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 28px; align-items: start; }
 .pair { grid-template-columns: 1fr 1fr; }
@@ -427,5 +428,5 @@ article:last-child { margin-bottom: 0; }
 article p { margin: 6px 0; }
 .response { border: 1px solid var(--line); background: var(--surface-soft); border-radius: 8px; padding: 8px 12px; }
 time { color: var(--accent); font-variant-numeric: tabular-nums; }
-@media(max-width: 880px) { .sensors, .controls { grid-template-columns: 1fr; } }
+@media(max-width: 960px) { .sensors, .controls { grid-template-columns: 1fr; } }
 </style>
