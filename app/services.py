@@ -427,6 +427,20 @@ class AppContext:
             return await self._reply_to_sleeping_inputs()
 
     # ----------------------------------------------------------- 主动消息
+    async def _job_review_episodes(self):
+        from app.memory.organize import tick
+
+        def permitted():
+            if self._stopping or self.gateway.busy or self.memory._consolidate_lock.locked():
+                return False
+            channels = getattr(self, "channels", None)
+            if not channels:
+                return True
+            state = channels.link.control.status()
+            return not channels.closed and state["owner"] == "pc" and state["phase"] == "ready"
+
+        return await tick(self.memory, permitted)
+
     async def _job_working_memory(self) -> str:
         from app.memory.compiler import compile_stack
 
@@ -448,6 +462,10 @@ class AppContext:
         """
         from app.core.scheduler import JobSpec
 
+        self.memory.scheduler.add(JobSpec(
+            name="episode_review", title="空闲时整理有疑问的记忆", run=self._job_review_episodes,
+            interval_seconds=180, initial_delay=75,
+        ))
         self.memory.scheduler.add(JobSpec(
             name="working_memory_compile", title="静默期工作记忆编译", run=self._job_working_memory,
             interval_seconds=900, initial_delay=90, fixed_rate=True,

@@ -402,15 +402,20 @@ class Retriever:
             except (OSError, ValueError, EOFError, UnicodeError):
                 log.warning("原文不可读，保留摘要召回: episode=%s", item.id)
                 continue
-            for raw in rows[:24]:
+            # Reserve space for the latest status, then render the selected messages in time order.
+            block = []
+            for raw in reversed(rows[-24:]):
                 if raw.get("role") not in {"user", "assistant"}:
                     continue
-                text = str(raw.get("content") or "")[:600]
+                text = str(raw.get("content") or "")
+                if len(text) > 600:
+                    text = "〔长消息未完整覆盖，不据片段判断最终结果〕"
                 line = f"- {raw.get('iso', '')} {'他' if raw['role'] == 'user' else '你'}：{text}"
                 if used + len(line) > 1800:
                     break
-                excerpts.append(line)
+                block.append(line)
                 used += len(line)
+            excerpts.extend(reversed(block))
         return "\n".join(excerpts)
 
     # ------------------------------------------------------------------ 候选池

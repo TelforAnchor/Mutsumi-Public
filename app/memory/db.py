@@ -52,6 +52,12 @@ class Database:
                 "prior TEXT NOT NULL, note TEXT NOT NULL, evidence_id INTEGER NOT NULL,"
                 "created_at TEXT NOT NULL, reverted_at TEXT)"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS episode_repairs ("
+                "episode_id INTEGER PRIMARY KEY REFERENCES episodes(id) ON DELETE CASCADE,"
+                "run_id TEXT NOT NULL, previous TEXT NOT NULL, vector BLOB, changed_at TEXT NOT NULL,"
+                "effective TEXT, undone INTEGER NOT NULL DEFAULT 0)"
+            )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_summary_target ON summary_clarifications(target_id)")
             if not any(row[1] == "stages_json" for row in conn.execute("PRAGMA table_info(benchmark_logs)")):
                 conn.execute("ALTER TABLE benchmark_logs ADD COLUMN stages_json TEXT NOT NULL DEFAULT '{}'")

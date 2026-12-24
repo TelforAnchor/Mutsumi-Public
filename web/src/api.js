@@ -467,6 +467,8 @@ export const api = {
 
   packets: {
     reviews: (params) => request('/api/memory/packets/reviews/recent', q(params)),
+    organize: (body) => request('/api/memory/packets/reviews/organize', { method: 'POST', body }),
+    restore: (body) => request('/api/memory/packets/reviews/restore', { method: 'POST', body }),
     unlinkReview: (id) => request(`/api/memory/packets/${id}/review/unlink`, { method: 'POST' }),
     confirmReview: (id, data) => request(`/api/memory/packets/${id}/review/confirm`, { method: 'POST', body: data }),
     undoReview: (id) => request(`/api/memory/packets/${id}/review/undo`, { method: 'POST' }),

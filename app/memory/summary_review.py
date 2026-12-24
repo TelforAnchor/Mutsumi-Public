@@ -279,23 +279,42 @@ async def plan_topics(models, batch):
 
 
 def evidence_only(batch, review):
-    """Keep the draft for inspection. Only complete, attributed messages can enter recall."""
+    """Keep context around late corrections even when the first pass failed."""
     ids = {e["id"] for e in review.get("evidence", [])}
-    lines = []
+    edits = re.compile(r"取消|改成|不去了|没去|不买|没买|别去|算了|推迟|改期|作废|更正|说错|其实|不是|不再|撤回|不用了|别提醒|没能|没有")
+    selected = {}
+    skipped = 0
+    missing_change = False
     size = 0
-    for m in batch:
-        if ids and m.id not in ids:
-            continue
+    # Keep a message whole. Never clip a qualifying clause or silently join pieces.
+    for m in sorted(batch, key=lambda x: (bool(edits.search(x.content)), x.id in ids, x.id), reverse=True):
         text = m.content.strip()
-        if not text or len(text) > 240 or size + len(text) > 540:
+        if len(text) > 240:
+            parts = re.split(r"(?<=[。！？\n])", text)
+            end = next((i for i in reversed(range(len(parts))) if edits.search(parts[i])), -1)
+            text = parts[end].strip() if end >= 0 else ""
+            if len(text) > 240 or len(text) < 3:
+                missing_change |= end >= 0
+                skipped += 1
+                continue
+        if not text or len(selected) >= 4 or size + len(text) > 540:
+            skipped += 1
+            continue
+        if ids and m.id not in ids and not edits.search(text):
             continue
         speaker = "他" if m.role == "user" else "我"
         channel = "语音转写" if m.delivery.get("actual_channel") == "voice" else "原话"
-        lines.append(f"{speaker}的{channel}「{text}」")
+        selected[m.id] = f"{speaker}的{channel}「{text}」"
         size += len(text)
-        if len(lines) == 4:
-            break
-    return "〔待核，仅据原话理解，不推定结果〕" + " ".join(lines or ["请查原始对话。"])
+    if missing_change:
+        selected.clear()
+    review["coverage"] = dict(total=len(batch), used=list(sorted(selected)), skipped=skipped,
+                              evidence=bool(ids))
+    label = "部分原话" if selected else "原话未覆盖"
+    if not ids:
+        label += "，未核实"
+    return f"〔待核，{label}，勿据此推定最终结果〕" + " ".join(
+        [selected[m.id] for m in batch if m.id in selected] or ["请查原始对话。"])
 
 
 async def examine(models, batch, summary, payload, *, store=None, plan=None):
@@ -440,6 +459,14 @@ def clarification(db, world, target, *, source=None):
 
 
 def with_clarification(db, world, target, text):
+    row = db.query_one(
+        "SELECT r.detail FROM summary_reviews r JOIN episodes e ON e.id=r.episode_id "
+        "WHERE e.world_id=? AND r.episode_id=? AND r.status='fuzzy'", (world, target))
+    if row:
+        info = json.loads(row["detail"])
+        if info.get("previousText") and info["previousText"] in text and info.get("checkedClaims"):
+            text = text.replace(info["previousText"], "".join(c["text"] for c in info["checkedClaims"]))
+        text = "〔只记得这些，未提到的细节不确定〕" + text
     item = clarification(db, world, target)
     if not item:
         return text

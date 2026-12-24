@@ -455,6 +455,8 @@ class Consolidator:
             review.update(held=True, draftTitle=title)
             title = f"待核对话 · {first.iso[11:16]}"
             summary = evidence_only(batch, review)
+            from app.memory.organize import digest
+            review["protected"] = digest([title, T.normalize(summary)])
             episode_data = {"importance": 0.2}
             fact_rows, claim_rows, payload = [], [], {}
             thoughts = ""

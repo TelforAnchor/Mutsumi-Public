@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, Field
 
 from app.admin.api import Ctx
 from app.memory.archive import verify_raw_archive
@@ -23,6 +23,38 @@ def _owned_packet(context: Any, packet_id: int, world: str):
     if row is None:
         raise HTTPException(status_code=404, detail="当前分区没有这条记忆包")
     return stack, row
+
+
+class OrganizeSettings(BaseModel):
+    enabled: bool
+    nightOnly: bool
+    limit: int = Field(ge=1, le=100)
+    retry: bool = False
+
+
+class RestoreVersion(BaseModel):
+    eid: int = Field(0, ge=0)
+    run: str = Field("", max_length=90)
+
+
+@router.post("/reviews/organize")
+def control_organizer(context: Ctx, body: OrganizeSettings):
+    from app.memory import organize
+
+    organize.configure(context.memory, body.model_dump(exclude={"retry"}), body.retry)
+    return organize.overview(context.memory)
+
+
+@router.post("/reviews/restore")
+def restore_version(context: Ctx, body: RestoreVersion):
+    from app.memory import organize
+
+    if bool(body.eid) == bool(body.run):
+        raise HTTPException(422, "请选择单包或批次")
+    try:
+        return {"count": organize.undo(context.memory, run=body.run, eid=body.eid)}
+    except organize.Changed as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 class PinIn(BaseModel):
@@ -161,7 +193,7 @@ async def packet_index(
 
 
 @router.get("/reviews/recent")
-async def recent_reviews(context: Ctx, world: str = "", status: Literal["all", "matched", "pending", "applied", "suggested", "reverted", "manual"] = "all",
+async def recent_reviews(context: Ctx, world: str = "", status: Literal["all", "organized", "source_only", "fuzzy", "matched", "pending", "applied", "suggested", "reverted", "manual"] = "all",
                          offset: int = Query(default=0, ge=0)) -> dict[str, Any]:
     from app.memory.summary_review import policy
 
@@ -182,7 +214,8 @@ async def recent_reviews(context: Ctx, world: str = "", status: Literal["all", "
             total["failed"] += int(not call.get("ok"))
             for key in ("prompt", "output", "ms"):
                 total[key] += int(call.get(key) or 0)
-    return dict(policy=policy(stack.consolidator.models), items=[dict(row) for row in rows[:10]], more=len(rows)>10,
+    from app.memory.organize import overview
+    return dict(organizer=overview(stack), policy=policy(stack.consolidator.models), items=[dict(row) for row in rows[:10]], more=len(rows)>10,
                 usage=usage, samples=len(samples))
 
 
@@ -335,7 +368,12 @@ async def patch_packet(
     changes = payload.model_dump(exclude_none=True)
     if not changes:
         return {"ok": True, "changed": False}
-    stack.store.update_episode(packet_id, **changes)
+    with stack.db.write():
+        stack.store.update_episode(packet_id, **changes)
+        stack.db.execute(
+            "UPDATE summary_reviews SET status='manual',detail=json_set(detail,'$.held',json('false')) "
+            "WHERE episode_id=? AND status IN ('pending','suggested')", (packet_id,))
+        _invalidate_portrait(stack, packet_id)
     return {"ok": True, "changed": True}
 
 

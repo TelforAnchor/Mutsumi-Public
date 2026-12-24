@@ -6,16 +6,31 @@ import { useUnsavedChanges } from '../useUnsavedChanges'
 
 const { loading, run } = useAsync()
 const items = ref([])
-const labels = { manual: '已人工确认', pending: '待核对', applied: '已自动更正', matched: '核对一致', suggested: '更正建议', reverted: '已撤销' }
+const labels = { organized: '已整理', fuzzy: '保留模糊印象', source_only: '仅留原话', manual: '已人工确认', pending: '待核对', applied: '已自动更正', matched: '核对一致', suggested: '更正建议', reverted: '已撤销' }
 const reviewOptions = Object.entries({ all: '全部记录', ...labels }).map(([value, label]) => ({ value, label }))
 const modes = [{ value: 'off', label: '关闭' }, { value: 'suggest', label: '只给建议' }, { value: 'auto', label: '自动更正' }]
 const reviews = ref(null)
+const repair = ref({ enabled: false, nightOnly: false, limit: 8 })
+async function setRepair(retry = false) {
+  const { enabled, limit, nightOnly } = repair.value
+  const result = await run(() => api.packets.organize({ enabled, limit, nightOnly, retry }), { success: '已更新整理计划' })
+  if (result) await fetchReviews(offset.value, true)
+}
+async function restoreRepair(batch = false) {
+  const id = detail.value.id
+  if (!window.confirm(batch ? '撤销该批次仍生效的全部整理？如有后续编辑将取消整个操作。' : '恢复该包的整理前版本？撤销后不再自动处理。')) return
+  const result = await run(() => api.packets.restore(batch ? { run: revision.value.run } : { eid: id }))
+  if (!result) return
+  if (detail.value?.id === id) await open({ id }, false)
+  await loadPage(page.value)
+  if (reviews.value) await fetchReviews()
+}
 const reviewMode = ref('off')
 const reviewModel = ref('')
 const tuning = ref({})
 const triggerOptions = [{ value: 'dispute', label: '存疑与改口' }, { value: 'important', label: '另含重要及复杂内容' }, { value: 'all', label: '全部复核' }]
 const thinkingOptions = [{ value: 'provider', label: '模型默认' }, { value: 'on', label: '开启思考' }, { value: 'off', label: '关闭思考' }]
-const steps = { topics: '话题与原话', evidence: '提取原话', check: '对照摘要', expert: '独立复核' }
+const steps = { organize: '逐项归纳', verify: '逐项复核', topics: '话题与原话', evidence: '提取原话', check: '对照摘要', expert: '独立复核' }
 const filter = ref('all')
 const offset = ref(0)
 const revision = computed(() => detail.value?.review)
@@ -28,6 +43,7 @@ async function fetchReviews(start = 0, sync = false) {
   offset.value = start
   reviews.value = data
   if (sync) {
+    if (data.organizer) repair.value = { ...data.organizer }
     reviewMode.value = data.policy.mode
     reviewModel.value = data.policy.model
     tuning.value = { ...data.policy }
@@ -263,9 +279,26 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
     <p class="page-hint" style="margin-top:0">共 {{ total }} 个包。参考次数表示已进入聊天上下文，不保证每次都用于回复。排序更新于 {{ snapshotAt || '加载中' }}，刷新后重排。</p>
 
     <details class="review" @toggle="event => event.target.open && fetchReviews(0, true)">
-      <summary>新增摘要核验与撤销</summary>
+      <summary>记忆整理 · 新增摘要核验与撤销</summary>
       <div v-if="reviews">
-        <p>先读原话，再独立对照摘要。只更正证据明确的局部细节。每个新增对话包最多额外调用三次模型。复核时会向所选模型提交对应原话，跨包更正会同时提交一条历史依据。</p>
+        <n-card v-if="reviews.organizer" size="small" title="空闲整理">
+          <p>{{ reviews.organizer.running ? '整理中' : reviews.organizer.enabled && reviews.policy.mode === 'auto' ? '自动接续' : '暂停' }} · 候选 {{ reviews.organizer.queue }} · 暂缓 {{ reviews.organizer.blocked }} · 今日已启动 {{ reviews.organizer.used }} 次</p>
+          <p>已整理 {{ reviews.organizer.totals.organized || 0 }} · 保留模糊印象 {{ reviews.organizer.totals.fuzzy || 0 }} · 仅留原话 {{ reviews.organizer.totals.source_only || 0 }}</p>
+          <p v-if="reviews.organizer.error">最近异常 {{ reviews.organizer.error }}。恢复后可重试。</p>
+          <p class="muted">最近自动整理 {{ reviews.organizer.last || '暂无' }}。仅自动更正模式和两个独立模型可用时运行。处理新旧受保护草稿，按启动次数计入每日上限。模糊细节无需人工审核。</p>
+          <n-space align="center">
+            <n-checkbox v-model:checked="repair.enabled">自动整理积压和新增草稿</n-checkbox>
+            <n-checkbox v-model:checked="repair.nightOnly">只在熟睡时</n-checkbox>
+            <label>每日上限<n-input-number v-model:value="repair.limit" size="small" :min="1" :max="100" /></label>
+            <n-button size="small" :loading="loading" @click="setRepair()">保存整理计划</n-button>
+            <n-button size="small" :disabled="!repair.enabled" @click="setRepair(true)">保存并重试异常</n-button>
+          </n-space>
+          <details><summary>预览候选 · 前十条</summary>
+            <n-button v-for="id in reviews.organizer.sample" :key="id" text style="margin:6px" @click="open({ id }, false)">#{{ id }}</n-button>
+            <span v-if="!reviews.organizer.queue">没有需要处理的草稿</span>
+          </details>
+        </n-card>
+        <p>首次核验与后台整理会向所选模型提交对应原话，跨包更正会同时提交一条历史依据。额外整理可能产生模型和向量费用。</p>
         <n-space align="center">
           <n-select v-model:value="reviewMode" :options="modes" size="small" style="width:130px" />
           <n-input v-model:value="reviewModel" size="small" placeholder="核验模型 · 使用聊天接口" style="width:210px" />
@@ -284,7 +317,7 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
           <n-button size="small" :loading="loading" @click="saveReview">保存设置</n-button>
         </n-space>
         <p class="muted">
-          自动模式下，待核草稿只供检查，回忆仅保留原话。开启分包后，至少 12 条消息且前后各有完整交流时才拆分。
+          自动模式下，草稿隔离期间只引用有限原话。开启分包后，至少 12 条消息且前后各有完整交流时才拆分。
           <br />当前 {{ modes.find(m => m.value === reviews.policy.mode)?.label }} · 归纳 {{ reviews.policy.writer }} · 核验 {{ reviews.policy.model || '未指定' }}
           · 复核 {{ reviews.policy.expert || '关闭' }}
           <span v-if="reviews.policy.expert && !reviews.policy.expertReady"> · 复核模型须与另两个模型不同</span>
@@ -421,9 +454,19 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
                 <n-button v-if="revision.later.active" size="tiny" @click="unlinkReview(detail.id)">撤回关联</n-button>
               </div>
               <strong>{{ labels[revision.status] }}</strong> · {{ revision.reason }}
+              <p v-if="revision.coverage" class="muted">初次摘录 {{ revision.coverage.used.length }} / {{ revision.coverage.total }} 条原话</p>
+              <template v-if="revision.organizedAt && !revision.reverted">
+                <p>整理于 {{ revision.organizedAt }}</p>
+                <p class="muted">原先回忆 · {{ revision.previousText }}</p>
+                <p v-for="(claim,i) in revision.checkedClaims" :key="i">{{ claim.text }} · 依据 #{{ claim.ids.join('、#') }}</p>
+                <n-space>
+                  <n-button size="small" @click="restoreRepair()">撤销本包整理</n-button>
+                  <n-button v-if="!revision.run.startsWith('auto-')" size="small" @click="restoreRepair(true)">撤销本批整理</n-button>
+                </n-space>
+              </template>
               <p v-if="revision.checkedCandidates">事实与画像候选有原话支持 {{ revision.supported?.length || 0 }} / {{ revision.checkedCandidates }} 项，存疑草稿不写入候选。</p>
               <p v-if="revision.splitAt">已在消息 #{{ revision.splitAt }} 前分包，新话题单独归纳。</p>
-              <p v-if="revision.held" class="muted">下面的草稿未写入回忆、画像或计划。请先核对原始对话。</p>
+              <p v-if="revision.held" class="muted">草稿未进入回忆、画像或计划。可等待自动整理。</p>
               <p v-if="revision.held || revision.after || revision.manualAt">原草稿 · {{ revision.before }}</p>
               <p v-if="revision.manualAt">{{ revision.manualAt }} · 最初待核原因 · {{ revision.originalReason }}</p>
               <n-button v-if="revision.held && !detail.compressionLevel && !detail.archived && !detail.pinned"
@@ -438,7 +481,7 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
               <details>
                 <summary>原话依据与分段</summary>
                 <p>{{ revision.created }} · {{ revision.writer }} → {{ revision.model || '无独立模型' }}</p>
-                <p v-for="call in revision.calls" :key="call.stage">{{ steps[call.stage] }} · {{ call.model }} · {{ call.ok ? '完成' : '失败' }} · {{ (call.ms / 1000).toFixed(1) }} 秒 · 输入 {{ call.prompt ?? '未知' }} / 输出 {{ call.output ?? '未知' }} tokens</p>
+                <p v-for="(call,i) in revision.calls" :key="i">{{ steps[call.stage] }} · {{ call.model }} · {{ call.ok ? '完成' : '失败' }} · {{ (call.ms / 1000).toFixed(1) }} 秒 · 输入 {{ call.prompt ?? '未知' }} / 输出 {{ call.output ?? '未知' }} tokens</p>
                 <p v-for="group in revision.segments" :key="group[0]">消息 #{{ group.join('、#') }}</p>
                 <p v-for="(e, i) in revision.evidence" :key="i">#{{ e.id }} {{ e.certain ? '' : '（存疑）' }}{{ e.quote }}</p>
                 <p v-for="(f, i) in revision.facts" :key="'fact' + i">事实候选 · {{ f.text }} · #{{ f.id }} {{ f.quote }}</p>
