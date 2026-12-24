@@ -87,6 +87,8 @@ def change(stack: Any, value: Any, *, source: str, source_text: str, now: dateti
     if value.quote and (not source_text or value.quote not in source_text):
         raise ValueError("约定依据必须是本轮用户原话")
     if value.shared:
+        if not getattr(stack.settings, "life_appointments_enabled", True):
+            raise ValueError("共同约定自动调整日程已关闭")
         import re
         if not value.quote:
             raise ValueError("共同安排必须引用用户依据；不能自行决定用户赴约")

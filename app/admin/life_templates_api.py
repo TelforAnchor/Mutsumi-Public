@@ -191,7 +191,13 @@ async def day_plan(
         target = date.fromisoformat(date_text) if date_text else now.date()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="日期格式应为 YYYY-MM-DD") from exc
+    import json
+    from app.life.appointments import active, groups
+
     info = plan_for_web(stack.db, stack.world_id, target, now=now)
+    info["appointments"] = dict(enabled=context.settings.life_appointments_enabled,
+                                active=groups(active(stack.db, now)),
+                                last=json.loads(stack.db.get_meta("life:appointment:" + stack.world_id) or "{}"))
     if target != now.date():
         from app.life.episodes import ongoing
         from app.life.timeline import phase_rows, resolve
@@ -206,6 +212,21 @@ async def day_plan(
         info.update(phase=view.phase, current=view.public(), effectivePlan=view.plan)
         info.update(director_view(stack, view, weather=context.weather, moments=context.moments))
     return info
+
+
+@router.post("/day-plan/appointment/{group}/cancel")
+async def cancel_appointment(group: int, context: Ctx):
+    from app.life.appointments import active, retire
+
+    db = context.memory.db
+    now = aware(context.clock.now(), context.settings.timezone)
+    try:
+        with db.write():
+            retire(db, active(db, now), str(group), now)
+            db.bump_revision()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
 
 
 @router.post("/day-plan/regenerate")

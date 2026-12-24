@@ -141,6 +141,22 @@ function addTodayPhase() {
   todayEditable.value.push(id)
   todayDraft.value.push({ phase_id: id, start: '23:00', end: '24:00', label: '', event: '', result_text: '', mood_label: '', mood_text: '' })
 }
+const bookings = computed(() => {
+  const byGroup = new Map()
+  for (const item of dayPlan.value?.appointments?.active || []) {
+    if (!byGroup.has(item.group)) byGroup.set(item.group, [])
+    byGroup.get(item.group).push(item)
+  }
+  return Array.from(byGroup.entries())
+})
+async function changeSync(value) {
+  await run(() => api.config.save({ life_appointments_enabled: value }))
+  await load()
+}
+async function cancelBooking(group) {
+  await run(() => api.lifeTemplates.cancelAppointment(group), { success: '后续时段已恢复' })
+  await load()
+}
 onMounted(load)
 </script>
 
@@ -195,14 +211,37 @@ onMounted(load)
         </template>
       </n-card>
     </div>
+    <n-card v-if="dayPlan?.appointments" title="共同约定" size="small" style="margin: 16px 0">
+      <template #header-extra>
+        <n-space align="center"><span>自动调整日程</span>
+          <n-switch aria-label="共同约定自动调整日程" :value="dayPlan.appointments.enabled" :disabled="loading" @update:value="changeSync" />
+        </n-space>
+      </template>
+      <p class="page-hint">双方确认后按需调用导演，安排今天或明天的活动。分段时间可暂留，到场以实际为准。关闭同步会保留已有约定。</p>
+      <p v-if="dayPlan.current?.scene_source === 'web'" class="page-hint">目前有后台场景覆盖。日程变动不会自动解除锁定，实际位置请在「角色状态」检查。</p>
+      <div v-for="[group, slots] in bookings" :key="group" class="booking">
+        <div>
+          <div v-for="slot in slots" :key="slot.start" class="booking-line">
+            <time>{{ slot.start.slice(5).replace('T', ' ') }}–{{ slot.end.slice(11) }}</time>
+            <span>{{ slot.activity }} · {{ slot.location }}</span>
+          </div>
+        </div>
+        <n-popconfirm @positive-click="cancelBooking(group)">
+          <template #trigger><n-button size="small" :disabled="loading">撤销这组安排</n-button></template>
+          仅撤销这组日程的剩余时段，保留过去的记录。待办和提醒不变。
+        </n-popconfirm>
+      </div>
+      <p v-if="!bookings.length">暂无待赴的约定</p>
+      <n-text v-if="dayPlan.appointments.last?.at" depth="3">最近处理 · {{ dayPlan.appointments.last.at.slice(5, 16).replace('T',' ') }} · {{ dayPlan.appointments.last.note }}</n-text>
+    </n-card>
     <DirectorTimeline :plan="dayPlan" @updated="load()" />
-    <n-card title="今日手动调整" size="small" style="margin-top: 16px">
+    <n-card title="今日日程调整记录" size="small" style="margin-top: 16px">
       <div v-for="item in adjustments" :key="item.id" style="margin-bottom: 8px">
         {{ item.detail.start.slice(11, 16) }}–{{ item.detail.end.slice(11, 16) }} · {{ item.detail.activity }} · {{ item.detail.reason }}
-        {{ item.status === 'active' ? '' : '（已被后续编辑替代）' }}
+        {{ item.status === 'active' ? '' : item.status === 'cancelled' ? '（已撤销或改期）' : '（已被后续编辑替代）' }}
       </div>
       <template #header-extra><n-button v-if="dayPlan?.plan" size="small" @click="editToday">仅修改今天的未来安排</n-button></template>
-      <p v-if="!adjustments.length" class="page-hint">暂无手动调整记录。</p>
+      <p v-if="!adjustments.length" class="page-hint">暂无调整记录。</p>
     </n-card>
     <n-modal v-model:show="editingToday" preset="card" title="仅修改今天 · 尚未开始的安排" style="max-width: 820px">
       <p class="page-hint">正在进行与已经结束的阶段已锁定。这里保存后立即影响今天后续生活；日程模板保留原样。</p>
@@ -229,4 +268,11 @@ onMounted(load)
 .schedule-layout :deep(.n-button__content) { white-space: normal; text-align: left; }
 .schedule-layout :deep(.n-button--block) { height: auto; min-height: 38px; padding: 7px; }
 @media (max-width: 900px) { .schedule-layout, .schedule-fields { grid-template-columns: 1fr; } }
+</style>
+
+<style scoped>
+.booking, .booking-line { display: flex; gap: 8px 16px; align-items: baseline; flex-wrap: wrap; }
+.booking { justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--border-color, #8883); }
+.booking-line { padding: 4px 0; }
+.booking-line time { font-variant-numeric: tabular-nums; color: var(--accent); }
 </style>

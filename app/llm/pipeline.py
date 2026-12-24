@@ -639,7 +639,9 @@ class DialogPipeline:
             turn.fresh_mood = director.appraise(stack, plan.appraisal, now, turn.conversation_id)
             turn.appraised_tension = bool(plan.appraisal.tension_delta)
             refresh(stack, now)
-            tools = list(plan.tools)
+            # A shared promise only becomes actionable after an actual delivered reply.
+            tools = [t for t in plan.tools if not (t.name == "adjust_life" and t.args.get("shared")
+                     and getattr(stack.settings, "life_schedule_templates_enabled", False))]
             if screen and not any(t.name == "look_at_screen" for t in tools):
                 tools.insert(0, director.ToolIntent("look_at_screen"))
             if mode in ("hybrid", "ondemand"):
@@ -848,6 +850,10 @@ class DialogPipeline:
             from app.companion import invitations
             if offers is None:
                 offers = invitations.recent(stack, turn.conversation_id, role.now)
+            from app.life.appointments import active, groups
+            if bookings := groups(active(stack.db, role.now)):
+                life_info += "\n已确认的共同日程（暂留时间不等于已经赴约，地点以实际为准）：" + compiler.safe_context(
+                    json.dumps(bookings[:8], ensure_ascii=False))
             if offers or invitations.topic(turn.scene_evidence):
                 life_info += "\n" + invitations.guidance(offers)
         if isinstance(stack, MemoryStack) and message.text:
@@ -1521,7 +1527,7 @@ class DialogPipeline:
 
         self._record_user(message, turn.user_content, stack=stack, history=history)
         if outgoing:
-            stack.record_message(
+            assistant_id = stack.record_message(
                 turn.conversation_id,
                 "assistant",
                 outgoing,
@@ -1547,6 +1553,14 @@ class DialogPipeline:
             available = {event.id for event in pending_shares(stack.db, limit=30, world_id=stack.world_id)}
             mark_shared(stack.db, [event_id for event_id in reply.material_ids if event_id in available])
         self._schedule_after_turn(turn, reply, stack=stack, message_id=message.stored_user_id)
+        if (isinstance(stack, MemoryStack) and turn.delivery_meta.get("delivery_status") == "confirmed"
+                and not turn.delivery_failed and getattr(stack.settings, "life_appointments_enabled", False)):
+            from app.life.appointments import reconcile
+
+            task = asyncio.create_task(reconcile(stack, self.models, turn.conversation_id,
+                                                 message.stored_user_id, assistant_id), name="shared-appointment")
+            self._after_tasks.add(task)
+            task.add_done_callback(self._after_tasks.discard)
 
     def _schedule_after_turn(
         self, turn: Turn, reply: CharacterReply, *, stack: MemoryStack, message_id=None

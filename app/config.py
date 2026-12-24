@@ -433,6 +433,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                 type="bool",
                 hint="开启后由每日导演在校历作息上补充未来生活细节。模型不可用时使用本地日程。",
             ),
+            ConfigField("life_appointments_enabled", "共同约定自动调整日程", type="bool",
+                        hint="确认送达后按需调用导演，安排今天或明天的共同活动。关闭后保留已写入安排。"),
             ConfigField(
                 "life_seasonal_search_enabled",
                 "天气与时令检索种子",
@@ -1184,6 +1186,7 @@ class Settings(BaseSettings):
     max_reply_delay_ms: int = 60000
     life_schedule_enabled: bool = True
     life_schedule_templates_enabled: bool = False
+    life_appointments_enabled: bool = True
     life_seasonal_search_enabled: bool = False
     life_tick_minutes: int = 5
     ffmpeg_path: str = Field(default_factory=lambda: _voice_default("runtime/ffmpeg.exe", "ffmpeg"))

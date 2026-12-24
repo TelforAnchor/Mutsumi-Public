@@ -452,6 +452,7 @@ export const api = {
       request(`/api/life/templates/${id}/enabled`, { method: 'POST', body: { enabled } }),
     remove: (id) => request(`/api/life/templates/${id}`, { method: 'DELETE' }),
     dayPlan: (date) => request('/api/life/day-plan', q({ date })),
+    cancelAppointment: group => request('/api/life/day-plan/appointment/' + encodeURIComponent(group) + '/cancel', { method: 'POST' }),
     editToday: (phases, revision) => request('/api/life/day-plan', { method: 'PUT', body: { phases, revision } }),
     regenerate: (date) =>
       request('/api/life/day-plan/regenerate', { method: 'POST', query: { date } }),
