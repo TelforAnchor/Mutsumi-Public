@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock
 
 from app.companion.autonomy import _explicit_return
@@ -32,7 +32,7 @@ async def test_remote_idle_request_propagates_no_cold_start(tmp_path, db):
 
 
 def test_contact_return_requires_explicit_finite_time():
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     for value in (None, 0, True, -1, float("nan"), 181):
         assert not _explicit_return({"next_minutes": value}, now)
     assert _explicit_return({"next_minutes": 15}, now)
