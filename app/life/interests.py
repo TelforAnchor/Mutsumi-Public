@@ -52,6 +52,8 @@ def snapshot(stack):
             group["research"] = data["evidence"]
         if op == "start":
             group["motive"] = data.get("why", "")
+            if data.get("source_id"):
+                group["source_id"] = data["source_id"]
         if op in OUTCOMES:
             group["stalls"] = group["stalls"] + 1 if op in {"unchanged", "failed"} else 0
             group["result"] = data["evidence"]
@@ -128,7 +130,7 @@ def relevant(stack, query):
     return ""
 
 
-def apply(stack, now, request, *, manual=False, offered=()):
+def apply(stack, now, request, *, manual=False, offered=(), source_id=None):
     if not isinstance(request, dict) or not isinstance(request.get("op"), str) or request["op"] not in LABELS:
         return False
     op = request["op"]
@@ -182,7 +184,9 @@ def apply(stack, now, request, *, manual=False, offered=()):
                     "SELECT id,kind,note,at,json_extract(details_json,'$.outcome') AS outcome FROM life_events"
                     " WHERE id=? AND at<=? AND json_extract(details_json,'$.world_id')=?",
                     (eid, now.isoformat(), stack.world_id))
-                if not row or not _eligible(g, row) or any(h["evidence_id"] == eid for x in groups for h in x["history"]):
+                linked = (row and source_id and source_id == g.get("source_id") and row["kind"] == "practice_finished"
+                          and row["id"] > g["revision"] and row["at"] >= g["at"])
+                if not row or not (linked or _eligible(g, row)) or any(h["evidence_id"] == eid for x in groups for h in x["history"]):
                     return False
                 if row["kind"] == "practice_finished":
                     # The practice record is authoritative. Never promote a failed attempt.
@@ -192,6 +196,8 @@ def apply(stack, now, request, *, manual=False, offered=()):
                 evidence = row["note"][:300]
         details = dict(world_id=stack.world_id, root=root, title=title, op=op, next=step,
                        manual=manual, evidence_id=eid, evidence=evidence, why=_clean(request.get("why"), 100))
+        if source_id and op == "start":
+            details["source_id"] = source_id
         return bool(_insert(stack.db, f"goal:{stack.world_id}:{parent}", "personal_goal", now,
                             f"{title} · {LABELS[op]}", details).rowcount)
 
@@ -201,7 +207,19 @@ def link_practice(stack, ended, eid, note, state, step):
     if state not in OUTCOMES:
         return False
     row = {"kind": "practice_finished", "id": eid, "at": ended.isoformat(), "note": note}
-    matches = [g for g in snapshot(stack) if g["state"] == "active" and _eligible(g, row)
+    goals = snapshot(stack)
+    reference = stack.db.scalar("SELECT json_extract(details_json,'$.reading_id') FROM life_events WHERE id=?"
+                                " AND json_valid(details_json) AND json_extract(details_json,'$.from_review')=1", (eid,))
+    if reference and enabled(stack):
+        source = stack.db.scalar("SELECT id FROM life_events WHERE kind='reading_found' AND json_valid(details_json)"
+                                 " AND json_extract(details_json,'$.world_id')=? AND json_extract(details_json,'$.reading_id')=?"
+                                 " ORDER BY id DESC LIMIT 1", (stack.world_id, reference))
+        anchored = [g for g in goals if source and g.get("source_id") == source and g["state"] == "active"]
+        if len(anchored) == 1:
+            rev = anchored[0]["revision"]
+            return apply(stack, ended, dict(op=state, revision=rev, evidence_id=eid, next=step),
+                         offered=[dict(revision=rev, evidence=[dict(evidence_id=eid)])], source_id=source)
+    matches = [g for g in goals if g["state"] == "active" and _eligible(g, row)
                and _key(g["title"]) in _key(note)]
     if len(matches) != 1:
         return False

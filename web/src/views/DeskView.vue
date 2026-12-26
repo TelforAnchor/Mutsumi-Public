@@ -222,6 +222,19 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
           <label><input v-model="prefs.event_autonomy_enabled" type="checkbox">随经历自主决定</label>
           <p>{{ prefs.event_autonomy_enabled ? '对话结束、生活有变化或挂念到期时可以再考虑。长空档也可中途调整。' : '沿用原来的独立窗口与每日限制。' }}</p>
           <template v-if="prefs.event_autonomy_enabled">
+            <label><input v-model="prefs.autonomy_continuity" type="checkbox">空闲时回想经历与延续兴趣</label>
+            <p>在新的空闲时段，睦可以回读已有摘录，记下想法或放下。合适时再尝试，是否联系单独判断。可能增加模型费用。关闭后保留已有记录。</p>
+            <details v-if="data.continuity?.length">
+              <summary>最近的回想 · {{ data.continuity.length }} 条</summary>
+              <article v-for="row in data.continuity" :key="row.source_id">
+                <small>{{ date(row.at) }} · {{ ({ reading_found: '读过', personal_moment: '经历', practice_finished: '尝试过' })[row.source_kind] }}</small>
+                <p>{{ row.source }}</p>
+                <blockquote v-if="row.quote">{{ row.quote }}</blockquote>
+                <p>当时的想法 · {{ row.note }}</p>
+                <small v-if="row.goal">留下的兴趣 · {{ row.goal }}</small>
+                <small v-if="row.try_later">当时想找机会试试，结果见阅读与实践。</small>
+              </article>
+            </details>
             <label v-for="(v,k) in levels" :key="k" class="level">{{ v }} <input v-model.number="prefs['autonomy_'+k]" type="range" min="1" max="5"> {{ prefs['autonomy_'+k] }}</label>
             <label v-for="(v,k) in switches" :key="k"><input v-model="prefs[k]" type="checkbox">{{ v }}</label>
             <p>倾向从弱到强，不要求凑数。私人留影沿用动态配图开关和生图预算。关闭应急上限后仍可能产生联网及模型费用。</p>

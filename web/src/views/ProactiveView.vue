@@ -452,6 +452,8 @@ onUnmounted(() => {
         <summary>最近的自主判断 · {{ status.autonomy.checks.length }} 次</summary>
         <article v-for="(row, index) in status.autonomy.checks" :key="index" class="entry-text">
           <b>{{ entryTime(row.at) }} · {{ row.sent ? '已发出' : autonomyActions[row.action] || autonomyStatusLabel(row.status) }}</b>
+          <small v-if="row.privateCue">这次想起了自己的经历，是否分享由她判断。</small>
+          <small v-if="row.practice">{{ row.practice }}</small>
           <div class="muted">{{ row.revisit ? '回看上次约好的时机' : row.offered ? '可主动联系' : row.block || '未进入联系判断' }} · {{ row.reason }}</div>
         </article>
       </details>
