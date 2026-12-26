@@ -10,6 +10,12 @@ const styles = [
   { value: 'photo_2_5d', label: '2.5D 仿现实（出镜）' },
   { value: 'anime_2d', label: '纯二次元（出镜）' },
 ]
+const shotNames = { portrait: '固定机位', selfie: '自拍', environment: '环境', object_pov: '物品' }
+const photoLabels = {
+  confirmed: '已确认交付', generated: '已生成 · 暂无交付确认', declined: '不想拍', unavailable: '当前不方便',
+  invalid_request: '旧版请求无效', photo_context_error: '拍摄环境异常', invalid_photo_args: '构图参数缺失或无效',
+  budget_exhausted: '预算或张数已用完', photo_disabled: '拍照已关闭', image_gen_failed: '生成失败', ok: '工具成功',
+}
 const modeLabels = { scenery_pov: '纯景物', photo_2_5d: '2.5D 仿现实', anime_2d: '二次元' }
 const outfitLabels = {
   casual: '日常便服',
@@ -40,6 +46,7 @@ const fieldMap = {
   image_gen_resolution: 'resolution',
   image_gen_default_style: 'defaultStyle',
   image_gen_enabled: 'enabled',
+  chat_photo_enabled: 'chatPhoto',
   image_gen_use_references: 'useReferences',
   image_gen_daily_max: 'dailyMax',
   image_gen_unit_price_cny: 'unitPriceCny',
@@ -313,6 +320,18 @@ onUnmounted(() => {
     </div>
     <p v-if="usage?.blockReason" class="muted">{{ usage.blockReason }}。手动试画计入今日用量。</p>
 
+    <n-card v-if="status" size="small" title="对话拍照" style="margin-bottom:16px">
+      <p>{{ status.enabled && status.chatPhoto ? '已开启' : '已关闭' }} · 线上和同处都可以提出拍照请求。她愿意并且方便时才拍，双手演奏可用固定机位。共用自动生图预算。</p>
+      <details v-if="status.photoAttempts?.length">
+        <summary>最近的拍照记录 · {{ status.photoAttempts.length }} 次</summary>
+        <p v-for="(row, i) in status.photoAttempts" :key="i">
+          {{ new Date(row.at).toLocaleString('zh-CN') }} · {{ shotNames[row.shot] || '拍照' }} · {{ photoLabels[row.code] || row.code }}
+          <small v-if="row.normalized"> · 已校正参数</small>
+          <small v-if="row.fields?.length"> · {{ row.fields.join(' / ') }}</small>
+        </p>
+      </details>
+      <small v-else class="muted">还没有拍照请求。可在下方生图设置中调整开关。</small>
+    </n-card>
     <n-card v-if="scenes" size="small" title="主世界现场画面" style="margin-bottom:16px">
       <template #header-extra>
         <n-switch :value="scenes.options.scene_enabled" :disabled="sceneSaving" @update:value="v => updateScene({ scene_enabled: v })" />
@@ -359,6 +378,7 @@ onUnmounted(() => {
             </n-form-item>
             <n-form-item label="默认风格策略"><n-select v-model:value="form.image_gen_default_style" :options="styles" /></n-form-item>
             <n-form-item label="启用自动生图"><n-switch v-model:value="form.image_gen_enabled" /></n-form-item>
+            <n-form-item label="允许对话拍照"><n-switch v-model:value="form.chat_photo_enabled" /></n-form-item>
             <n-form-item label="出镜附带参考图"><n-switch v-model:value="form.image_gen_use_references" /></n-form-item>
             <n-form-item v-for="field in budgetFields" :key="field.key" :label="field.label">
               <n-input-number v-model:value="form[field.key]" :min="0" :max="field.max" :step="field.step"

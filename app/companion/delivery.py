@@ -444,7 +444,8 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         caption = sanitize_outgoing("\n".join(bubbles))
         if not caption:
             return result
-        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id, result=result):
+        with _reply_metadata(sender, reply, result.scene, reading_id=reading_id, result=result) as meta:
+            meta["expected_photo"] = picture_key
             complete = await _send_photo(sender, recipient, settings, picture_key, caption, reply_to, preflight)
         if not complete:
             if preflight and not preflight():

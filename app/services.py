@@ -889,11 +889,11 @@ class AppContext:
                 log.exception("本次实践回顾暂缓，保留待处理事件")
         now = self.clock.now()
         ready = advance(self.memory.db, now, world_id=self.memory.world_id)
-        from app.companion.autonomy import check
+        from app.companion.autonomy import cycle
 
         try:
             async with asyncio.timeout(270):
-                action = await check(self, now=now)
+                action = await cycle(self, now=now)
         except TimeoutError:
             return "自主检定超时，已释放检定占用并保留重试"
         return f"活动已同步，待续念头 {ready}，自主检定 {action}"

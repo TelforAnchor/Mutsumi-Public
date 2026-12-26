@@ -334,7 +334,7 @@ onUnmounted(() => {
         </div>
       </n-card>
       <n-card size="small" title="自主发布">
-        <p v-if="status.eventMode">随经历决定是否分享，也可以留在 <a href="#desk">私人相册</a>。</p>
+        <p v-if="status.eventMode">有新素材时独立考虑是否发布。每批只判断一次，没有想分享的内容可以留在 <a href="#desk">私人相册</a>。</p>
         <p v-else-if="status.independent">空闲时会单独翻看近期经历，决定是否发布。可在「主动消息」调整选材机会并查看每次执行结果。</p>
         <p v-else>自主检定结合活动与素材决定是否发布。</p>
         <p class="muted">可用生活素材 {{ status.candidates ?? 0 }} 条 · {{ status.imageStatus }}</p>
@@ -344,6 +344,12 @@ onUnmounted(() => {
           <n-tag v-if="!status.eventMode" size="small">软冷却剩余 {{ status.softCooldownMinutes ?? '—' }} 分钟</n-tag>
         </n-space>
         <p v-if="status.locationProjection?.mode === 'model_opt_in'" class="muted">定位投影 · 小睦选择公开定位时，系统填入发布当下的实时地点。</p>
+        <details v-if="status.eventMode && status.checks?.length">
+          <summary>最近的分享判断</summary>
+          <p v-for="row in status.checks" :key="row.at">
+            {{ new Date(row.at).toLocaleString('zh-CN') }} · {{ row.count }} 条素材 · {{ row.status }} {{ row.reason }}
+          </p>
+        </details>
         <div class="trigger-row">
           <n-select v-model:value="triggerKind" size="small" :options="triggerKinds" aria-label="发布类型" :disabled="!!action" />
           <n-input v-model:value="triggerTopic" size="small" placeholder="想法（选填）" maxlength="180" :disabled="!!action" />

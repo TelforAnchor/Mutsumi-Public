@@ -174,6 +174,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
         description="为动态和聊天分享生成图片，可在生图工坊试画。",
         fields=(
             ConfigField("image_gen_enabled", "启用自动生图", type="bool"),
+            ConfigField("chat_photo_enabled", "允许对话拍照（线上与同处）", type="bool"),
             ConfigField("image_gen_provider", "服务商", type="select",
                         options=(("minimax", "MiniMax"), ("qwen", "阿里云百炼"),
                                  ("openai_compat", "Seedream / OpenAI 兼容"), ("gemini", "Gemini"))),
@@ -986,6 +987,7 @@ class Settings(BaseSettings):
 
     # ------------------------------------------------------------- 图像生成
     image_gen_enabled: bool = False
+    chat_photo_enabled: bool = True
     image_gen_provider: Literal["minimax", "qwen", "openai_compat", "gemini"] = "minimax"
     image_gen_base_url: str = "https://api.minimaxi.com/v1"
     image_gen_api_key: str = Field("", repr=False)

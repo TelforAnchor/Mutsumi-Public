@@ -35,7 +35,8 @@ def overview(context: Ctx, phone: bool = False):
     partner = context.access.owner() if getattr(context, "access", None) else None
     role = stack.role_snapshot(now)
     from app.companion.continuity import journal
-    return {"continuity": journal(stack, now), "items": rows, "photos": desk.photos(stack), "now": now.isoformat(),
+    private = json.loads(stack.db.get_meta(f"private-life:{stack.world_id}") or "{}")
+    return {"privateChecks": private.get("checks", [])[::-1], "continuity": journal(stack, now), "items": rows, "photos": desk.photos(stack), "now": now.isoformat(),
             "pace": {**role.pace, "activity": role.character.activity,
                      "enabled": not stack.db.get_meta(f"pace-paused:{stack.world_id}"),
                      "inviting": not stack.db.get_meta(f"invitation-off:{stack.world_id}")},

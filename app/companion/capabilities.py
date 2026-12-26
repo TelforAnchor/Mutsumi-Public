@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.life.semantic_review import Review
 
@@ -19,9 +19,41 @@ class Arguments(BaseModel):
 
 
 class TakePhoto(Arguments):
-    shot_type: Literal["selfie", "environment", "object_pov"]
+    shot_type: Literal["selfie", "portrait", "environment", "object_pov"]
     idea: str = Field(min_length=2, max_length=240)
     willing: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_shot(cls, raw):
+        """Repair unambiguous director variants only, before any chargeable operation."""
+        if not isinstance(raw, dict):
+            return raw
+        data = raw.copy()
+        for alias, field in (("shotType", "shot_type"), ("type", "shot_type"), ("willing?", "willing"),
+                             ("description", "idea"), ("composition", "idea"), ("prompt", "idea")):
+            if alias in data and field not in data:
+                data[field] = data.pop(alias)
+        # Authoritative scene facts are supplied by the runtime.
+        for key in ("location", "time", "weather", "outfit", "mood"):
+            data.pop(key, None)
+        if isinstance(data.get("willing"), str) and data["willing"].strip().lower() in ("false", "true"):
+            data["willing"] = data["willing"].strip().lower() == "true"
+        if isinstance(data.get("idea"), str):
+            data["idea"] = data["idea"].strip()[:240]
+        shot = data.get("shot_type")
+        if isinstance(shot, str):
+            shot = shot.strip().lower()
+            data["shot_type"] = {"自拍": "selfie", "人像": "portrait", "fixed": "portrait",
+                                 "定时": "portrait", "环境": "environment", "scene": "environment",
+                                 "物品": "object_pov", "object": "object_pov"}.get(shot, shot)
+        if not shot and isinstance(data.get("idea"), str):
+            idea = data["idea"]
+            if any(k in idea for k in ("弹吉他", "练琴", "双手演奏", "固定机位", "出镜")):
+                data["shot_type"] = "portrait"
+            elif "自拍" in idea:
+                data["shot_type"] = "selfie"
+        return data
 
 
 class Search(Arguments):
@@ -145,7 +177,7 @@ _CATALOG = (
     Capability(
         "take_photo", TakePhoto, "external",
         "面对面或线上都可拍一张此刻的照片。先按意愿、忙闲与场合判断，不想拍就自然拒绝，不调用。"
-        "他想看照片或确有特别想分享的画面才拍，每轮至多一次。selfie 自拍出镜，environment 周围环境，"
+        "他想看照片或确有特别想分享的画面才拍，每轮至多一次。selfie 手持自拍，portrait 固定机位或他拍（如弹吉他），environment 周围环境，"
         "object_pov 眼前物件。idea 只写取景、物件和表情，时间地点、天气、衣着由系统提供。"
         "成功时照片随回复送达，失败就如实说没拍成或发不出；勿输出图片链接、编号或占位符。", True,
     ),
