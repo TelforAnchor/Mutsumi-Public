@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from app.companion import rhythm
+from app.core.time_awareness import guidance as time_guidance
 from app.life.facts import aware
 from app.memory.text import normalize
 
@@ -619,7 +620,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 "有关 contact.concern 的私下回想仅在 can_reflect 且选 pass 时考虑。愿等他自己再提填 reflection=wait，仍惦记填 remember。不要揣测他的感受。") +
                 "topic 只填值得记下的念头、具体公开阅读问题或联系缘由，不写发给用户的话。" + (rhythm.PRIVATE if lane == "private" else rhythm.DIRECTION if attention else "") + (interests.DIRECTION if "interest" in options else "")
                 + ((album.PRIVATE if lane == "private" else album.DIRECTION) if cues else ""),
-                {"attention": attention, "pace": getattr(role, "pace", {}), "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
+                {"clock": time_guidance(getattr(ctx,"clock",None), now, role=role), "attention": attention, "pace": getattr(role, "pace", {}), "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
                  "location": role.character.location, "minutes_left": minutes_left,
                  "next_break": {"time": window.isoformat(), "label": window_label},
                  "micro_hook": phase.get("micro_hook"), "open_hooks": hooks,

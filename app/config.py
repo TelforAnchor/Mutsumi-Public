@@ -787,6 +787,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("bubble_gap_max_ms", "气泡间隔最大(ms)", type="number", minimum=0, maximum=10000),
             ConfigField("debounce_seconds", "消息合并等待(秒)", type="float", minimum=0.0, maximum=15.0,
                         hint="他连发几条时，等这么久再一起回。0 = 不合并。"),
+            ConfigField("clock_report_guard", "发送前校对当前报时", type="bool",
+                        hint="只校正明确的当前报时，保留约定、历史和作品台词。与作息、时区设置独立。"),
             ConfigField("sleep_start", "通常就寝时间", type="time"),
             ConfigField("night_grace_minutes", "交谈或陪看最多推迟入睡（分钟，0 为到点睡）", type="number", minimum=0, maximum=180),
             ConfigField("sleep_end", "睡眠结束", type="time",
@@ -1123,6 +1125,7 @@ class Settings(BaseSettings):
     vision_max_images: int = 3
 
     # ------------------------------------------------------------- 作息
+    clock_report_guard: bool = True
     sleep_start: time = time(0, 30)
     night_grace_minutes: int = Field(default=75, ge=0, le=180)
     sleep_end: time = time(7, 30)

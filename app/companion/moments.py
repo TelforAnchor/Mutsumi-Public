@@ -314,6 +314,9 @@ class MomentsService:
             return self._require_post(post_id)
 
     def add_comment(self, post_id: int, author: str, text: str, reply_to_id: int | None = None) -> dict:
+        if author == "assistant" and isinstance(text,str) and getattr(self.settings,"clock_report_guard",True):
+            from app.core.time_awareness import correct
+            text = correct(text,self.clock.now())
         if author not in _AUTHORS:
             raise ValueError("评论者无效")
         if not isinstance(text, str) or not text.strip() or len(text.strip()) > 1000:
@@ -529,7 +532,9 @@ class MomentsService:
     async def _ask(self, instruction: str, facts: dict, *, timeout: float, max_tokens: int) -> dict:
         from app.life.world_ledger import render_world_ledger
 
-        facts = {**facts, "world_ledger": render_world_ledger(self.stack)}
+        from app.core.time_awareness import guidance
+        facts = {**facts, "world_ledger": render_world_ledger(self.stack),
+                 "clock":guidance(self.clock,self.clock.now())}
         models = getattr(self.ctx, "models", None)
         if models is None:
             return {}
@@ -649,6 +654,9 @@ class MomentsService:
             location = occurrence["location"] if resume else current.character.location
             spot = (location or "")[:100] if draft["show_location"] else ""
             text, picture = draft["text"], draft["picture"]
+            if not draft.get("event_id") and not draft.get("reading") and getattr(self.settings,"clock_report_guard",True):
+                from app.core.time_awareness import correct
+                text = correct(text,self.clock.now())
             from app.companion.initiative import mark_effect
             mark_effect()
             post_id = self._insert_post(now, "assistant", text, [picture] if picture else [], spot,

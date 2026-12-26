@@ -266,9 +266,11 @@ async def review(ctx, now):
         now,
         expected=item["rev"],
     )
+    from app.core.time_awareness import guidance
     evidence = a.dialogue(stack, owner.key, None, None, now)
     payload = dict(
         now=now.isoformat(),
+        clock=guidance(ctx.clock,now,role=role),
         plan=brief(item),
         phase=role.character.activity,
         location=role.character.location,

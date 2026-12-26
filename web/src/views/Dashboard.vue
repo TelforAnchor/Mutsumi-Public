@@ -187,6 +187,11 @@ async function setCapture(key, enabled, local = false) {
   await load()
 }
 
+async function setClockGuard(value) {
+  await run(() => api.config.save({ clock_report_guard: value }), { success: '报时校对设置已保存' })
+  await refreshStatus()
+}
+
 async function setGameSpeech(value) {
   await run(() => api.config.save({ game_voice_input: value }), { success: '游戏语音设置已保存' })
   await refreshStatus()
@@ -510,16 +515,29 @@ async function openConsole() {
           </n-space>
         </n-card>
 
-        <n-card size="small">
-          <template #header><NavIcon name="moon" />夜间留言</template>
-          <n-space vertical size="small">
-            <div class="kv-line">{{ status.sleeping === undefined ? '正在读取' : status.sleeping ? '睡眠中' : (status.rest?.stage || '已醒来') }}<span v-if="sleepWindow"> · {{ sleepWindow }}</span></div>
-            <n-text depth="3">这是通常作息。交谈或陪看时可以晚些睡，真正睡着后静默收信，醒后按顺序回复。</n-text>
-            <a href="#config?field=night_grace_minutes">延后入睡上限</a>
-            <a href="#config?field=sleep_start">设置睡眠时间 <NavIcon name="arrow-right" :size="16" /></a>
-          </n-space>
-        </n-card>
+      </template>
+      <n-card size="small">
+        <template #header><NavIcon name="moon" />夜间留言</template>
+        <n-space vertical size="small">
+          <div class="kv-line">{{ status.sleeping === undefined ? '正在读取' : status.sleeping ? '睡眠中' : (status.rest?.stage || '已醒来') }}<span v-if="sleepWindow"> · {{ sleepWindow }}</span></div>
+          <template v-if="status.clock">
+            <div class="kv-line">
+              <span>取样 {{ status.clock.zone }} · {{ status.clock.at.slice(11, 19) }}</span>
+              <a v-if="!daily" href="#config?field=timezone">生活时区</a>
+            </div>
+            <n-text v-if="!status.sleeping && status.clock.toBed > 0" depth="3">距通常就寝还有 {{ status.clock.toBed }} 分钟</n-text>
+            <div class="kv-line">
+              <span>发送前校对当前报时</span>
+              <n-switch aria-label="发送前校对当前报时" :value="status.clock.guard" @update:value="setClockGuard" />
+            </div>
+          </template>
+          <n-text depth="3">这是通常作息。交谈或陪看时可以晚些睡，真正睡着后静默收信，醒后按顺序回复。</n-text>
+          <a v-if="!daily" href="#config?field=night_grace_minutes">延后入睡上限</a>
+          <a v-if="!daily" href="#config?field=sleep_start">设置睡眠时间 <NavIcon name="arrow-right" :size="16" /></a>
+        </n-space>
+      </n-card>
 
+      <template v-if="!daily">
         <n-card v-if="effective" size="small">
           <template #header><NavIcon name="config" />当前生效参数</template>
           <n-space vertical size="small">

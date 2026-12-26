@@ -794,7 +794,7 @@ class DialogPipeline:
                     card = {**(card or {}), "habits": habit_selection.options(pool)}
                 turn.diagnostics["habit_ms"] = elapsed_ms(started_habits)
             raw_plan = await director.direct(
-                self.models, self.settings, turn, role=director_role, frame=frame, current_detail=current_detail,
+                self.models, self.settings, turn, role=director_role, frame=frame, current_detail=current_detail, clock=self.clock,
                 entry=entry_hint, quote=quoted_hint, screen=self.screen if turn.screen_invited else None,
                 residence=_comp_state.residence_context(stack), working_card=card,
             )
@@ -852,6 +852,8 @@ class DialogPipeline:
             from app.companion import invitations
             if offers is None:
                 offers = invitations.recent(stack, turn.conversation_id, role.now)
+            from app.core.time_awareness import guidance as time_guidance
+            life_info += "\n" + time_guidance(self.clock, role.now, role=role)
             from app.life.appointments import active, groups
             if bookings := groups(active(stack.db, role.now)):
                 life_info += "\n已确认的共同日程（暂留时间不等于已经赴约，地点以实际为准）：" + compiler.safe_context(

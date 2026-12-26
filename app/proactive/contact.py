@@ -456,6 +456,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             prompt += "本次不主动邀约，也不催答。"
         else:
             prompt += "若确有想一起做的具体事情，可以开口邀请他。近期已邀请过的事不换说法再问。"
+        from app.core.time_awareness import guidance as time_guidance, guard
+        prompt += "\n" + time_guidance(planner.clock,now,role=role)
         prompt += "\n" + CONTACT_SCENE_GUIDANCE[scene]
         from app.companion.visual import guidance
         prompt += "\n" + guidance(planner.sender, scene, proactive=True)
@@ -607,6 +609,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         if reply.is_pass:
             outcome.blocked_reason = "没有适合发出的表达"
             return outcome
+        guard(reply, planner.clock.now(), planner.settings)
         text = "\n".join(reply.outgoing_bubbles()).strip()
         if not text and reply.wants_sticker:
             text = "拟用表情表达：" + (reply.send_sticker or reply.sticker_intent)
@@ -627,6 +630,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
                     raise ValueError("简短表达需重新判断")
             reply = await checked_reply(stack.consolidator.models, messages, json.dumps(
                 {"text": compact, "emotion": reply.emotion}, ensure_ascii=False))
+            guard(reply, planner.clock.now(), planner.settings)
             text = " ".join(reply.spoken_bubbles()).strip()
             if reply.is_pass or not text or len(text) > 75:
                 raise ValueError("简短表达未通过复核")

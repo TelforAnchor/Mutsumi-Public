@@ -14,6 +14,7 @@ from app.companion import rhythm
 from app.companion.reading_records import AUTONOMOUS_FILTER, add_note, normalize_reading_record, reading_pages
 from app.companion.web_research import research
 from app.core.logging import get_logger
+from app.core.time_awareness import guidance as time_guidance
 from app.life.facts import aware
 from app.life.templates import phase_availability
 from app.life.time import local_time
@@ -352,6 +353,7 @@ async def plan_next_reading(stack, now, *, force_refresh: bool = False) -> dict:
                     '只输出 JSON：{"planned_topic":"公开阅读主题","reason":"自己的安排"}。'
                 )},
                 {"role": "user", "content": json.dumps({
+                    "clock":time_guidance(stack.clock,now),
                     "time": datetime.fromtimestamp(plan["next_at"], now.tzinfo).isoformat(),
                     "phase": plan["phase_label"], "suggested_topic": plan["planned_topic"],
                     "recent_readings": _recent_queries(stack),
@@ -609,6 +611,7 @@ async def _study_question(stack, models, phase, mood, *, autonomous_outcomes, ca
             "SELECT note FROM life_events WHERE kind='personal_moment' AND json_extract(details_json,'$.world_id')=? ORDER BY id DESC LIMIT 5",
             (stack.world_id,))]
     return await _decide(models, instruction, {
+        "clock":time_guidance(stack.clock,stack.clock.now()),
         "activity": phase.get("event", ""), "detail": "" if autonomous_outcomes else phase.get("experience", ""),
         "location": phase.get("location"), "recent_moments": prior, "feeling": mood,
         "recent_readings": recent,
@@ -627,6 +630,7 @@ async def _try_method(stack, role, identity, domain, query, reading, *, ticket=N
         "可以做听辨、观察构图、纸上试笔等，不能推断他正在做什么。"
         "动作只写当场能试的事。园艺可以先观察或做一步，生长变化留待以后观察。缺少依据或器材就返回 {}。不要预写效果。",
         {
+            "clock":time_guidance(stack.clock, stack.clock.now(), role=role),
             "domain": domain,
             "activity": getattr(role.character, "activity", phase["event"]),
             "location": getattr(role.character, "location", phase.get("location")),
@@ -746,7 +750,7 @@ async def reflect_practice(stack, now, *, coordinator=None):
                 "不得虚构他参与、外部验证、额外器材或短时间内植物生长，不沿用旧困难充数。"
                 '只返回 JSON {"state":"progress|unchanged|failed|stopped|finished|uncertain",'
                 '"experience":"第一人称短句，限80字","next":"自己还想试的事，允许为空"}。',
-                {"topic": details["question"], "location": details["occurred_location"],
+                {"clock":time_guidance(stack.clock,now), "topic": details["question"], "location": details["occurred_location"],
                  "activity": details["event"], "minutes": seconds // 60, "method": details["action"],
                  "personal_goal": relevant(stack, details["question"] + " " + details["action"]),
                  "reference": details["quote"], "prior": progress}, timeout=25, max_tokens=500)
