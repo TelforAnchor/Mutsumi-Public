@@ -410,6 +410,7 @@ class MomentsService:
                  ORDER BY e.id LIMIT 1) AS location
                FROM companion_readings AS r
                 WHERE r.world_id=? AND r.at>=? AND r.at<=? AND {AUTONOMOUS_FILTER}
+                AND COALESCE(json_extract(r.content,'$.origin'),'autonomous') <> 'chat_curiosity'
                 AND NOT EXISTS (
                     SELECT 1 FROM moments_posts p WHERE p.world_id=r.world_id AND p.reading_id=r.id
                 ) ORDER BY r.at DESC,r.id DESC LIMIT 1""",

@@ -212,6 +212,8 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
     if source_text.strip() and (name == "read_interest" or getattr(value, "intent", "") == "curious"):
         from app.companion import learning
         origin = "chat_curiosity"
+        if not learning.specific_query(value.query):
+            raise ValueError("只有宽泛类别，请结合上下文改用具体公开专名或问题，无法确定就先询问")
         block = learning._browse_block(stack, now)
         if block or getattr(value, "url", ""):
             raise ValueError(block or "自主查询只用公开主题")

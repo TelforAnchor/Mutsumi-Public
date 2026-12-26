@@ -11,7 +11,7 @@ from app.companion import affairs, desk, invitations
 from app.life import belongings, pace
 
 router = APIRouter(prefix="/api/desk", tags=["desk"])
-PREFS = ("autonomy_continuity","event_autonomy_enabled","autonomy_limits_enabled","autonomy_album_enabled",
+PREFS = ("autonomy_continuity","autonomy_curiosity_traces","event_autonomy_enabled","autonomy_limits_enabled","autonomy_album_enabled",
          "autonomy_care","autonomy_curiosity","autonomy_depth","autonomy_share",
          "day_assistant_enabled","day_infer_enabled","schedule_reading_daily_max",
          "moments_daily_max","proactive_daily_max","schedule_reading_enabled","moments_enabled","proactive_enabled")
@@ -34,9 +34,9 @@ def overview(context: Ctx, phone: bool = False):
                           r["device"] != "expired" and datetime_valid(r, now))]}
     partner = context.access.owner() if getattr(context, "access", None) else None
     role = stack.role_snapshot(now)
-    from app.companion.continuity import journal
+    from app.companion.continuity import journal, sparks
     private = json.loads(stack.db.get_meta(f"private-life:{stack.world_id}") or "{}")
-    return {"privateChecks": private.get("checks", [])[::-1], "continuity": journal(stack, now), "items": rows, "photos": desk.photos(stack), "now": now.isoformat(),
+    return {"sparks": sparks(stack, now), "privateChecks": private.get("checks", [])[::-1], "continuity": journal(stack, now), "items": rows, "photos": desk.photos(stack), "now": now.isoformat(),
             "pace": {**role.pace, "activity": role.character.activity,
                      "enabled": not stack.db.get_meta(f"pace-paused:{stack.world_id}"),
                      "inviting": not stack.db.get_meta(f"invitation-off:{stack.world_id}")},

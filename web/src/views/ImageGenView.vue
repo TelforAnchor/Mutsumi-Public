@@ -524,7 +524,7 @@ onUnmounted(() => {
           </div>
           <p class="gallery-idea">{{ record.idea }}</p>
           <div class="gallery-footer">
-            <small class="muted">{{ timeLabel(record) }} · #{{ record.id }} {{ record.source === 'scene' ? '现场画面' : '' }}</small>
+            <small class="muted">{{ timeLabel(record) }} · #{{ record.id }} {{ ({ scene: '现场画面', chat_photo: '对话拍照', private_album: '私人留影', moments: '动态配图' })[record.source] || '' }}</small>
             <n-popconfirm @positive-click="deleteRecord(record)">
               <template #trigger>
                 <n-button

@@ -225,6 +225,21 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
             <label><input v-model="prefs.autonomy_continuity" type="checkbox">空闲时回想经历与延续兴趣</label>
             <p>在新的空闲时段，睦可以回读已有摘录，记下想法或放下。合适时再尝试，是否联系单独判断。可能增加模型费用。关闭后保留已有记录。</p>
             <p>私人活动、发动态和主动联系分开判断。她可以不打扰你，自己读点东西。一起玩游戏或看视频时暂停独立活动。</p>
+            <label><input v-model="prefs.autonomy_curiosity_traces" type="checkbox">近期好奇与阅读短记</label>
+            <p v-if="!prefs.autonomy_continuity || !prefs.schedule_reading_enabled">开启自主阅读和空闲回想后可延续好奇。</p>
+            <p v-else>短记会额外调用模型。近 7 天的阅读可成为兴趣线索，未解问题最多保留 14 天。淡出后仍可在阅读记录中查找。</p>
+            <details v-if="data.sparks?.length">
+              <summary>近期好奇 · {{ data.sparks.length }} 个主题</summary>
+              <article v-for="item in data.sparks" :key="item.id">
+                <small>{{ item.chat ? '对话好奇' : '自主阅读' }} · {{ item.days ? item.days + ' 天前' : '最近一天' }} · 相近阅读 {{ item.visits }} 次</small>
+                <p><strong>{{ item.query }}</strong></p>
+                <p v-if="item.earlier">以前查过 · {{ item.earlier }}</p>
+                <p>网页摘录 · {{ item.excerpt }}</p>
+                <p v-if="item.note">她的理解 · {{ item.note }}</p>
+                <p v-if="item.feeling">当时所想 · {{ item.feeling }}</p>
+                <p v-if="item.question">还想弄懂 · {{ item.question }}</p>
+              </article>
+            </details>
             <details v-if="data.privateChecks?.length">
               <summary>私人活动判断 · 最近 {{ data.privateChecks.length }} 次</summary>
               <article v-for="row in data.privateChecks" :key="row.at">
