@@ -263,6 +263,19 @@ onUnmounted(() => {
             @focus="editing = true" @blur="editing = false; title !== config.title && update({ title })" />
         </div>
         <div class="row">
+          <small class="muted">日常文字聊天不预热。视频陪伴按开关常驻，游戏期间关闭本地合成。</small>
+          <details v-if="synthesisTimes">
+            <summary>{{ synth.last?.coldText ? '模型未加载，已保留文字' : '上次合成' }} · {{ synthesisTimes }}</summary>
+            <p v-for="(item, i) in [...(synth.timings || [])].reverse()" :key="i" class="muted">
+              {{ new Date(item.at * 1000).toLocaleTimeString() }} · {{ item.video ? '陪看' : '日常' }}
+              · {{ item.coldText ? '未唤醒' : item.ok ? '成功' : '未完成' }} · {{ item.elapsedMs }} ms
+              <template v-if="!item.coldText">
+                · 排队 {{ (item.queueMs || 0) + (item.lockMs || 0) }} · 启动 {{ item.startupMs ?? '—' }}
+                · 合成 {{ item.inferenceMs ?? '—' }} · 传输等 {{ item.bridgeMs ?? '—' }} ms
+                · 尝试 {{ item.attempts ?? '—' }} 次
+              </template>
+            </p>
+          </details>
           <label><NSwitch :value="config.audio_capture_enabled" @update:value="v => update({ audio_capture_enabled: v })" />采集内部音源</label>
           <template v-if="config.activity === 'video'">
             <label><NSwitch :value="config.quiet_reaction" @update:value="v => update({ quiet_reaction:v })" />不说话时也可以用桌宠表情回应</label>
@@ -272,7 +285,7 @@ onUnmounted(() => {
             <label><NSwitch :value="config.autoplay" :disabled="!config.video_voice" @update:value="v => update({ autoplay: v })" />送达后在合成电脑播放一次，按键开麦时停播</label>
             <small v-if="config.video_voice" class="muted">{{ synthStatus }} · 仅朗读对白，文字偏好优先。语音不可用时保留文字。</small>
             <small v-if="config.video_voice && Number.isFinite(engine.pttOnsetMs)" class="muted">上次按键结束到首段人声写入电脑音频设备 {{ (engine.pttOnsetMs / 1000).toFixed(2) }} 秒，含转写和回复等待。</small>
-            <small v-if="config.video_voice && synthesisTimes" class="muted">上次合成{{ synth.last?.ok ? '' : '未成功' }} · {{ synthesisTimes }}</small>
+
             <PlaybackControls ref="playback" :state="live.playback" :samples="engine.onsetSamples"
               :active="config.enabled && config.video_voice && config.autoplay" @changed="value => live.playback=value" />
             <NButton v-if="local?.synthesis?.playing && !live.playback?.id" size="small" @click="run(() => api.desktopPtt.stopPlayback())">停止本次播放</NButton>

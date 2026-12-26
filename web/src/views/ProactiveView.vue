@@ -438,16 +438,23 @@ onUnmounted(() => {
                     :open="expandedPanels.includes('autonomy')" scroll @toggle="togglePanel('autonomy')">
       <dl class="summary-grid">
         <div><dt>最近检定</dt><dd>{{ entryTime(status?.autonomy?.at) }}</dd></div>
-        <div><dt>下一次常规检定</dt><dd>{{ entryTime(status?.autonomy?.next) }}</dd></div>
+        <div><dt>约定再看</dt><dd>{{ entryTime(status?.autonomy?.contact_at || status?.autonomy?.defer_until) || '等新线索' }}</dd></div>
         <div><dt>本次取舍</dt><dd>{{ autonomySummary }}</dd></div>
         <div><dt>当前活动</dt><dd>{{ activities.current || '—' }}</dd></div>
       </dl>
       <p v-if="status?.autonomy?.reason" class="entry-text muted">{{ status.autonomy.reason }}</p>
       <p v-if="status?.autonomy?.execution_reason" class="entry-text">{{ status.autonomy.execution_reason }}</p>
       <div class="contact-toolbar">
-        <span class="kv-line">联系判断 {{ status?.evaluated ?? 0 }} 次 · 开口 {{ status?.spoke ?? 0 }} · 沉默 {{ status?.passed ?? 0 }}</span>
+        <span class="kv-line">今日联系记录 {{ status?.dailyActivity?.decisions ?? 0 }} · 日常发出 {{ status?.sentToday ?? 0 }} · 实时陪伴 {{ status?.dailyActivity?.watch ?? 0 }}</span>
         <n-button size="small" @click="advanceLife">同步当前日程</n-button>
       </div>
+      <details v-if="status?.autonomy?.checks?.length">
+        <summary>最近的自主判断 · {{ status.autonomy.checks.length }} 次</summary>
+        <article v-for="(row, index) in status.autonomy.checks" :key="index" class="entry-text">
+          <b>{{ entryTime(row.at) }} · {{ row.sent ? '已发出' : autonomyActions[row.action] || autonomyStatusLabel(row.status) }}</b>
+          <div class="muted">{{ row.revisit ? '回看上次约好的时机' : row.offered ? '可主动联系' : row.block || '未进入联系判断' }} · {{ row.reason }}</div>
+        </article>
+      </details>
       <section v-if="status?.mode === 'legacy'" class="proactive-section">
         <h3>一天的开口倾向</h3>
         <div class="hour-bars">

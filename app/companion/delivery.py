@@ -299,12 +299,15 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
         started = time.perf_counter()
         try:
             opts = {"watch_key": watch_key, "continuation": bool(index)} if watch_key else {}
+            if isinstance(tts, TTSService) and not requested and not getattr(settings, "tts_random_cold_start", False):
+                opts["warm_only"] = True
             speech = await tts.synthesize(part, emotion=reply.emotion, **opts)
             if event:
                 event("tts_result", ok=bool(speech.ok and speech.audio))
             if speech.ok and speech.audio:
                 return speech
-            result.fallback_reason = "synthesis_failed"
+            result.fallback_reason = ("cold_text" if getattr(speech, "error", "") == "cold_text"
+                                      else "synthesis_failed")
         except Exception:
             result.fallback_reason = "synthesis_error"
         finally:
@@ -319,9 +322,6 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
                 result.fallback_reason = "link_in_dialogue"
             elif not script or len(script) > 180:
                 result.fallback_reason = "no_speech_or_too_long"
-            elif not requested and isinstance(tts, TTSService) and not tts.port_open():
-                tts.warm_in_background()
-                result.fallback_reason = "warming"
             else:
                 parts = (script,)
                 if watching and not prepare_only:

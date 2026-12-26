@@ -271,7 +271,9 @@ class VisionService:
         if not self.models.is_available("vision"):
             return VisionResult(error="vision 槽位未配置")
         try:
-            return await self._describe_bytes(data, prompt=prompt)
+            result = await self._describe_bytes(data, prompt=prompt)
+            self.stats["described" if result.ok else "failed"] += 1
+            return result
         except Exception as exc:  # noqa: BLE001
             self.stats["failed"] += 1
             log.info("视觉描述失败: %s", exc)

@@ -204,6 +204,7 @@ class TTSService:
         self._watch_turns = {}
         self._ptt_onset_ms = None
         self._watch_samples = []
+        self._timings = []
         self._closed = False
         self._warm_task: asyncio.Task | None = None
         self._log_handle = None
@@ -518,6 +519,7 @@ class TTSService:
                 "playing": bool(self._video_player and self._video_player.active),
                 "pttOnsetMs": self._ptt_onset_ms,
                 "onsetSamples": list(self._watch_samples),
+                "timings": list(self._timings),
                 "playback": self._video_player.status() if self._video_player else {},
                 "retrying": bool(not self._ready and self._retry_after and self.resident),
                 "elapsedMs": elapsed, "last": dict(self._last_metrics),
@@ -569,21 +571,25 @@ class TTSService:
         elif not self.remote_bridge:
             self.play_video(result.audio)
 
-    async def synthesize(self, text: str, *, emotion: str = "calm", watch_key="", continuation=False) -> TTSResult:
+    async def synthesize(self, text: str, *, emotion: str = "calm", watch_key="", continuation=False, warm_only=False) -> TTSResult:
         queued = time.monotonic()
         async with self._synthesis_lock:
             self._last_used = self._synth_since = time.monotonic()
             self._last_metrics = {"lockMs": round((self._synth_since - queued) * 1000)}
             try:
-                result = await self._synthesize(text, emotion=emotion, watch_key=watch_key, continuation=continuation)
+                result = await self._synthesize(text, emotion=emotion, watch_key=watch_key, continuation=continuation,
+                                                warm_only=warm_only)
+                self._last_metrics["coldText"] = result.error == "cold_text"
                 self._last_metrics["ok"] = result.ok
                 return result
             finally:
                 self._last_used = time.monotonic()
                 self._last_metrics["elapsedMs"] = round((self._last_used - self._synth_since) * 1000)
+                self._timings = [*self._timings[-19:], {**self._last_metrics, "at": int(time.time()),
+                                 "video": bool(watch_key or self.resident)}]
                 self._synth_since = 0.0
 
-    async def _synthesize(self, text: str, *, emotion: str, watch_key: str, continuation: bool) -> TTSResult:
+    async def _synthesize(self, text: str, *, emotion: str, watch_key: str, continuation: bool, warm_only=False) -> TTSResult:
         remote_enabled = self.remote_enabled
         if self._closed or not (remote_enabled or self._local_enabled):
             return TTSResult(ok=False, error="TTS 未启用")
@@ -601,12 +607,16 @@ class TTSService:
                 if hasattr(self.remote_bridge, "confirm_watch_voice"):
                     extra = {"metrics": metrics, "play": bool(watch_key and autoplay(self.settings)),
                              "watch_key": watch_key, "continuation": continuation}
+                if warm_only:
+                    extra["warm_only"] = True
                 ok, audio, error = await asyncio.to_thread(
                     self.remote_bridge.request_remote_tts, cleaned, emotion,
                     float(getattr(self.settings, "remote_tts_timeout_seconds", 90)), **extra,
                 )
                 playback = metrics.pop("playback", None)
                 self._last_metrics.update(metrics)
+                if error == "cold_text":
+                    return TTSResult(ok=False, error=error)
                 if ok:
                     read_wav(audio)
                     self._last_error = ""
@@ -617,12 +627,16 @@ class TTSService:
             self._last_error = error or "remote_tts_failed"
             self.stats["failed"] += 1
             return TTSResult(ok=False, error=self._last_error)
+        if warm_only and self.transport is None and not await asyncio.to_thread(self._local_port_open, 0.15):
+            return TTSResult(ok=False, error="cold_text")
         ref = self.ref_audio(emotion)
         if ref is None:
             self.stats["failed"] += 1
             self._last_error = f"参考音频不存在: {self.ref_dir}"
             return TTSResult(ok=False, error=self._last_error)
         if (self.resident or getattr(self.settings, "tts_on_demand", False)) and self.transport is None and not self._local_port_open():
+            if warm_only:
+                return TTSResult(ok=False, error="cold_text")
             warming = time.monotonic()
             started = await self.start_server()
             self._last_metrics["startupMs"] = round((time.monotonic() - warming) * 1000)

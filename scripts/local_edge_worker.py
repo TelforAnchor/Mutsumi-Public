@@ -427,7 +427,8 @@ async def tts_loop(client: PinnedClient, service: TTSService) -> None:
                 if job.get("watch"):
                     generation, released = service.watch_turn(job.get("watchKey") or job["id"], job.get("continuation"))
                 start = time.monotonic()
-                speech = await service.synthesize(job["text"], emotion=job["emotion"])
+                opts = {"warm_only": True} if job.get("warmOnly") else {}
+                speech = await service.synthesize(job["text"], emotion=job["emotion"], **opts)
                 result["timing"] = {**service.watch_status()["last"],
                                     "workerMs": round((time.monotonic() - start) * 1000)}
                 if speech.ok and len(speech.audio) <= MAX_TTS_AUDIO_BYTES:

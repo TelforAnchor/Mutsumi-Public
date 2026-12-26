@@ -84,3 +84,98 @@ class TestInheritLogging:
             registry.slot("vision")
 
         assert not [item for item in caplog.records if "沿用 chat 槽位" in item.getMessage()]
+
+
+class TestNonQwenThinkingNormalization:
+    async def test_glm_chat_clears_qwen_thinking_flags(self, tmp_path: Path) -> None:
+        from unittest.mock import AsyncMock
+        from app.llm.client import ChatResult
+
+        settings = _settings(
+            tmp_path,
+            llm_chat_model="glm-5.3",
+            llm_chat_thinking_mode="on",
+            llm_chat_reasoning_effort="high",
+            llm_chat_thinking_budget=4096,
+        )
+        client = AsyncMock()
+        client.chat.return_value = ChatResult(text='{"text":"嗯。"}', model="glm-5.3")
+        registry = ModelRegistry(settings, client)
+
+        await registry.chat("chat", [{"role": "user", "content": "在吗"}])
+        slot = client.chat.await_args.args[0]
+        assert slot.model == "glm-5.3"
+        assert slot.enable_thinking is None
+        assert slot.thinking_budget is None
+        assert slot.reasoning_effort == ""
+
+    async def test_deepseek_director_uses_enable_thinking_without_budget(self, tmp_path: Path) -> None:
+        from unittest.mock import AsyncMock
+        from app.llm.client import ChatResult
+
+        settings = _settings(
+            tmp_path,
+            llm_chat_model="qwen3.8-flash",
+            llm_chat_thinking_mode="on",
+            llm_chat_reasoning_effort="high",
+            llm_director_model="deepseek-v4.1-flash-1214",
+            llm_director_escalation_model="deepseek-v4.1-flash-1214",
+        )
+        client = AsyncMock()
+        client.chat.return_value = ChatResult(text="{}", model="deepseek-v4.1-flash-1214")
+        registry = ModelRegistry(settings, client)
+
+        await registry.chat_director([{"role": "user", "content": "hi"}], escalate=False)
+        slot_short = client.chat.await_args.args[0]
+        assert slot_short.enable_thinking is False
+        assert slot_short.thinking_budget is None
+        assert slot_short.reasoning_effort == ""
+
+        await registry.chat_director([{"role": "user", "content": "hi"}], escalate=True)
+        slot_review = client.chat.await_args.args[0]
+        assert slot_review.enable_thinking is True
+        assert slot_review.thinking_budget is None
+        assert slot_review.reasoning_effort == ""
+
+
+class TestCompanionChatModelRouting:
+    async def test_switches_chat_model_only_during_companion_or_game_mode(self, tmp_path: Path) -> None:
+        from unittest.mock import AsyncMock
+        from app.llm.client import ChatResult
+
+        settings = _settings(
+            tmp_path,
+            llm_chat_model="qwen3.8-flash",
+            llm_companion_chat_model="qwen4-35b-a3b",
+            llm_director_model="deepseek-v4.1-flash-1214",
+            llm_director_escalation_model="qwen4-max",
+            companion_watch_enabled=False,
+            resource_game_mode=False,
+        )
+        client = AsyncMock()
+        client.chat.return_value = ChatResult(text='{"text":"嗯。"}', model="ok")
+        registry = ModelRegistry(settings, client)
+
+        # Daily mode -> C4 (qwen3.8-flash)
+        await registry.chat("chat", [{"role": "user", "content": "日常"}])
+        assert client.chat.await_args.args[0].model == "qwen3.8-flash"
+
+        # Companion watch enabled -> C6 (qwen4-35b-a3b) for chat, director unchanged
+        settings.companion_watch_enabled = True
+        await registry.chat("chat", [{"role": "user", "content": "看视频"}])
+        assert client.chat.await_args.args[0].model == "qwen4-35b-a3b"
+        await registry.chat_director([{"role": "user", "content": "看视频"}], escalate=False)
+        assert client.chat.await_args.args[0].model == "deepseek-v4.1-flash-1214"
+        await registry.chat_director([{"role": "user", "content": "看视频"}], escalate=True)
+        assert client.chat.await_args.args[0].model == "qwen4-max"
+
+        # Game mode also uses companion chat model
+        settings.companion_watch_enabled = False
+        settings.resource_game_mode = True
+        await registry.chat("chat", [{"role": "user", "content": "玩游戏"}])
+        assert client.chat.await_args.args[0].model == "qwen4-35b-a3b"
+
+        # Empty override falls back cleanly to llm_chat_model
+        settings.llm_companion_chat_model = ""
+        await registry.chat("chat", [{"role": "user", "content": "玩游戏"}])
+        assert client.chat.await_args.args[0].model == "qwen3.8-flash"

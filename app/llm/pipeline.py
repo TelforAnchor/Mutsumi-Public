@@ -94,7 +94,8 @@ def _clip(text: str, limit: int) -> str:
 # 于是他们的每一条输出协议都写成「合法 JSON（json）」。照做。
 _FINAL_CHECK = (
     "【最终提交核对】填全所有键，外层必须是 {...}，禁裸数组。"
-    "常态短答说完就停；真情绪或需要讲清的细节保持直线口语。"
+    "台词和内心都用干净平实的日常普通话，禁方言俗语、老饕评语与半文不文黑话；"
+    "常态短答说完就停，不为压字数硬缩词，不懂就直说不懂；熟人优先用亲近简称（如“华”），少喊全名或频繁用“你”。"
     "不重复旧台词或上一轮的动作与道具。"
     + REPLY_PROTOCOL
 )
@@ -942,6 +943,7 @@ class DialogPipeline:
         typing_on = False
         if (
             bool(getattr(self.settings, "typing_indicator_enabled", False))
+            and getattr(self.settings, "qq_channel_enabled", True)
             and message.message_type == "private"
         ):
             typing_on = await self._set_typing(True, message.user_id)

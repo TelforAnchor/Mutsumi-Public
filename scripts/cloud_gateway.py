@@ -207,6 +207,8 @@ class GatewayRuntime:
             game = mode["gameBudget"]
             previous = self._policy
             self.settings.resource_game_mode = game
+            if type(mode.get("ttsIdleMinutes")) is int and 0 <= mode["ttsIdleMinutes"] <= 1440:
+                self.settings.tts_idle_minutes = mode["ttsIdleMinutes"]
             cloud_only = mode.get("cloudOnly", False)
             self.asr.settings.voice_cloud_only = cloud_only
             self.asr.settings.resource_game_mode = game and mode["voiceRoute"] != "local"
@@ -220,6 +222,8 @@ class GatewayRuntime:
                 if previous.get("autoplay") and not self.settings.companion_watch_autoplay and resident:
                     self.tts.interrupt_video()
                 await self.tts.maintain_video(resident)
+                if not resident and not game:
+                    await self.tts.release_idle()
             if game != previous.get("gameBudget"):
                 self.pet.set_game_mode(game)
             if game or cloud_only:

@@ -150,6 +150,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         hint='影子模式只记录判断，异常自动回到原对话。'),
             ConfigField('llm_director_model', '导演模型', hint='沿用聊天服务和密钥，留空沿用聊天模型。'),
             ConfigField('llm_director_escalation_model', '导演复核模型', hint='低置信或高风险时复核一次，留空仅提高回复思考预算。'),
+            ConfigField('llm_companion_chat_model', '陪伴模式回复模型',
+                        hint='开启实时陪伴（一起看视频/玩游戏）或游戏模式时自动切换的前端回复模型；留空沿用日常聊天模型。'),
             ConfigField('dual_pass_timeout_seconds', '导演总时限（秒）', type='float', minimum=0.1, maximum=120,
                         hint='包含复核时间，超时继续普通对话。'),
             ConfigField('companion_quality', '伴侣思考空间', type='select',
@@ -596,6 +598,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ),
             ConfigField("tts_on_demand", "语音请求时自动启动服务", type="bool",
                         hint="仅本地服务支持；已有外部/桌宠服务不会被自动接管或停止。"),
+            ConfigField("tts_random_cold_start", "日常随机语音允许冷启动", type="bool",
+                        hint="关闭时，随机语音仅在电脑合成服务已就绪时使用。明确点语音、角色主动选择语音及视频陪伴不受此项影响。"),
             ConfigField("tts_idle_minutes", "TTS 空闲释放（分钟）", type="number", minimum=0, maximum=1440,
                         hint="只释放本 bot 启动的服务；0 表示保持加载。"),
             ConfigField("companion_watch_enabled", "开启实时陪伴", type="bool",
@@ -1230,6 +1234,7 @@ class Settings(BaseSettings):
     tts_port: int = 9880
     tts_autostart: bool = False
     tts_on_demand: bool = True
+    tts_random_cold_start: bool = False
     tts_idle_minutes: int = 5
     game_voice_input: Literal["pause", "local", "cloud"] = "pause"
     game_screen_frequency: Literal["low", "high"] = "low"
@@ -1292,6 +1297,7 @@ class Settings(BaseSettings):
     dual_pass_mode: Literal["off", "shadow", "active"] = "active"
     llm_director_model: str = ""
     llm_director_escalation_model: str = ""
+    llm_companion_chat_model: str = ""
     dual_pass_timeout_seconds: float = Field(default=15.0, ge=0.1, le=120)
     companion_quality: Literal['provider', 'custom'] = 'provider'
     adaptive_thinking_enabled: bool = True

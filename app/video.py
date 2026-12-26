@@ -89,6 +89,7 @@ class VideoProcessor:
         self.tags = tags
         self.data_dir = Path(data_dir or getattr(settings, "data_dir", Path("data")))
         self._last_error = ""
+        self._successes = 0
 
     @property
     def ffmpeg(self) -> Path:
@@ -211,6 +212,10 @@ class VideoProcessor:
         if not transcript and not description and not tag_text:
             summary.ok = False
             summary.error = "没有可用的画面或声音"
+            self._last_error = summary.error
+        else:
+            self._last_error = ""
+            self._successes += 1
         return summary
 
     async def fetch_qq_video(self, client: Any, data: dict[str, Any]) -> Path | None:
@@ -277,4 +282,5 @@ class VideoProcessor:
             "maxSeconds": self.max_seconds,
             "maxFrames": self.max_frames,
             "lastError": self._last_error,
+            "succeeded": self._successes,
         }

@@ -195,15 +195,27 @@ def resolve_message_context(
     if message_id is not None:
         target = lookup(message_id)
     event = str(event_id or "").strip()
+    if event.startswith("ev:"):
+        event = event[3:].strip()
     if target is None and event:
         if event.lstrip("-").isdigit():
             target = lookup(int(event))
         if target is None:
-            for row in db.query(f"{select} WHERE world_id=? ORDER BY id DESC LIMIT 400", (world_id,)):
+            target = db.query_one(
+                f"{select} WHERE world_id=? AND ("
+                " json_extract(meta_json, '$.event_id') = ?"
+                " OR json_extract(meta_json, '$.delivery_id') = ?"
+                " OR json_extract(meta_json, '$.client_id') = ?"
+                ") ORDER BY id DESC LIMIT 1",
+                (world_id, event, event, event),
+            )
+        if target is None:
+            for row in db.query(f"{select} WHERE world_id=? ORDER BY id DESC LIMIT 800", (world_id,)):
                 meta = _json_dict(row["meta_json"])
                 ids: list[str] = []
-                if meta.get("client_id"):
-                    ids.append(str(meta["client_id"]))
+                for field in ("event_id", "delivery_id", "client_id"):
+                    if meta.get(field):
+                        ids.append(str(meta[field]))
                 batch = meta.get("batch_ids")
                 if isinstance(batch, list):
                     ids.extend(str(item) for item in batch if item)
@@ -372,13 +384,16 @@ class FeedbackStore:
             "SELECT * FROM persona_feedback WHERE world_id=? AND message_key=?",
             (self.world_id, key),
         )
+        effective_event_id = (event_id or "").strip()
+        if not effective_event_id and key.startswith("ev:"):
+            effective_event_id = key[3:].strip()
         resolved = resolve_message_context(
             self.db,
             self.world_id,
             message_id=message_id
             if message_id is not None
             else (int(existing["message_id"]) if existing is not None and existing["message_id"] is not None else None),
-            event_id=event_id or "",
+            event_id=effective_event_id,
             conversation_id=conversation_id or "",
             scene=scene or "",
             user_text=user_text or "",

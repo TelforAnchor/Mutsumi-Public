@@ -249,10 +249,36 @@ class ModelRegistry:
             model = (self.settings.llm_director_escalation_model if director_stage == "review"
                      else self.settings.llm_director_model)
             slot = slot.model_copy(update={"model": model.strip() or slot.model})
-            if not slot.model.casefold().startswith("qwen"):
-                # OpenAI 兼容服务不一定接受百炼的开关，沿用服务端默认。
-                slot = slot.model_copy(update={"enable_thinking": None, "thinking_budget": None, "reasoning_effort": ""})
+        elif name == "chat" and (
+            getattr(self.settings, "companion_watch_enabled", False)
+            or getattr(self.settings, "resource_game_mode", False)
+        ):
+            companion_model = str(getattr(self.settings, "llm_companion_chat_model", "") or "").strip()
+            if companion_model:
+                slot = slot.model_copy(update={"model": companion_model})
         if not review_model:
+            model_name = slot.model.casefold()
+            if not model_name.startswith("qwen"):
+                # OpenAI 兼容服务不一定接受百炼千问的思考参数：
+                # deepseek-v4.1-flash 仅支持 enable_thinking（不支持 thinking_budget / reasoning_effort），
+                # 其余非千问模型（如 glm-5.3）沿用服务端默认，避免切换模型时报错。
+                if model_name.startswith("deepseek-v4.1-flash"):
+                    thinking_override = (
+                        (director_stage == "review")
+                        if director_stage
+                        else slot.enable_thinking
+                    )
+                    slot = slot.model_copy(update={
+                        "enable_thinking": thinking_override,
+                        "thinking_budget": None,
+                        "reasoning_effort": "",
+                    })
+                else:
+                    slot = slot.model_copy(update={
+                        "enable_thinking": None,
+                        "thinking_budget": None,
+                        "reasoning_effort": "",
+                    })
             slot = budgeted_slot(slot, name, self.settings)
         if not slot.configured:
             raise RuntimeError(f"模型槽位 {name} 未配置（缺少 api_key / model）")

@@ -222,18 +222,15 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         onebot = {}
     connected = bool(getattr(context.client, "connected", False))
-    checks.append(
-        _check(
-            key="onebot",
-            title="QQ / OneBot 连接",
-            status="ok" if connected else "fail",
-            configured=True,
-            actual="已连接" if connected else "未连接",
-            detail="反向 WS 已接入。" if connected else "bot 在跑，但 OneBot 没有接入，所有对话都不会发生。",
-            evidence=f"selfId={onebot.get('selfId') or '—'} / events={onebot.get('eventCounts') or {}}",
-            action="" if connected else "检查 NapCat 是否启动/登录，点「QQ 连接」页刷新。",
-        )
-    )
+    qq = getattr(context.settings, "qq_channel_enabled", True)
+    checks.append(_check(
+        key="onebot", title="QQ / OneBot 连接", configured=qq,
+        status=("ok" if connected else "fail") if qq else "off",
+        actual=("已连接" if connected else "未连接") if qq else "已关闭",
+        detail=("反向 WS 已接入。" if connected else "QQ 暂时无法收发。") if qq else "伴侣客户端独立收发。",
+        evidence=f"events={onebot.get('eventCounts') or {}}" if qq else "",
+        action="检查 NapCat 登录和反向连接。" if qq and not connected else "",
+    ))
 
     jobs: list[dict[str, Any]] = []
     try:
@@ -555,14 +552,20 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
     try:
         screen = context.screen
         enabled = bool(getattr(screen, "enabled", False))
-        last = _last_value(db, "SELECT MAX(at) FROM screen_observations")
+        watch = getattr(context.settings, "companion_watch_enabled", False)
+        enabled = enabled or watch
+        last = _last_value(db, """SELECT max(t) FROM (
+            SELECT max(at) t FROM screen_observations UNION ALL
+            SELECT max(created_at) FROM episodes WHERE source='companion_watch')""")
+        observations = getattr(getattr(context, "watch", None), "observations", lambda _: [])(moment) if watch else []
         age = _age_hours(last, moment)
         if not enabled:
             status, actual, detail = "off", "已关闭", "窥屏开关关闭。"
-        elif not last:
-            status, actual, detail = "warn", "无观察记录", "窥屏开启，但没有任何屏幕观察记录。"
-        elif age is not None and age > 24:
-            status, actual, detail = "warn", "很久没观察", f"最近一条屏幕观察在 {age:.1f} 小时前。"
+        elif watch and observations:
+            status, actual, detail = "ok", "本次陪伴有采样", "采样计数与保存的陪伴印象分别统计。"
+        elif not last or (age is not None and age > 24):
+            status, actual, detail = (("warn", "等待实时采样", "检查电脑采录授权与连接。") if watch else
+                                      ("off", "按需观察", "未开启实时陪伴，收到邀请时才观察。"))
         else:
             status, actual, detail = "ok", "有观察记录", "最近有实际屏幕观察。"
         checks.append(
@@ -631,8 +634,10 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
             status, actual, detail = "fail", "不可用", "ffmpeg/视频处理器不可用。"
         elif video.get("lastError"):
             status, actual, detail = "warn", "最近失败", str(video.get("lastError"))[:200]
+        elif video.get("succeeded"):
+            status, actual, detail = "ok", "有处理记录", f"本次启动后成功解析 {video['succeeded']} 个视频。"
         else:
-            status, actual, detail = "warn", "无最近证据", "视频处理器可用，但没有单独的“最近成功”计数器；不能仅凭 available 判断在跑。"
+            status, actual, detail = "ok", "处理器就绪", "本次启动后尚无成功解析记录，未验证外部平台的可访问性。"
         checks.append(
             _check(
                 key="video",
@@ -660,7 +665,8 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
     try:
         proactive = context.proactive.snapshot()
         enabled = bool(proactive.get("enabled"))
-        last = _last_value(db, "SELECT MAX(iso) FROM messages WHERE is_proactive=1")
+        last = _last_value(db, "SELECT MAX(iso) FROM proactive_log WHERE decision='sent'")
+        decision = _last_value(db, "SELECT MAX(iso) FROM proactive_log")
         age = _age_hours(last, moment)
         sent_today = _count(
             db,
@@ -673,7 +679,10 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
         elif job is None or not job.get("scheduled"):
             status, actual, detail = "fail", "任务未循环", "主动消息开启，但调度器没有循环。"
         elif _count(db, "SELECT COUNT(*) FROM contact_chain"):
-            status, actual, detail = "ok", "联系链已建立", "由生活心跳判断下一次机会，等待不代表失败。"
+            status, actual, detail = "ok", "联系链已建立", f"最近判断 {decision or '暂无'}。普通联系与实时陪伴分开统计。"
+            if age is not None and age > 48:
+                status, actual = "warn", "近期未单独联系"
+                detail += f" 距上次日常主动联系 {age:.1f} 小时，可能是主动留白。"
         elif not last:
             status, actual, detail = "unknown", "等待首轮决定", "任务已注册，尚未观察到实际联系决定。"
         elif age is not None and age > 48:

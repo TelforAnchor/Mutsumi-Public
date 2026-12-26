@@ -99,7 +99,17 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
     active = stack or context.memory
     autonomy = json.loads(active.db.get_meta(f"autonomy:{active.world_id}") or "{}")
     payload["autonomy"] = {key: autonomy.get(key) for key in
-                           ("at", "next", "action", "reason", "status", "execution_reason")}
+                           ("at", "next", "action", "reason", "status", "execution_reason", "contact_at", "defer_until")}
+    checks = autonomy.get("checks", [])
+    payload["autonomy"]["checks"] = list(reversed(checks))
+    today = context.clock.now().date().isoformat()
+    payload["dailyActivity"] = {
+        "decisions": active.db.scalar("SELECT count(*) FROM proactive_log WHERE world_id=? AND substr(iso,1,10)=?",
+                                      (active.world_id, today)),
+        "watch": active.db.scalar("""SELECT count(*) FROM messages WHERE world_id=? AND substr(iso,1,10)=?
+            AND is_proactive=1 AND json_valid(meta_json) AND json_extract(meta_json,'$.source')='companion_watch'""",
+                                  (active.world_id, today)),
+    }
     chain = payload["chain"]
     if coordinator := getattr(context, "coordinator", None):
         payload["coordination"] = coordinator.status()

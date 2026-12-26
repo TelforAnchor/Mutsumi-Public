@@ -246,12 +246,12 @@ def remember_post_detail(stack, now, event_id, text):
 
 def _contact_option(ctx, now, *, cooling):
     if not ctx.settings.proactive_enabled or not ctx._can_deliver():
-        return None, {}, {}, []
+        return None, {"blocked": "主动联系关闭" if not ctx.settings.proactive_enabled else "没有可用投递通道"}, {}, []
     from app.proactive.contact import care_view, initialize
 
     target = next((contact for contact in ctx.access.proactive_targets() if contact.world_id == ctx.memory.world_id), None)
     if target is None:
-        return None, {}, {}, []
+        return None, {"blocked": "没有可用的联系对象"}, {}, []
     stack, db = ctx.memory, ctx.memory.db
     chain = initialize(stack, target.key, now, 0)
     quota = max(0, ctx.access.proactive_quota(target) - stack.store.proactive_sent_today(ctx.clock.day_start_epoch(now)))
@@ -273,12 +273,28 @@ def _contact_option(ctx, now, *, cooling):
         # A contact opportunity alone must not seed another periodic browse.
         due = eligible and chain["source"] != "manual" and (
             followups or (caring and not evaluated) or not cooling)
+    block = (blocked or ("今日额度已用完" if not quota else
+                         "手动指定了联系时间" if chain["source"] == "manual" else
+                         "上一轮仍在执行" if chain["lease_until"] > now.timestamp() else
+                         "等待新线索或已约好的时机"))
     return (target if due else None), {
+        "blocked": "" if due else block,
         "due": bool(due), "recent_signal": view["kind"], "low_mood": caring, "low_mood_care_count": chain["low_mood_care_count"], "next_at": datetime.fromtimestamp(chain["next_at"], now.tzinfo).isoformat(),
         "reason": chain["reason"], "last_sent": datetime.fromtimestamp(chain["last_sent"], now.tzinfo).isoformat() if chain["last_sent"] else None,
         "daily_remaining": None if rhythm.unlimited(ctx.settings) else quota, "unanswered": chain["unanswered"],
         "followups": followups[:8], "ready_intentions": tasks,
     }, chain, followups
+
+
+def _explicit_return(decision, now):
+    minutes = decision.get("next_minutes")
+    if type(minutes) in (int, float) and 0 < minutes <= 180:
+        return True
+    try:
+        at = datetime.fromisoformat(decision.get("next_check_at"))
+        return at.tzinfo is not None and now < at <= now + timedelta(hours=3)
+    except (TypeError, ValueError):
+        return False
 
 
 def _next_check(decision, now, *, window, defer, busy):
@@ -341,11 +357,13 @@ async def check(ctx, *, now=None):
               and last.get("defer_until", 0) <= now.timestamp()
               and not db.get_meta(f"pace-paused:{stack.world_id}"))
     target, contact, chain, followups = _contact_option(ctx, now, cooling=cooling)
+    revisit = False
     if rhythm.active(settings) and not target and cooling and chain and last.get("contact_at"):
         # A specific return chosen during contact can be considered once.
         when = last["contact_at"]
         if when == chain["next_at"] and when <= now.timestamp():
             target, contact, chain, followups = _contact_option(ctx, now, cooling=False)
+            revisit = bool(target)
     if target and contact["low_mood"]:
         from app.proactive.contact import run
         outcome = await run(ctx.proactive, stack, target.key, send=True, expected_version=chain["version"],
@@ -359,10 +377,11 @@ async def check(ctx, *, now=None):
     with scope as event:
         if event and event.interrupted:
             return "自主检定暂缓"
-        return await _decide(ctx, now, stack, role, key, last, signature, target, contact, chain, followups)
+        return await _decide(ctx, now, stack, role, key, last, signature, target, contact, chain, followups,
+                             revisit=revisit)
 
 
-async def _decide(ctx, now, stack, role, key, last, signature, target, contact, chain, followups):
+async def _decide(ctx, now, stack, role, key, last, signature, target, contact, chain, followups, *, revisit=False):
     from app.companion import initiative, learning
     from app.life.director import ask, carryover_threads, history
     from app.proactive.contact import defer_autonomy, input_stamp, run
@@ -386,6 +405,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         db.set_meta(key, json.dumps(claim))
     stamp = input_stamp(stack, target.key) if target else None
     handled_contact = False
+    requested_return = False
+    options = set()
     action = ""
     status = "decision_failed"
     execution_reason = ""
@@ -464,6 +485,10 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         from app.life.adaptive import can_shift
         if attention and not settings.resource_game_mode and settings.life_schedule_enabled and can_shift(role):
             options.add("shift")
+        if revisit:
+            # One contact check, never an automatic second round of browsing or posting.
+            options.intersection_update({"pass", "contact_brief", "contact_full"})
+            contact["revisit"] = last.get("reason", "")[:120]
         if options == {"pass", "defer"}:
             action, status, reason = "pass", "skipped", "当前没有可执行的自主动作"
             return action
@@ -515,6 +540,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         reason = " ".join(raw_reason.split())[:160] if isinstance(raw_reason, str) else ""
         reason = reason or "模型未说明本次取舍。"
         next_at = _next_check(decision, now, window=window, defer=action == "defer", busy=busy)
+        if action == "pass" and target and not revisit and rhythm.active(settings):
+            requested_return = _explicit_return(decision, now)
         if action in {"pass", "defer"}:
             if action == "pass" and target and contact.get("can_reflect") and decision.get("reflection"):
                 with db.write():
@@ -690,6 +717,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                             (stack.world_id,))
                 contact_at = (outcome.details or {}).get("nextAt") if handled_contact else None
                 contact_at = datetime.fromisoformat(contact_at).timestamp() if isinstance(contact_at, str) else None
+                if requested_return and status == "skipped" and chain["next_at"] <= now.timestamp():
+                    contact_at = next_at.timestamp()
                 deferred = last.get("defer_until", 0)
                 if status == "deferred":
                     deferred = next_at.timestamp()
@@ -697,7 +726,12 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                     deferred = 0
                 from app.life.pace import checkpoint
                 reviewed = checkpoint(role) or last.get("reviewed_phase", "")
-                db.set_meta(key, json.dumps({"reviewed_phase": reviewed, "contact_at": contact_at, "defer_until": deferred, "signature": signature, "next": next_at.timestamp(), "action": action,
+                trace = {"at": now.isoformat(timespec="seconds"), "offered": "contact_brief" in options,
+                         "block": contact.get("blocked", ""), "action": action, "status": status,
+                         "reason": (execution_reason or reason)[:160], "revisit": revisit,
+                         "sent": bool(handled_contact and outcome.sent)}
+                recent_checks = [*last.get("checks", [])[-23:], trace]
+                db.set_meta(key, json.dumps({"checks": recent_checks, "reviewed_phase": reviewed, "contact_at": contact_at, "defer_until": deferred, "signature": signature, "next": next_at.timestamp(), "action": action,
                                              "next_evaluation_at": evaluation, "idle_checks": idle,
                                              "at": now.isoformat(), "reason": reason, "status": status,
                                              "execution_reason": execution_reason}, ensure_ascii=False))

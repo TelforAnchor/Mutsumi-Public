@@ -1240,7 +1240,7 @@ class TestPlansApi:
         context.contacts.add(kind="private", peer_id=100, world_id="default")
         created = client.post(
             "/api/plans/reminders",
-            json={"at": "2026-10-21T15:00:00", "text": "交稿", "conversation_id": "private:100"},
+            json={"at": (context.clock.now() + timedelta(days=1)).isoformat(), "text": "交稿", "conversation_id": "private:100"},
         ).json()
         assert created["ok"] is True
 
@@ -1493,7 +1493,7 @@ class TestAuditRepairApi:
     def test_plans_and_reminders_require_owner(self, client, context):
         context.contacts.add(kind="private", peer_id=101, share_default_world=True)
         assert client.get("/api/plans?world=other").status_code == 400
-        item = {"at": "2026-10-27T20:00:00", "text": "交稿"}
+        item = {"at": (context.clock.now() + timedelta(days=1)).isoformat(), "text": "交稿"}
         assert client.post("/api/plans/reminders", json={**item, "conversation_id": "private:999"}).status_code == 400
         assert client.post("/api/plans/reminders", json=item).status_code == 200
 

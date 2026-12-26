@@ -40,6 +40,7 @@ def policy(settings):
         "gameBudget": game_budget(settings),
         "voiceRoute": voice_route(settings),
         "cloudOnly": cloud_only(settings),
+        "ttsIdleMinutes": getattr(settings, "tts_idle_minutes", 5),
         "voiceEnabled": bool(getattr(settings, "client_channel_enabled", False)
                              and getattr(settings, "companion_voice_enabled", False)),
         "ttsAllowed": not game_budget(settings) and bool(getattr(settings, "remote_tts_enabled", False)

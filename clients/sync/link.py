@@ -190,6 +190,7 @@ class RemoteTTSJob:
     play: bool = False
     watch_key: str = ""
     continuation: bool = False
+    warm_only: bool = False
     queued: float = field(default_factory=time.monotonic)
     timing: dict = field(default_factory=dict)
 
@@ -658,12 +659,14 @@ class Link:
                 self._tts_condition.notify_all()
 
     def request_remote_tts(self, text: str, emotion: str = "calm", timeout: float = 20.0,
-                           *, metrics=None, play=False, watch_key="", continuation=False) -> tuple[bool, bytes, str]:
+                           *, metrics=None, play=False, watch_key="", continuation=False, warm_only=False) -> tuple[bool, bytes, str]:
         with self._tts_condition:
             if not self.worker_online():
                 return False, b"", "no_remote_tts_worker"
             job_id = secrets.token_hex(16)
-            job = RemoteTTSJob(text, emotion, time.monotonic() + timeout, play=play,
+            if warm_only and any(not j.result for j in self._tts_jobs.values()):
+                return False, b"", "cold_text"
+            job = RemoteTTSJob(text, emotion, time.monotonic() + timeout, play=play, warm_only=warm_only,
                                watch_key=watch_key, continuation=continuation)
             self._tts_jobs[job_id] = job
             self._tts_condition.notify_all()
@@ -702,6 +705,7 @@ class Link:
                             job.worker = device_id
                             job.timing["queueMs"] = round((now - job.queued) * 1000)
                             return {"job": {"id": job_id, "text": job.text, "emotion": job.emotion,
+                                            **({"warmOnly": True} if job.warm_only else {}),
                                             **({"watch": True, "watchKey": job.watch_key, "continuation": job.continuation}
                                                if playback and job.play else {})}}
                     if deadline <= now:

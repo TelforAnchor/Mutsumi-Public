@@ -223,6 +223,35 @@ def test_event_id_resolution_and_validation(client: TestClient, app_context: Sim
     assert user_id != assistant_id
 
 
+def test_delivery_event_id_resolution_fills_assistant_text(
+    client: TestClient, app_context: SimpleNamespace
+) -> None:
+    db: Database = app_context.memory.db
+    _add_message(db, role="user", content="这个鸡看着真不错", meta={"scene": "together"})
+    assistant_id = _add_message(
+        db,
+        role="assistant",
+        content="黄油那层才香。烤过油才润。",
+        meta={"scene": "together", "event_id": "delivery-abc123"},
+    )
+
+    response = client.post(
+        "/api/memory/feedback",
+        json={
+            "message_key": "ev:delivery-abc123",
+            "rating": "down",
+            "ideal_rewrite": "黄油那层香。烤过油的……好吃。",
+        },
+    )
+    assert response.status_code == 200
+    item = response.json()["item"]
+    assert item["message_id"] == assistant_id
+    assert item["conversation_id"] == "private:1"
+    assert item["scene"] == "together"
+    assert item["user_text"] == "这个鸡看着真不错"
+    assert item["assistant_text"] == "黄油那层才香。烤过油才润。"
+
+
 def test_export_endpoint_and_cli_import_feedback(
     client: TestClient, app_context: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
