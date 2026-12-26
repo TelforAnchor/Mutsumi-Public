@@ -318,6 +318,14 @@ onUnmounted(() => {
         <n-button size="small" :disabled="!status?.conversationId" :loading="loading" @click="evaluateOnly">试一次决策</n-button>
       </n-space>
 
+      <section v-if="status?.sharedChecks?.length" class="proactive-section">
+        <h3>共同安排 · <a href="#life_templates">调整进度</a></h3>
+        <div v-for="item in status.sharedChecks" :key="item.title + item.end" class="entry-text">
+          {{ item.title }} · {{ item.state }} · {{ item.reason }}
+          <span v-if="item.quiet"> · 先别催</span>
+          <span v-if="item.check && new Date(item.end) > new Date() && item.check < item.end"> · {{ formatTime(item.check) }} 考虑是否需要联系</span>
+        </div>
+      </section>
       <section v-if="status && (status.mode === 'contact_chain' || chain?.next_at)" class="proactive-section">
         <h3>下次联系 <small v-if="chain?.source === 'manual'" class="muted">后台设定</small></h3>
         <dl class="summary-grid">

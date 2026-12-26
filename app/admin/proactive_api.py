@@ -98,6 +98,11 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
     payload["scheduleTimes"] = context.settings.proactive_schedule_times
     active = stack or context.memory
     autonomy = json.loads(active.db.get_meta(f"autonomy:{active.world_id}") or "{}")
+    from app.life import shared
+    payload["sharedChecks"] = [
+        {k: item[k] for k in ("title","state","check","reason","quiet","end")}
+        for item in shared.unfinished(active,context.clock.now())[:5]
+    ] if shared.load(active) and context.settings.life_appointments_enabled else []
     payload["autonomy"] = {key: autonomy.get(key) for key in
                            ("at", "next", "action", "reason", "status", "execution_reason", "contact_at", "defer_until")}
     checks = autonomy.get("checks", [])

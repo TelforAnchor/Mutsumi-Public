@@ -147,7 +147,7 @@ async def test_free_time_cannot_replace_school_and_updates_actual_life_slot(db):
     assert slot.activity == "给黄瓜浇水" and slot.location == "阳台"
 
 
-def test_old_shared_scene_closes_at_departure_without_losing_history(db):
+def test_legacy_home_scene_survives_overnight_until_departure(db):
     stack = scene_stack(db)
     from app.life.timeline import settle
 
@@ -155,6 +155,9 @@ def test_old_shared_scene_closes_at_departure_without_losing_history(db):
     state.update(stack, {"scene": "together", "scene_confirmed_at": NOW.isoformat(),
                         "scene_phase": role.key, "location": "客厅", "ongoing_action": "靠着肩膀"}, source="m1", now=NOW)
     state.advance_life(stack, NOW + timedelta(hours=13))
+    assert state.snapshot(stack)["scene"] == "together"
+    # The room changed, but she has not left home. On Monday she commutes.
+    state.advance_life(stack, NOW + timedelta(hours=41))
     assert state.snapshot(stack)["scene"] == "remote"
     assert state.snapshot(stack)["history"][-1]["before"]["scene"] == "together"
 

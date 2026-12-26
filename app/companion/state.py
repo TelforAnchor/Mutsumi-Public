@@ -23,6 +23,7 @@ _DEPARTURE = re.compile(
     r"|出了门|出门[了啦])"
     r"(?=$|[。！!，,、\s~～哦喔])"
 )
+ROOM_MOVE = re.compile(r"[（(]?(我|我们|咱们|我俩)(?:已经|刚|先)?(?:一起)?(?:走进|走到|来到|回到|到了|进了|去了|回了)(?:了)?(卧室|客厅|厨房|餐厅|阳台|自己的房间)[！。~～）)]*")
 _GOODNIGHT = re.compile(r"^(?:睦[，,、 ]*)?(?:晚安[啦哦]?|我(?:要|先|去)?睡(?:了|啦|觉了|觉去了))(?=$|[。！!，,、\s~～])")
 
 
@@ -80,15 +81,37 @@ def _binding(place: str, role: Any, now: datetime, *, source: str, conversation:
             "source": source, "conversation": conversation, "evidence": quote}
 
 
+def release_scene(state, at):
+    override = state.get("web_override") or {}
+    if not override.get("locked"):
+        return {"web_override":None}
+    place = override.get("location", "")
+    patch = _closed(state, at, "unlocked")
+    patch.update(web_override=None, scene=override["scene"], location=place, scene_note="",
+                 scene_confirmed_at=at.isoformat(), user_position={})
+    if override["scene"] == "together":
+        patch.update(presence="together", co_location=place, proximity="同处",
+                     binding=dict(active=True,location=place,started_at=at.isoformat(),source="unlocked"))
+    return patch
+
+
 def resolve_scene(stack: Any, now: datetime, key: str, location: str,
-                  boundaries: Any, *, persist: bool) -> dict:
+                  boundaries: Any, *, persist: bool, must_leave: bool = True) -> dict:
     state = snapshot(stack)
     changes = {}
+    override = state.get("web_override") or {}
+    until = _time(override.get("until"), now)
+    if override.get("locked") and until and until <= now:
+        # 锁定期间不重放旧地点。解锁仅从到期时刻向前判断。
+        changes = release_scene(state, until)
+        state.update(changes)
     for field in ("base", "web_override"):
         layer = state if field == "base" else state.get(field) or {}
         if not layer:
             continue
-        expired = field == "web_override" and (_time(layer.get("until"), now) or now) <= now
+        if field == "base" and (state.get("web_override") or {}).get("locked"):
+            continue
+        expired = field == "web_override" and not layer.get("permanent") and (_time(layer.get("until"), now) or now) <= now
         if layer.get("scene") != "together":
             place = layer.get("location")
             started = _time(layer.get("scene_confirmed_at") or state.get("updated_at"), now)
@@ -118,20 +141,22 @@ def resolve_scene(stack: Any, now: datetime, key: str, location: str,
             night = getattr(getattr(stack, "clock", None), "night", None)
             continuing = night and night.status(now).get("extended")
             for at, scheduled_place in (() if layer.get("locked") else boundaries(start)):
-                if farewell and farewell.date() < at.date():
+                if farewell and not state.get("shared_home") and farewell.date() < at.date():
                     end, reason = at, "overnight_farewell"
                     break
                 if continuing and night.status(at).get("extended") and area(place) == area(scheduled_place or "") == "home":
                     continue
+                if area(place)==area(scheduled_place or "")=="home":
+                    continue
                 if scheduled_place and not same_place(place, scheduled_place):
                     end = at
                     break
-            if (not layer.get("locked") and end is None and ((binding.get("phase") and binding["phase"] != key) or (start.date() < now.date() and key != "manual"))
-                    and location and not same_place(place, location)
+            if (must_leave and not layer.get("locked") and end is None and (binding.get("source")=="unlocked" or (binding.get("phase") and binding["phase"] != key) or (start.date() < now.date() and key != "manual"))
+                    and location and not same_place(place, location) and not (area(place)==area(location)=="home")
                     and not (continuing and area(place) == area(location) == "home")):
                 end = now
         farewell = _time(layer.get("farewell_at"), now)
-        if not layer.get("locked") and end is None and farewell and farewell.date() < now.date():
+        if not layer.get("locked") and end is None and farewell and not state.get("shared_home") and farewell.date() < now.date():
             end, reason = now, "overnight_farewell"
         if end is None:
             patch = {"binding": binding, "presence": "together", "co_location": place}
@@ -175,6 +200,16 @@ def user_evidence(stack: Any, role: Any, *, text: str, conversation: str, source
     if (not text or received > now
             or (role.phase and (received.date() != now.date() or received.strftime("%H:%M") < role.phase["start"]))):
         return None
+    moved = ROOM_MOVE.fullmatch(text.strip())
+    if (moved and role.scene.get("presence")=="together" and not role.scene.get("locked")
+            and area(role.character.location)=="home" and not mode
+            and (role.scene.get("binding") or {}).get("conversation") in (None,"",conversation)):
+        who, room = moved.groups()
+        changes = {"user_position":{"conversation":conversation,"location":room,"at":received.isoformat()}}
+        if who!="我":
+            changes.update(co_location=room,location=room,scene_source=source,scene_note="一起到了"+room,
+                           binding=_binding(room,role,now,source=source,conversation=conversation,quote=text))
+        return update(stack,changes,source=source,now=now,expected_revision=role.scene["revision"])
     arrived, left = _ARRIVAL.match(text), _DEPARTURE.match(text)
     if not arrived and not left:
         return None
@@ -378,6 +413,8 @@ def residence_context(stack: Any) -> str:
     temp = saved.get("user_residence_temp")
     if isinstance(temp, dict) and temp.get("summary") and "当前住处" in seen_slots:
         _add("当前临时住处：" + str(temp["summary"]).strip())
+    if saved.get("shared_home"):
+        return "后台已确认两人共同居住。当前是否在家或同室仍看实际行踪。"
     return "；".join(parts) if parts else _DEFAULT_RESIDENCE
 
 

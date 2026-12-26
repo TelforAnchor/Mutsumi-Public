@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from app.admin.api import Ctx
-from app.life import journey, school
+from app.life import journey, school, shared
 from app.life.dashboard import director_view
 from app.life.facts import aware
 from app.life.templates import (
@@ -17,6 +17,7 @@ from app.life.templates import (
     get_template,
     list_templates,
     plan_for_web,
+    plan_revision,
     publish_template,
     save_template,
     set_enabled,
@@ -192,11 +193,14 @@ async def day_plan(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="日期格式应为 YYYY-MM-DD") from exc
     import json
+
     from app.life.appointments import active, groups
 
     info = plan_for_web(stack.db, stack.world_id, target, now=now)
     info["appointments"] = dict(enabled=context.settings.life_appointments_enabled,
                                 active=groups(active(stack.db, now)),
+                                threads=[i for i in sorted(shared.load(stack).values(),key=lambda i:i["at"],reverse=True)
+                                         if i["end"] >= (now-timedelta(hours=36)).isoformat()][:24],
                                 last=json.loads(stack.db.get_meta("life:appointment:" + stack.world_id) or "{}"))
     if target != now.date():
         from app.life.episodes import ongoing
@@ -223,10 +227,83 @@ async def cancel_appointment(group: int, context: Ctx):
     try:
         with db.write():
             retire(db, active(db, now), str(group), now)
+            for item in shared.unfinished(context.memory, now):
+                if item["group"] == str(group):
+                    shared.put(context.memory,dict(item,state="取消",check="",reason="后台撤销",detail=""),
+                               now,expected=item["rev"])
             db.bump_revision()
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
+
+
+class SharedEdit(BaseModel):
+    rev: int
+    action: str
+    progress: str = ""
+    remaining: str = ""
+    start: str = ""
+    end: str = ""
+    place: str = ""
+    activity: str = ""
+
+
+@router.post("/day-plan/shared/{key}")
+async def edit_shared(key: str, body: SharedEdit, context: Ctx):
+    import secrets
+
+    from app.life import appointments as a
+
+    stack = context.memory
+    now = aware(context.clock.now(), context.settings.timezone)
+    channels = getattr(context, "channels", None)
+    if channels and not channels.acquire():
+        raise HTTPException(409, "总控交接中，稍后再试")
+    try:
+        with stack.db.write():
+            item = shared.load(stack).get(key)
+            if not item or item["rev"] != body.rev:
+                raise ValueError("已有新进展，请刷新")
+            rows = a.active(stack.db, now)
+            before = {k:v for k,v in item.items() if k!="undo"}
+            if body.action == "edit":
+                item.update(progress=body.progress.strip()[:180],remaining=body.remaining.strip()[:180])
+            elif body.action == "quiet":
+                item.update(quiet=not item["quiet"])
+            elif body.action in ("pause","end"):
+                if any(r["source"]=="agreement:"+item["group"] for r in rows):
+                    a.retire(stack.db,rows,item["group"],now)
+                item.update(state="暂停" if body.action=="pause" else "结束",check="",detail="")
+                stack.db.bump_revision()
+            elif body.action == "resume":
+                start = datetime.fromisoformat(body.start)
+                end = datetime.fromisoformat(body.end)
+                if (start.date()!=end.date() or not now.date()<=start.date()<=now.date()+timedelta(days=6)
+                        or start.tzinfo or end.tzinfo or end<=start):
+                    raise ValueError("请选择七天内同一天的起止时间")
+                at = start.replace(tzinfo=now.tzinfo)
+                if at < now.replace(second=0,microsecond=0):
+                    raise ValueError("开始时间已过，请选择当前或未来时间")
+                slot = a.Slot(start=start.strftime("%H:%M"),end=end.strftime("%H:%M"),
+                              location=body.place.strip(),activity=body.activity.strip())
+                day = start.date().isoformat()
+                proposal = a.Proposal(op="book",replace=item["group"],day=day,slots=[slot],title=slot.activity)
+                token = 10**14+secrets.randbelow(10**14)
+                a.apply(stack,proposal,rows,{day:plan_revision(a._plan(stack,at))},now,
+                        [0,token],"后台确认的共同安排")
+                return {"ok":True}
+            elif body.action == "undo" and item.get("undo"):
+                item = dict(item["undo"])
+            else:
+                raise ValueError("无效操作")
+            item.update(reason="后台修正",undo=before if body.action in ("edit","quiet") else None)
+            shared.put(stack,item,now,expected=body.rev)
+        return {"ok":True}
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)[:150]) from exc
+    finally:
+        if channels:
+            channels.release()
 
 
 @router.post("/day-plan/regenerate")

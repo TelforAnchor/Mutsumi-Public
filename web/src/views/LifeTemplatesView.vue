@@ -157,6 +157,18 @@ async function cancelBooking(group) {
   await run(() => api.lifeTemplates.cancelAppointment(group), { success: '后续时段已恢复' })
   await load()
 }
+const selectedThread = ref(null)
+const change = ref({})
+function openThread(item, action) {
+  selectedThread.value = item
+  change.value = { action, progress: item.progress, remaining: item.remaining, activity: item.title,
+    start: item.start.slice(0, 16), end: item.end.slice(0, 16), place: '' }
+}
+async function updateThread(item, action) {
+  const result = await run(() => api.lifeTemplates.editShared(item.id, { ...change.value, rev: item.rev, action }),
+    { success: '共同事项已更新' })
+  if (result?.ok) { selectedThread.value = null; await load() }
+}
 onMounted(load)
 </script>
 
@@ -213,11 +225,53 @@ onMounted(load)
     </div>
     <n-card v-if="dayPlan?.appointments" title="共同约定" size="small" style="margin: 16px 0">
       <template #header-extra>
-        <n-space align="center"><span>自动调整日程</span>
+        <n-space align="center">
+          <span>自动调整日程</span>
           <n-switch aria-label="共同约定自动调整日程" :value="dayPlan.appointments.enabled" :disabled="loading" @update:value="changeSync" />
         </n-space>
       </template>
-      <p class="page-hint">双方确认后按需调用导演，安排今天或明天的活动。分段时间可暂留，到场以实际为准。关闭同步会保留已有约定。</p>
+      <p class="page-hint">可协调未来七天的活动。暂停释放后续时段，进度仍保留。关闭同步会保留已有日程并停用自动续接。</p>
+      <n-alert v-if="dayPlan.current?.shared?.duty?.at" :show-icon="false" style="margin-bottom:12px">
+        下项责任 · {{ dayPlan.current.shared.duty.event }} · {{ dayPlan.current.shared.duty.at.slice(11,16) }} 开始
+        · 建议 {{ dayPlan.current.shared.duty.prepare.slice(11,16) }} 开始准备
+      </n-alert>
+      <div v-for="item in dayPlan.appointments.threads" :key="item.id" class="shared-entry">
+        <n-space align="center">
+          <strong>{{ item.title }}</strong><n-tag size="small">{{ item.state }}</n-tag>
+          <n-text depth="3">{{ item.at.slice(5,16).replace('T',' ') }} 更新</n-text>
+        </n-space>
+        <div v-if="item.progress">进度 · {{ item.progress }}</div>
+        <div v-if="item.remaining && !['完成','结束','取消'].includes(item.state)">待续 · {{ item.remaining }}</div>
+        <n-text v-if="item.quote" depth="3">依据 · {{ item.quote.slice(0,90) }}</n-text>
+        <div>{{ item.reason }} <span v-if="item.check && item.check < item.end && item.end > dayPlan.now"> · 下次考虑 {{ item.check.slice(5,16).replace('T',' ') }}</span></div>
+        <n-space v-if="!['完成','结束','取消'].includes(item.state)" size="small">
+          <n-button size="tiny" @click="openThread(item,'edit')">更正进度</n-button>
+          <n-button v-if="item.undo" size="tiny" @click="updateThread(item,'undo')">撤销更正</n-button>
+          <n-button size="tiny" @click="updateThread(item,'quiet')">{{ item.quiet ? '允许询问' : '先别催' }}</n-button>
+          <n-button v-if="item.state !== '暂停'" size="tiny" @click="updateThread(item,'pause')">暂停</n-button>
+          <n-button size="tiny" @click="openThread(item,'resume')">继续 / 改约</n-button>
+          <n-popconfirm @positive-click="updateThread(item,'end')">
+            <template #trigger><n-button size="tiny">结束</n-button></template>
+            释放剩余时段，保留已经发生的记录？
+          </n-popconfirm>
+        </n-space>
+      </div>
+      <n-modal :show="!!selectedThread" preset="card" title="调整共同事项" style="width:min(480px,94vw)" @close="selectedThread=null" @mask-click="selectedThread=null">
+        <n-space v-if="selectedThread" vertical>
+          <template v-if="change.action === 'edit'">
+            <n-input v-model:value="change.progress" placeholder="已经做到哪一步" :maxlength="180" />
+            <n-input v-model:value="change.remaining" placeholder="剩下的事情" :maxlength="180" />
+          </template>
+          <template v-else>
+            <n-text>用以下时段替换这件事剩余的安排，按服务器当地时间填写。</n-text>
+            <n-input v-model:value="change.activity" placeholder="接下来要做什么" />
+            <n-input v-model:value="change.place" placeholder="地点" />
+            <label>开始 <input v-model="change.start" type="datetime-local"></label>
+            <label>结束 <input v-model="change.end" type="datetime-local"></label>
+          </template>
+          <n-button type="primary" :loading="loading" @click="updateThread(selectedThread,change.action)">保存</n-button>
+        </n-space>
+      </n-modal>
       <p v-if="dayPlan.current?.scene_source === 'web'" class="page-hint">目前有后台场景覆盖。日程变动不会自动解除锁定，实际位置请在「角色状态」检查。</p>
       <div v-for="[group, slots] in bookings" :key="group" class="booking">
         <div>
@@ -271,6 +325,8 @@ onMounted(load)
 </style>
 
 <style scoped>
+.shared-entry { display:grid; gap:7px; padding:14px 0; border-top:1px solid var(--border-color,#8883); overflow-wrap:anywhere; }
+.shared-entry strong { font-size:16px; }
 .booking, .booking-line { display: flex; gap: 8px 16px; align-items: baseline; flex-wrap: wrap; }
 .booking { justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--border-color, #8883); }
 .booking-line { padding: 4px 0; }

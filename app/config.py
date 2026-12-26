@@ -440,7 +440,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                 hint="开启后由每日导演在校历作息上补充未来生活细节。模型不可用时使用本地日程。",
             ),
             ConfigField("life_appointments_enabled", "共同约定自动调整日程", type="bool",
-                        hint="确认送达后按需调用导演，安排今天或明天的共同活动。关闭后保留已写入安排。"),
+                        hint="共同活动可安排在七天内。导演按进度考虑等待、准备或联系。关闭后保留已写入安排。"),
             ConfigField(
                 "life_seasonal_search_enabled",
                 "天气与时令检索种子",
