@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from app.companion import rhythm
 import asyncio
 import json
 import math
@@ -11,6 +10,7 @@ from datetime import datetime, time, timedelta
 
 import httpx
 
+from app.companion import rhythm
 from app.companion.reading_records import AUTONOMOUS_FILTER, add_note, normalize_reading_record, reading_pages
 from app.companion.web_research import research
 from app.core.logging import get_logger
@@ -238,6 +238,14 @@ def _recent_queries(stack):
         f"SELECT query FROM companion_readings WHERE world_id=? AND {AUTONOMOUS_FILTER} ORDER BY id DESC LIMIT 6",
         (stack.world_id,),
     )]
+
+
+def specific_query(query):
+    topic = re.sub(r"[^\w]+", "", query.casefold())
+    return len(topic) >= 2 and topic not in {
+        "音乐", "吉他", "摄影", "园艺", "美术", "动漫", "视频", "电影", "阅读", "新闻", "学习", "文学",
+        "music", "guitar", "art", "news", "video", "photography",
+    }
 
 
 def repeated_topic(stack, query, now):
@@ -516,6 +524,16 @@ async def autonomous_read(stack, role, topic: str, *, glance: bool, ticket=None,
     if blocked := _browse_block(stack, now):
         return study_result("skipped", blocked)
     topic = topic.strip()
+    from app.companion import continuity
+    if continuity.collecting(stack):
+        if not specific_query(topic):
+            return study_result("skipped", "只有宽泛类别，等出现具体问题再查")
+
+        def normalized(value):
+            return re.sub(r"[\W_]+", "", value.casefold())
+
+        if any(normalized(topic) == normalized(t["query"]) for t in continuity.sparks(stack, now)):
+            return study_result("skipped", "近期已经读过同一问题，可沿不同疑问继续")
     if not 2 <= len(topic) <= 180 or (not rhythm.active(stack.settings) and repeated_topic(stack, topic, now)):
         return study_result("skipped", "缺少未查过的具体问题")
     from app.companion.initiative import safe_query
@@ -538,6 +556,9 @@ async def autonomous_read(stack, role, topic: str, *, glance: bool, ticket=None,
             from app.life import interests
             interests.apply(stack, now, dict(op="study", revision=goal_revision, evidence_id=saved.lastrowid),
                             offered=[dict(revision=goal_revision)])
+        if glance and continuity.collecting(stack) and (ticket is None or ticket.valid()):
+            await add_note(stack, result, glance=True)
+            record = normalize_reading_record({"query": topic}, content=result)
         if not glance:
             await add_note(stack, result)
             record = normalize_reading_record({"query": topic}, content=result)

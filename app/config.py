@@ -113,6 +113,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("llm_embedding_model", "向量化 · 模型名", hint="不配也能跑，但记忆召回质量会下降。"),
             ConfigField("document_study_enabled", "收到文本文档时自动精读", type="bool"),
             ConfigField("screenshot_study_enabled", "明确请求时精读截图", type="bool", hint="普通图片按原方式回应。最近几张来图暂存供回看；精读后的原图、网页依据和个人理解可在阅读与实践查阅。"),
+            ConfigField("autonomy_curiosity_traces", "近期好奇与阅读短记", type="bool"),
             ConfigField("autonomy_continuity", "空闲时回想经历与延续兴趣", type="bool",
                         hint="按新经历独立整理感受，允许回读已保存的资料，按当前活动判断是否实践。可能增加模型调用。"),
             ConfigField("event_autonomy_enabled", "随经历自主决定阅读、动态和联系", type="bool"),
@@ -1143,6 +1144,7 @@ class Settings(BaseSettings):
     proactive_schedule_enabled: bool = False
     proactive_schedule_times: str = ""
     autonomy_continuity: bool = True
+    autonomy_curiosity_traces: bool = True
     event_autonomy_enabled: bool = False
     autonomy_limits_enabled: bool = False
     autonomy_album_enabled: bool = True

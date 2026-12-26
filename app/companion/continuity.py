@@ -18,6 +18,8 @@ PROMPT = (
     "thought 是一两句当时的念头，quote 是资料中支持这份理解的一小段连续原文。"
     "如果看的是网页，必须引用给出的摘录，不能声称通读了整篇。"
     "只有确实愿意过几天再做，才附 goal 对象，title 写想做的具体事情，why 写自己的理由，next 写想试的一小步。"
+    "recent 是前些日子的浏览印象。看看这次是否被以前的某个问题再次吸引，是否改变了原来的看法。"
+    "读过相似资料不等于自己有长期目标。允许留下一个仍好奇的问题 question，不用当场决定做什么。"
     "一次要求、约定和临时好奇不立项。与已有兴趣重叠不重复立项。可不填 goal。"
     "如果网页上有自己愿意留待合适场合尝试的方法，可另填 try_later 为 true，缺少做法就不填。"
 )
@@ -41,6 +43,71 @@ def active(stack):
     return (rhythm.active(s) and getattr(s, "autonomy_continuity", False)
             and s.life_schedule_enabled and not s.resource_game_mode
             and not getattr(s, "companion_watch_enabled", False))
+
+
+def collecting(stack):
+    s = stack.settings
+    return (rhythm.active(s) and getattr(s, "autonomy_curiosity_traces", False)
+            and s.autonomy_continuity and s.schedule_reading_enabled and interests.enabled(stack))
+
+
+def sparks(stack, now):
+    """Bounded projection of actual articles. Expiry only affects attention, never the archive."""
+    if not collecting(stack):
+        return []
+    rows = stack.db.query(
+        f"""SELECT id,query,at,content FROM companion_readings WHERE world_id=? AND json_valid(content)
+        AND {AUTONOMOUS_FILTER} AND at BETWEEN ? AND ? ORDER BY at DESC,id DESC LIMIT 18""",
+        (stack.world_id, (now - timedelta(days=14)).timestamp(), now.timestamp()))
+    pending = {e["reading_id"]: e["question"] for e in reversed(journal(stack, now))
+               if e.get("reading_id") and e.get("question")}
+    traces = []
+    for row in rows:
+        data = json.loads(row["content"])
+        pages = reading_pages(data)
+        if not pages:
+            continue
+        elapsed = int((now.timestamp() - row["at"]) / 86400)
+        question = pending.get(row["id"]) or _text(data.get("question"), 100)
+        if elapsed >= (14 if question else 7):
+            continue
+        query = row["query"][:120]
+        related = next((t for t in traces if interests._matches(t["query"], query)), None)
+        if related:
+            related["visits"] += 1
+            related["chat"] |= data.get("origin") == "chat_curiosity"
+            if query != related["query"] and not related.get("earlier"):
+                related["earlier"] = query
+                related["previous_note"] = _text(data.get("mutsumi_note"), 100)
+            continue
+        traces.append(dict(id=row["id"], query=query, days=elapsed, visits=1,
+                           excerpt=pages[0]["extract"][:135], note=_text(data.get("mutsumi_note"), 145),
+                           feeling=_text(data.get("mutsumi_feeling"), 85), question=question,
+                           chat=data.get("origin") == "chat_curiosity"))
+    return traces[:6]
+
+
+def prompt_sparks(stack, now, *, planning=False):
+    return [{k: v for k, v in t.items() if k not in ("chat", "excerpt") or (not planning and k == "excerpt")}
+            for t in sparks(stack, now) if not planning or (not t["chat"] and t["question"])][:2 if planning else 4]
+
+
+def start_from_trace(stack, now, goal, offered):
+    """A specific wish may link back to a real source. Re-reading alone creates nothing."""
+    rid = goal.get("reading_id")
+    if type(rid) is not int or not any(t["id"] == rid for t in offered):
+        return False
+    if not (_text(goal.get("why"), 80) and _text(goal.get("next"), 100)):
+        return False
+    if not collecting(stack) or not _article(stack, rid):
+        return False
+    source = stack.db.scalar("""SELECT id FROM life_events WHERE kind='reading_found'
+        AND json_valid(details_json) AND json_extract(details_json,'$.world_id')=?
+        AND json_extract(details_json,'$.reading_id')=? ORDER BY id DESC LIMIT 1""", (stack.world_id, rid))
+    title = _text(goal.get("title"), 60)
+    if not source or not title or any(interests._matches(g["title"], title) for g in interests.snapshot(stack)):
+        return False
+    return interests.apply(stack, now, goal, source_id=source)
 
 
 def _article(stack, rid):
@@ -103,6 +170,7 @@ async def consider(ctx, role, now, valid):
     row, data, pages = source
     goals = interests.snapshot(stack) if interests.enabled(stack) else []
     answer = await ask(ctx.models, PROMPT, {
+        "recent": [s for s in prompt_sparks(stack, now) if s["id"] != data.get("reading_id")],
         "event": row["note"][:300], "when": row["at"], "kind": row["kind"], "extracts": pages,
         "activity": role.character.activity, "place": role.character.location,
         "interests": [g["title"] for g in goals[:8]], "depth": stack.settings.autonomy_depth,
@@ -140,6 +208,7 @@ async def consider(ctx, role, now, valid):
         details = dict(world_id=stack.world_id, source_id=row["id"], source_kind=row["kind"],
                        source=row["note"][:220], goal=title, quote=quote if pages else "",
                        reading_id=data.get("reading_id") if pages else None,
+                       question=_text(answer.get("question"), 100),
                        try_later=bool(pages and answer.get("try_later") is True))
         learning._insert(db, f"reflection:{stack.world_id}:{row['id']}", "personal_review", current, thought, details)
 

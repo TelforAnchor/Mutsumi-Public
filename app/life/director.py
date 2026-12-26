@@ -80,6 +80,7 @@ def history(stack, now):
            FROM life_events
            WHERE substr(at,1,19)>? AND substr(at,1,19)<=?
              AND kind IN ('personal_moment','meal_detail','reading_found','practice_finished','autonomy_note')
+             AND COALESCE(json_extract(details_json,'$.source'),'') <> 'chat_curiosity'
              AND json_extract(details_json,'$.world_id')=?
            ORDER BY id DESC""",
         ((now - timedelta(days=7)).isoformat()[:19], now.isoformat()[:19], stack.world_id),
@@ -377,6 +378,7 @@ async def draft_day(ctx, now=None, *, force=False):
               if (p["phase_id"] in eligible or split and p["phase_id"] in {"rehearsal", "rehearsal_return"})
               and phase_status(p, phase_availability(p)[0]) != "sleeping"}
     recent, counts = history(stack, now)
+    from app.companion.continuity import prompt_sparks
     from app.companion.reading_records import AUTONOMOUS_FILTER
     from app.life import interests
 
@@ -388,7 +390,8 @@ async def draft_day(ctx, now=None, *, force=False):
             FROM life_events e LEFT JOIN companion_readings r ON r.id=json_extract(e.details_json,'$.reading_id')
                 AND r.world_id=json_extract(e.details_json,'$.world_id')
             WHERE e.kind='reading_found' AND json_extract(e.details_json,'$.world_id')=?
-                AND e.at BETWEEN ? AND ? AND {AUTONOMOUS_FILTER} ORDER BY e.at DESC LIMIT 4""",
+                AND e.at BETWEEN ? AND ? AND {AUTONOMOUS_FILTER}
+                AND COALESCE(json_extract(r.content,'$.origin'),'autonomous') <> 'chat_curiosity' ORDER BY e.at DESC LIMIT 4""",
         (stack.world_id, (now - timedelta(days=7)).isoformat(), now.isoformat()))]
     weather = ctx.weather.cached() if settings.weather_enabled else None
     from app.life.world_ledger import render_world_ledger
@@ -400,6 +403,7 @@ async def draft_day(ctx, now=None, *, force=False):
         result = await ask(
             ctx.models,
             "为若叶睦起草今天尚未开始的生活片段。遵守校历、固定职责和地点，保持真实鲜活、平实有内容，避免狗血戏剧化。"
+            "open_questions 是她近来还没弄明白的疑问，可以作为空闲时段的 micro_hook，不写成已查过或既定待办。"
             "personal_goals 是她自己想做的小事。只在合适的空闲片段考虑其中一件，也可以另起兴趣或什么都不做。"
             "next 只是念头，别预写成功。若已数次没进展，允许放下、换种方法或留白，不复述同一个困难。"
             "可以没有高光。确有值得展开的意向才标 highlight=true，扣除 frozen_highlights，全天最多两段。"
@@ -429,6 +433,7 @@ async def draft_day(ctx, now=None, *, force=False):
              "canon": ctx.persona.load().parts.get("canon", ""),
              "past_seven_days": [{**row, "micro_hook": None} for row in recent if row["kind"] != "autonomy_note"],
              "repeated_categories": dict(counts),
+             "open_questions": prompt_sparks(stack, now, planning=True),
              "carryover_threads": carry, "personal_goals": interests.brief(stack, planning=True),
              "pending_condition": pending, "weather": seeds["weather"], "seasonal_seed": seeds["seasonal"]},
             timeout=_DRAFT_TIMEOUT, retries=1, max_tokens=3600,

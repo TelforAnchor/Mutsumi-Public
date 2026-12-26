@@ -8,13 +8,31 @@ from datetime import date, datetime, timedelta
 from app.companion import desk
 
 KEY = re.compile("[0-9a-f]{64}")
-DIRECTION = (
+PRIVATE = (
     "相册里只给已留存的文字线索，不代表此刻看过原图。没有合适的就略过。"
     "album_keep 可私下收藏一张近期共同照片，album_recall 可独自翻看一段旧事；"
     "只填 album_id 和一句 reflection（感受，不补画面或事实）。两个动作均不发消息。"
+)
+DIRECTION = PRIVATE + (
     "若想聊起旧事可按原有联系条件选 contact_brief 或 contact_full，填相应 album_id，"
     "用共同经历作为话题，不能引用私下感受或催对方回应。"
 )
+
+
+async def private_picture(ctx, role, source, topic, framing, ticket):
+    """Use only the chosen occurrence and the shared image budget. No public post."""
+    service = getattr(ctx, "image_gen", None)
+    if not service or not ctx.settings.autonomy_album_enabled or not service.usage_today()["canAutoGenerate"]:
+        return ""
+    framing = framing if isinstance(framing, str) else ""
+    kinds = {"closeup": "眼前物件的近景，", "wide": "保留环境与留白的广角构图，",
+             "reflection": "利用原场景已有的反光取景，", "portrait": "若叶睦出镜，固定机位自然抓拍，"}
+    result = await service.generate(
+        kinds.get(framing, "") + topic, source="private_album", mood=role.character.mood_text(),
+        scene_context=f"{source['location']}（发生时间 {source['at']}）", activity=source["note"],
+        preflight=lambda: ctx.settings.autonomy_album_enabled and not ctx._stopping
+        and not ctx.gateway.busy and (not ticket or ticket.valid()))
+    return result.get("picture_key", "") if result.get("ok") else ""
 
 
 def _key(stack):
