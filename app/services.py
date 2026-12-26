@@ -888,6 +888,10 @@ class AppContext:
             except Exception:
                 log.exception("本次实践回顾暂缓，保留待处理事件")
         now = self.clock.now()
+        from app.life import shared
+        if not self.coordinator.blocked("主动联系"):
+            if result := await shared.review(self, now):
+                return result
         ready = advance(self.memory.db, now, world_id=self.memory.world_id)
         from app.companion.autonomy import cycle
 

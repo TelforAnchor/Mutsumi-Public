@@ -110,7 +110,7 @@ async def test_save_reading_asks_for_plain_jottings_and_keeps_the_original(db):
     for marker in (
         "若叶睦", "随手记", "平实短句", "大白话", "2～4 条", "不是……而是", "不是……是", "不仅……更",
         "绿灯", "伤口上撒盐", "口号比喻", "感叹号", "1～2 句", "空泛鸡汤", "强行升华", "严禁编造",
-        '{"mutsumi_note":"...","mutsumi_feeling":"..."}',
+        '{"mutsumi_note":"...","mutsumi_feeling":"...","question":',
     ):
         assert marker in system["content"]
     assert json.loads(source["content"]) == {"title": TITLE, "url": READABLE_URL, "original_text": EXTRACT}

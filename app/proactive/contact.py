@@ -300,7 +300,7 @@ async def preview(planner: Any, active: Any, conversation: str) -> Any:
 
 async def run(planner: Any, stack: Any, conversation: str, *, send: bool, force: bool = False,
               effort: str = "", selected_topic: str = "", daily_max: int | None = None, source: str = "",
-              expected_version: int | None = None, concern: dict | None = None) -> Any:
+              expected_version: int | None = None, concern: dict | None = None, appointment=None) -> Any:
     from app.life.timeline import decision
     now = planner.clock.now()
     from contextlib import nullcontext
@@ -317,7 +317,7 @@ async def run(planner: Any, stack: Any, conversation: str, *, send: bool, force:
                 async with asyncio.timeout(CONTACT_TIMEOUT):
                     result = await _run(planner, stack, conversation, send=send, force=force, now=now,
                                         effort=effort, selected_topic=selected_topic, daily_max=daily_max, source=source,
-                                        expected_version=expected_version, concern=concern)
+                                        expected_version=expected_version, concern=concern, appointment=appointment)
                     if event and not event.result and not result.sent:
                         event.result = "保留机会" if result.details.get("superseded") else "本次未发言"
                     return result
@@ -332,9 +332,10 @@ async def run(planner: Any, stack: Any, conversation: str, *, send: bool, force:
                                 details={"retryable": not uncertain})
 
 
-async def _run(planner, stack, conversation, *, send, force, now, effort, selected_topic, daily_max, source, expected_version, concern=None):
+async def _run(planner, stack, conversation, *, send, force, now, effort, selected_topic, daily_max, source, expected_version, concern=None, appointment=None):
     from app.companion.runtime import chat
     from app.companion.state import commit_reply, finish_ready
+    from app.life import shared
     from app.life.threads import mark_shared, recent_materials
     from app.proactive.planner import Decision, ProactiveOutcome
     from app.qq.sender import Recipient
@@ -375,7 +376,9 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
                                    (stack.world_id, now.timestamp()))
     if chain["source"] == "manual" and not force and source != "manual":
         return outcome
-    if (not force and source != "manual" and not followups and not adaptive_due
+    if appointment and not shared.valid(stack,appointment,now,conversation):
+        return outcome.supersede("共同进度已经改变")
+    if (not appointment and not force and source != "manual" and not followups and not adaptive_due
             and (now.timestamp() < chain["next_evaluation_at"] or (not caring and now.timestamp() < chain["next_at"]))):
         return outcome
     if chain["lease_until"] > now.timestamp():
@@ -394,7 +397,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
     draft = expression_stamp(stack, conversation)
     stamp = draft[0]
     planner.stats["evaluated"] += 1
-    trigger = {"window": "自然联系", "manual": "后台设定联系", "scheduled": "定时会话", "immediate": "手动触发"}.get(source, "联系主链")
+    trigger = {"appointment":"共同安排", "window": "自然联系", "manual": "后台设定联系", "scheduled": "定时会话", "immediate": "手动触发"}.get(source, "联系主链")
     intent = trigger if source else chain["reason"]
     outcome.decision = Decision(True, "到了联系机会", trigger=trigger, intent=intent)
     preserve_manual = chain["source"] == "manual" and source != "manual"
@@ -470,6 +473,12 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
                    '"material_ids":[本次实际表达的素材编号]}。'
                    f"不说话时 reply_bubbles 为空且 send=false，也必须留下 next_at；最早 { (now + timedelta(seconds=floor)).isoformat() }。"
                    "没回音时应逐渐放缓而非永远停止；next_at 最多七天。contact 绝不向他展示。")
+        if appointment:
+            task = shared.load(stack)[appointment["id"]]
+            prompt += ("\n当前只判断这次约定是否需要交代，忽略其他邀约素材。"+task["title"]+
+                       ("。还需要他参与时才轻问一次，不猜他在做什么。" if appointment["purpose"]=="asked"
+                        else "。只交代自己的决定或即将出发，不追问，也不说成已经到达。")+
+                       "不适合说就保持沉默，时段结束不能推断事情完成。")
         prompt += "\n待考虑的生活素材（编号只供后台确认表达，不得朗读）：\n" + "\n".join(
             f"素材 {event.id}，发生于 {event.at}：{event.note}" for event in events)
         prompt += "\n待续念头：" + json.dumps([dict(row) for row in tasks], ensure_ascii=False)
@@ -648,13 +657,16 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             if role is None:
                 return True
             live = capture(stack, planner.clock.now())
-            return live.availability != "sleeping" and contact_scene(live, conversation) == scene
+            return (live.availability != "sleeping" and contact_scene(live, conversation) == scene
+                    and shared.valid(stack, appointment, planner.clock.now(), conversation))
 
         if not scene_is_current() or expression_stamp(stack, conversation) != draft:
             return outcome.supersede("生成期间相处场景已改变，稍后按新场景重新判断")
         # Record intent before network IO. The lease prevents simultaneous attempts and
         # pending/unknown rows protect against replay. A draft is not a completed contact.
         from app.companion.initiative import cancel_unstarted, mark_effect
+        if appointment:
+            shared.reserve(stack, appointment, planner.clock.now())
         delivery_fence = mark_effect(tentative=True)
         stack.db.execute("INSERT INTO contact_attempts(id,world_id,conversation_id,at,text,status) VALUES(?,?,?,?,?,'pending')",
                          (token, stack.world_id, conversation, planner.clock.now().timestamp(), text))
@@ -733,7 +745,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
                         stack.db.set_meta(f"care-considered:{stack.world_id}:{conversation}", str(view["evidence"]))
                     considered = set(next_decision["considered_task_ids"])
                     finish_ready(stack, now, [int(row["id"]) for row in tasks if row["id"] in considered])
-                for followup in followups:
+                for followup in ([] if appointment else followups):
                     if next_decision.get("valid") and not error:
                         stack.db.execute("UPDATE contact_followups SET status='considered',closed_reason=? WHERE id=? AND status='pending'",
                                          (outcome.blocked_reason or "角色已考虑本次关心", followup["id"]))

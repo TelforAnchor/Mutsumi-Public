@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
+from app.life import shared
 from app.life.adaptive import without_draft
 from app.life.facts import aware
 from app.life.locations import area, phase_location, phase_status
@@ -97,7 +98,8 @@ class RoleSnapshot:
     pace: dict = field(default_factory=dict)
 
     def public(self):
-        return {"proximity": self.scene.get("proximity", ""), "outward": self.scene.get("outward", ""),
+        return {**({"shared": self.scene["shared"]} if self.scene.get("shared") else {}),
+                "proximity": self.scene.get("proximity", ""), "outward": self.scene.get("outward", ""),
                 "rest": self.scene.get("rest", {}), "as_of": self.now.isoformat(), "pace": self.pace, "phase_key": self.key,
                 "plan_revision": plan_revision(self.plan), "event_cursor": self.event_cursor, "tone": self.tone, "activity": self.character.activity,
                 "location": self.character.location,
@@ -179,7 +181,10 @@ def _boundaries(stack, start, now, plan, settings, schedule):
         for phase in daily["phases"]:
             at = midnight + timedelta(minutes=_minute(phase["start"]))
             if start < at <= now:
-                yield at, phase_location(phase, daily["template_id"])
+                place = phase_location(phase, daily["template_id"])
+                if (not phase.get("journey") and not phase.get("adjustment")
+                        and (shared.required(phase) or area(place) in ("transit","home"))):
+                    yield at, place if area(place)!="home" else ""
         day += timedelta(days=1)
 
 
@@ -215,7 +220,8 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
     scene = resolve_scene(
         stack, now, key, state.location,
         lambda start: _boundaries(stack, start, now, plan, settings, schedule) if enabled else (),
-        persist=persist,
+        persist=persist, must_leave=bool(phase and not phase.get("adjustment")
+                                       and (shared.required(phase) or area(state.location)=="transit")),
     )
     if (phase or {}).get("journey") and scene.get("scene_source") != "web":
         presence = "together" if phase["together"] else "remote"
@@ -243,6 +249,23 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
         availability = "free"
         state = replace(state, activity="休息", is_free=True)
     scene["rest"] = rest
+    if plan and getattr(settings, "life_appointments_enabled", False):
+        scene["shared"] = shared.project(stack, now, plan, phase, scene)
+        if (activity := scene["shared"].get("activity")) and availability != "sleeping" and not role_update:
+            state = replace(state, activity=activity)
+    if scene["presence"] == "together" and area(state.location)=="home":
+        from app.life.locations import same_place
+        user = scene.get("user_position") or {}
+        room = user.get("location", "")
+        if (slot.location in ("卧室","厨房","餐厅","阳台","客厅","自己的房间")
+                and not scene.get("locked") and not role_update and (scene.get("binding") or {}).get("phase")!=key):
+            room = room or scene["co_location"]
+            state = replace(state,location=slot.location)
+            scene["co_location"] = state.location
+        if room and area(room)=="home" and not same_place(room,state.location):
+            scene["proximity"]="同一住所，可能不同室。不可直接看见对方，用户最后在"+room
+        elif (not user and (scene.get("binding") or {}).get("started_at","")[:10] < now.date().isoformat()):
+            scene["proximity"]="共同住所" if scene.get("shared_home") else "上次同处，隔夜后尚未确认是否同室"
     slot = replace(slot, activity=state.activity, location=state.location, is_free=state.is_free)
     scene = {k: v for k, v in scene.items() if k not in {"history", "scene_quote", "daily_plan", "activity", "activity_location", "phase_key"}}
     scene.update(activity=state.activity, location=state.location, activity_location=state.location,

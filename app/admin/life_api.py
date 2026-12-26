@@ -54,7 +54,8 @@ class CompanionEdit(BaseModel):
     location: str = Field(default="", max_length=120)
     revision: int = Field(ge=0)
     minutes: int = Field(default=120, ge=5, le=1440)
-    policy: Literal["instant", "locked", "legacy"] = "legacy"
+    policy: Literal["instant", "locked", "permanent", "legacy"] = "legacy"
+    shared_home: bool | None = None
 
 
 class SceneRevision(BaseModel):
@@ -73,6 +74,7 @@ async def companion_scene(context: Ctx, payload: CompanionEdit, world: str = Que
     try:
         override = {"scene": payload.scene, "location": payload.location,
                     "until": (now + timedelta(minutes=payload.minutes)).isoformat()}
+        home = {} if payload.shared_home is None else {"shared_home":payload.shared_home}
         if payload.policy == "instant":
             from app.companion.state import _binding, _closed, snapshot
             role = stack.role_snapshot(now)
@@ -85,13 +87,15 @@ async def companion_scene(context: Ctx, payload: CompanionEdit, world: str = Que
                 patch.update(co_location=place, presence="together", proximity="同处", scene_confirmed_at=now.isoformat(),
                              binding=_binding(place, role, now, source="correction",
                                               conversation=owner.key if owner else "", quote="即时修正"))
-            return update(stack, patch, source="correction", now=now, expected_revision=payload.revision)
-        if payload.policy == "locked":
+            return update(stack, {**patch,**home}, source="correction", now=now, expected_revision=payload.revision)
+        if payload.policy in ("locked","permanent"):
+            if payload.policy == "permanent":
+                override.update(permanent=True,until="")
             place = payload.location.strip() or stack.role_snapshot(now).character.location
             override.update(locked=True, location=place, proximity="同处" if payload.scene == "together" else "",
                             co_location=place if payload.scene == "together" else "", scene_note="", farewell_at="",
                             binding={"active": payload.scene == "together", "location": place, "started_at": now.isoformat()})
-        return update(stack, {"web_override": override}, source="web", now=now, expected_revision=payload.revision)
+        return update(stack, {"web_override": override, **home}, source="web", now=now, expected_revision=payload.revision)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     finally:
@@ -107,7 +111,8 @@ async def companion_scene_undo(context: Ctx, payload: SceneRevision) -> dict[str
     if channels and not channels.acquire():
         raise HTTPException(status_code=409, detail="电脑还未取得总控，请等交接完成")
     try:
-        return update(context.memory, {"web_override": None}, source="web_undo",
+        from app.companion.state import release_scene, snapshot
+        return update(context.memory, release_scene(snapshot(context.memory),context.clock.now()), source="web_undo",
                       now=context.clock.now(), expected_revision=payload.revision)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

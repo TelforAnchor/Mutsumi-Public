@@ -632,12 +632,15 @@ def update_today(db: Any, phases: list[dict[str, Any]], expected_revision: str, 
         from app.life.adaptive import without_draft
 
         original = {phase["phase_id"]: phase for phase in plan["phases"]}
+        manual = set(plan.get("manual_ids", []))
+        manual.update(p["phase_id"] for p in phases if original.get(p["phase_id"]) != p)
         # The web editor clones every field. A replaced activity must not realize its old beat.
         phases = [phase if phase["phase_id"] in fixed_by_id else {
             **(phase if original.get(phase["phase_id"]) == phase else without_draft(phase)),
             "custom_outcome": True,
         } for phase in phases]
-        updated = {**plan, "phases": phases, "edited_at": now.isoformat()}
+        phases = [dict(p, manual_fixed=True) if p["phase_id"] in manual else p for p in phases]
+        updated = {**plan, "phases": phases, "edited_at": now.isoformat(), "manual_ids":sorted(manual)}
         db.execute("UPDATE life_day_plans SET plan_json=?,updated_at=? WHERE world_id='default' AND date=?",
                    (json.dumps(updated, ensure_ascii=False), now.isoformat(), plan["date"]))
         db.execute("UPDATE life_adjustments SET status='superseded' WHERE date=? AND status='active'", (plan["date"],))

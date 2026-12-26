@@ -3,7 +3,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from app.companion.state import _binding, _closed, contact_scene, snapshot, update
+from app.companion.state import ROOM_MOVE, _binding, _closed, contact_scene, snapshot, update
 from app.core.rest import signal
 from app.life.locations import area
 from app.llm.output import _extract_json_object
@@ -65,7 +65,9 @@ def move(stack, role, conversation, command, source):
 
 
 def visible(role, conversation):
-    return contact_scene(role, conversation) == "together" and role.scene.get("proximity") != "暂时离开视野"
+    proximity = role.scene.get("proximity") or ""
+    return (contact_scene(role,conversation)=="together" and proximity!="暂时离开视野"
+            and "不同室" not in proximity and "尚未确认是否同室" not in proximity)
 
 
 def _visit(role):
@@ -145,6 +147,11 @@ async def receive(ctx, stack, conv, kind, text, source):
         return Outcome(move(stack, role, conv, kind, source))
     if kind == "action" and (op := movement(text)):
         return Outcome(move(stack, role, conv, op, source))
+    if (kind == "action" and contact_scene(role, conv) == "together"
+            and area(role.character.location) == "home" and ROOM_MOVE.fullmatch(text.strip())):
+        from app.companion.state import user_evidence
+        if user_evidence(stack, role, text=text, conversation=conv, source=source):
+            return Outcome("位置已更新。")
     if not visible(role, conv):
         return Outcome("现在看不到她。可以先确认抵达或回到身边。")
     if kind == "observe":
@@ -187,5 +194,13 @@ async def receive(ctx, stack, conv, kind, text, source):
         focus = facts.get("focus")
         notice(stack, current, cue=seen, focus=focus if focus in ("你", "自己", "身旁") else "身旁")
     if not speech and (not seen or facts.get("hold") is True):
+        if seen and hasattr(ctx,"pipeline"):
+            from app.life import appointments, shared
+            if appointments.enabled(stack) and shared.unfinished(stack,role.now):
+                import asyncio
+                task = asyncio.create_task(appointments.reconcile(stack,ctx.models,conv,None,None,seen=seen),
+                                           name="perceived-progress")
+                ctx.pipeline._after_tasks.add(task)
+                task.add_done_callback(ctx.pipeline._after_tasks.discard)
         return Outcome("没有明显反应。")
     return Outcome(seen=seen, speech=speech)

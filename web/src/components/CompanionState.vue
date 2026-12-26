@@ -5,7 +5,7 @@ import { useAsync } from '../useAsync'
 
 const { run, loading } = useAsync()
 const data = ref(null)
-const form = reactive({ scene: 'remote', location: '', revision: 0, minutes: 120, policy: 'instant' })
+const form = reactive({ scene: 'remote', location: '', revision: 0, minutes: 120, policy: 'instant', shared_home: false })
 const modes = [{ label: '隔着手机', value: 'remote' }, { label: '共同场景', value: 'together' },
   { label: '待确认', value: 'uncertain' }]
 const states = { pending: '等待', ready: '到了想起的时候', done: '已考虑', cancelled: '已取消' }
@@ -13,14 +13,14 @@ async function load() {
   const result = await run(() => api.life.companion())
   if (result) {
     data.value = result
-    Object.assign(form, { scene: result.state.scene, location: result.state.location, revision: result.state.revision })
+    Object.assign(form, { shared_home: Boolean(result.state.shared_home), scene: result.state.scene, location: result.state.location, revision: result.state.revision })
   }
 }
 async function save() {
   if (await run(() => api.life.scene({ ...form }), { success: '相处场景已更新' })) await load()
 }
 async function undo() {
-  if (await run(() => api.life.undoScene(form.revision), { success: '已恢复对话场景' })) await load()
+  if (await run(() => api.life.undoScene(form.revision), { success: '已解除覆盖，继续当前场景' })) await load()
 }
 async function cancel(id) {
   if (await run(() => api.life.cancelIntention(id), { success: '已取消，记录保留' })) await load()
@@ -36,14 +36,20 @@ onMounted(load)
         <n-select v-model:value="form.scene" :options="modes" style="width: 150px" aria-label="相处方式" />
         <n-input v-model:value="form.location" placeholder="已成立的场景地点" style="width: 220px" />
         <n-select v-model:value="form.policy" style="width: 150px" aria-label="修正范围"
-          :options="[{value:'instant', label:'即时修正'}, {value:'locked', label:'持续覆盖'}]" />
+          :options="[{value:'instant', label:'即时修正'}, {value:'locked', label:'限时锁定'}, {value:'permanent', label:'锁定至手动解除'}]" />
         <n-input-number v-if="form.policy === 'locked'" v-model:value="form.minutes" :min="5" :max="1440" style="width: 122px" aria-label="有效分钟">
           <template #suffix>分钟</template>
         </n-input-number>
         <n-button size="small" type="primary" secondary :loading="loading" @click="save">纠正场景</n-button>
-        <n-button v-if="data.state.until" size="small" :loading="loading" @click="undo">撤销</n-button>
+        <n-button v-if="data.state.until || data.state.permanent" size="small" :loading="loading" @click="undo">解除覆盖</n-button>
       </div>
-      <n-text depth="3">即时修正后可正常走动。持续覆盖期间，主世界的位置操作暂不生效。</n-text>
+      <n-text depth="3">即时修正后可自然移动。锁定期满从最后地点继续，锁定不能代替请假。</n-text>
+      <n-space align="center" style="margin-top:10px">
+        <n-checkbox v-model:checked="form.shared_home">共同居住</n-checkbox>
+        <n-text depth="3">随场景保存。过夜保留住所关系，不推断对方仍在眼前。</n-text>
+        <n-tag v-if="data.state.permanent" type="warning">已持续锁定</n-tag>
+        <n-text v-if="data.state.shared?.conflict" type="warning">{{ data.state.shared.conflict }}</n-text>
+      </n-space>
       <div class="scene-facts">
         <span v-if="data.state.proximity" class="fact-chip">{{ data.state.proximity }}</span>
         <span v-if="data.state.rest?.stage" class="fact-chip">{{ data.state.rest.stage }}</span>

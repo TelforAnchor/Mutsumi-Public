@@ -411,7 +411,8 @@ class DialogPipeline:
                         # The perception call already reduced the input to observable evidence.
                         turn.dual_mode = "off"
                         turn.scene_evidence = ""
-                    if turn.dual_mode != "active" and not message.companion_meta.get("face_action"):
+                    from app.companion.state import ROOM_MOVE
+                    if (turn.dual_mode != "active" or ROOM_MOVE.fullmatch(turn.scene_evidence.strip())) and not message.companion_meta.get("face_action"):
                         observed = user_evidence(
                             stack, role, text=turn.scene_evidence, conversation=message.conversation_id,
                             source=f"inbox:{message.message_id}", main_world=entry == "together", received_at=received_at,
@@ -995,6 +996,12 @@ class DialogPipeline:
             if turn.trace:
                 turn.trace.event("intentional_pass")
             self.stats["silent"] += 1
+            if isinstance(stack, MemoryStack) and getattr(stack.settings,"life_appointments_enabled",False):
+                from app.life.appointments import reconcile
+                task = asyncio.create_task(reconcile(stack,self.models,turn.conversation_id,
+                                                     message.stored_user_id,None), name="silent-progress")
+                self._after_tasks.add(task)
+                task.add_done_callback(self._after_tasks.discard)
             log.info("角色选择沉默，本轮不出声")
             perspective().record("本轮沉默", body=f"会话: {turn.conversation_id}\n原始输出: {raw[:200]}")
             return
