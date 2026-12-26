@@ -379,7 +379,9 @@ async def reconcile(stack, models, conversation, uid, aid, *, seen=""):
             silent=not aid,
         )
         if hasattr(stack, "role_snapshot"):
+            from app.core.time_awareness import guidance
             role = stack.role_snapshot(now)
+            payload["clock"] = guidance(stack.clock,now,role=role)
             payload["current"] = dict(
                 place=role.character.location,
                 presence=role.scene.get("presence"),

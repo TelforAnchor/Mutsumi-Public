@@ -476,6 +476,8 @@ class ProactivePlanner:
         from app.companion.state import CONTACT_SCENE_GUIDANCE, contact_scene
 
         scene = contact_scene(active.role_snapshot() if isinstance(active, MemoryStack) else None, conversation_id)
+        from app.core.time_awareness import guidance as time_guidance
+        prompt += "\n" + time_guidance(self.clock,self.clock.now())
         prompt += "\n" + CONTACT_SCENE_GUIDANCE[scene]
         from app.companion.visual import guidance
         prompt += "\n" + guidance(self.sender, scene, proactive=True)

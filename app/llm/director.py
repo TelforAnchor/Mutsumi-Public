@@ -196,12 +196,15 @@ def needs_review(plan, facts):
             or feeling.sub_mood in ("紧张", "担心") and feeling.tension_delta < 0)
 
 
-async def direct(models, settings, turn, **inputs):
+async def direct(models, settings, turn, *, clock=None, **inputs):
     started = time.perf_counter()
     report = {"mode": settings.dual_pass_mode}
     metrics = turn.diagnostics
     try:
         facts = objective(turn=turn, **inputs)
+        if clock is not None:
+            from app.core.time_awareness import guidance
+            facts["clock"] = guidance(clock, inputs["role"].now, role=inputs["role"])
         rule = _RULE
         if getattr(inputs["role"], "scene", {}).get("presence") == "together":
             rule += ("\n同处时，若有细微、明确且值得稍后留意的线索，可在顶层 noticed 原样摘录本轮他的一小段原话。"

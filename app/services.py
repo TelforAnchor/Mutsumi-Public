@@ -772,7 +772,9 @@ class AppContext:
                   "保持沉默时 reply_bubbles 填空数组，text 始终留空。\n"
                   + CONTACT_SCENE_GUIDANCE[scene] + "\n" + stack.render_block(recalled))
         from app.companion.visual import guidance
+        from app.core.time_awareness import guidance as time_guidance
         prompt += "\n" + guidance(self.sender, scene, proactive=True)
+        prompt += "\n" + time_guidance(self.clock, self.clock.now(), role=role)
         result = await self.models.chat("chat", [
             {"role": "system", "content": prompt}, *recent,
             {"role": "user", "content": "【刚看到的画面】" + json.dumps(observation, ensure_ascii=False)},
@@ -791,7 +793,7 @@ class AppContext:
         if self._dialog_lock.locked():
             return "对话进行中，跳过本轮游戏发言"
         delivery = await send(sender=self.sender, recipient=self._recipient_for(owner.key),
-                              stack=stack, settings=self.settings, reply=reply, now=now,
+                              stack=stack, settings=self.settings, reply=reply, now=self.clock.now(),
                               max_bubbles=1, preflight=current, scene=scene, ticket=ticket, proactive=True)
         if delivery.delivered:
             text = "\n".join(delivery.delivered)
@@ -1060,7 +1062,9 @@ class AppContext:
         now = datetime.now()
         moment = self.clock.moment()
         proactive_stack = self.memory
+        from app.core.time_awareness import facts
         return {
+            "clock": {**facts(self.clock,moment.dt), "guard":self.settings.clock_report_guard},
             "ok": self._can_deliver(),
             "qqEnabled": self.settings.qq_channel_enabled,
             "clientEnabled": self.settings.client_channel_enabled,

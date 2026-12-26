@@ -400,6 +400,7 @@ async def draft_day(ctx, now=None, *, force=False):
              "seasonal": await seasonal_seed(ctx, now) if phases else {}}
     result = {}
     if phases:
+        from app.core.time_awareness import guidance
         result = await ask(
             ctx.models,
             "为若叶睦起草今天尚未开始的生活片段。遵守校历、固定职责和地点，保持真实鲜活、平实有内容，避免狗血戏剧化。"
@@ -427,7 +428,7 @@ async def draft_day(ctx, now=None, *, force=False):
             "若这个片段能推进某条未完线索，可填 continues_event_id。没有关联则留空。"
             "只输出 JSON 对象，包含 day_theme、episode_updates 和 phases 列表，每项包含 phase_id、activity、location、availability、detail、"
             "category、micro_hook、highlight、episode_id、photo_cue、photo_worthy 布尔值、pending_condition（没有则 null）。",
-            {"world_ledger": render_world_ledger(stack), "date": day, "calendar": conditions, "future_phases": list(phases.values()),
+            {"clock": guidance(ctx.clock,now), "world_ledger": render_world_ledger(stack), "date": day, "calendar": conditions, "future_phases": list(phases.values()),
              "daily_episodes": active, "reading_found": reading,
              "frozen_highlights": sum(bool(p.get("highlight")) for p in scheduled if p["phase_id"] not in phases),
              "canon": ctx.persona.load().parts.get("canon", ""),

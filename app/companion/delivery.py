@@ -119,7 +119,10 @@ async def send(*, sender: Any, recipient: Any, reply: Any, stack: Any, settings:
         if proactive and scene is not None and live_scene != scene:
             return Delivery(reply.delivery_channel, status="cancelled", scene=live_scene)
         recorded = live_scene
+    from app.core.time_awareness import guard
+
     normalize_reply(reply)
+    guard(reply, now, settings, user_text=user_text)
     result = progress if progress is not None else Delivery(reply.delivery_channel)
     result.scene = message_scene(recorded)
     object_role = None
