@@ -173,6 +173,8 @@ class HostedChannels:
                 except (ValueError,OSError):
                     from app.core.logging import get_logger
                     get_logger("companion.channels").warning("伴侣附件暂时无法保存")
+            if meta.get("expected_photo") and meta["expected_photo"] != media.get("picture"):
+                raise OneBotError("send_private_msg", -1, "伴侣未能保存照片")
             if meta.get("visual") and not media.get("picture"):
                 raise OneBotError("send_private_msg", -1, "伴侣未能保存表情包")
             if clean_speech or cue_action or media:

@@ -55,6 +55,14 @@ def context(stack, now):
             "挂念和待办": desk.brief(stack, now), "私人留影": desk.photos(stack)[:3]}
 
 
+PRIVATE = (
+    "倾向只是偏好。想留下一幅自己的画面可选 keep_photo，引用生活 event_id，topic 填不含他的构图。"
+    "挂念里的 thought 可附 task_id 继续阅读，或选 dismiss 放下。想继续休息可以 pass，确实想稍后再看才 defer。"
+    "选择查资料填具体疑问，能从标题判断想弄懂什么。短暂浏览选 read_glance，想深入理解选 read_full。"
+    "自己想留住的细节可选 capture_note。想换件事选 shift，已发生的经历与想法分开。"
+)
+
+
 DIRECTION = (
     "倾向是偏好，没有数量、比例、打卡或补发目标。先问这次有什么变化，没变化可以安静。"
     "好奇和想告诉他是两件事。可以浅看后放下，有具体疑问再深读，读过不必分享。"

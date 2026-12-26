@@ -224,6 +224,14 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
           <template v-if="prefs.event_autonomy_enabled">
             <label><input v-model="prefs.autonomy_continuity" type="checkbox">空闲时回想经历与延续兴趣</label>
             <p>在新的空闲时段，睦可以回读已有摘录，记下想法或放下。合适时再尝试，是否联系单独判断。可能增加模型费用。关闭后保留已有记录。</p>
+            <p>私人活动、发动态和主动联系分开判断。她可以不打扰你，自己读点东西。一起玩游戏或看视频时暂停独立活动。</p>
+            <details v-if="data.privateChecks?.length">
+              <summary>私人活动判断 · 最近 {{ data.privateChecks.length }} 次</summary>
+              <article v-for="row in data.privateChecks" :key="row.at">
+                <small>{{ date(row.at) }} · {{ ({ pass: '留白', defer: '稍后再看', read_glance: '浏览', read_full: '细读', interest: '兴趣', shift: '调整活动', capture_note: '记录', keep_photo: '留影' })[row.action] || '个人活动' }}</small>
+                <p>{{ row.reason }}</p>
+              </article>
+            </details>
             <details v-if="data.continuity?.length">
               <summary>最近的回想 · {{ data.continuity.length }} 条</summary>
               <article v-for="row in data.continuity" :key="row.source_id">

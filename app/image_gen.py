@@ -942,7 +942,7 @@ class ImageGenService:
             # The chat tool already supplied composition. A second model must not rewrite the live facts.
             brief = _heuristic_brief(
                 idea, style_hint=style, mood=mood, activity=activity, scene_context=scene_context,
-                now=effective_now, outfit_hint=_outfit(f"{activity} {scene_context}"),
+                now=effective_now, outfit_hint=_outfit(f"{idea} {activity} {scene_context}") if source == "chat_photo" else _outfit(f"{activity} {scene_context}"),
             )
         else:
             brief = await translate_idea(

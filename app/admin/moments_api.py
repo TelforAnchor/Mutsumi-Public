@@ -58,6 +58,7 @@ def _moment_errors():
 def moments_status(context: Ctx) -> dict:
     service, settings = context.moments, context.settings
     now = context.clock.now()
+    from app.companion.initiative import event_shares
     source_stats = service.source_stats(now)
     images = getattr(context, "image_gen", None)
     budget = images.usage_today(now) if images and settings.moments_auto_image else {}
@@ -77,7 +78,10 @@ def moments_status(context: Ctx) -> dict:
         "softCooldownMinutes": service.cooldown_minutes(now),
         "sourceStats28Days": {kind: source_stats.get(kind, 0) for kind in ("life", "reading")},
         "locationProjection": {"source": "live_location", "mode": "model_opt_in"},
-        "plan": _plan_view(service.get_plan(now), now.timestamp()),
+        "checks": event_shares(context.memory).get("checks", []) if settings.event_autonomy_enabled else [],
+        "plan": (_plan_view(dict(next_at=None, status="event", planned_kind="", planned_idea="",
+                                 reason="有新素材时独立考虑分享", phase_label=""), now.timestamp())
+                 if settings.event_autonomy_enabled else _plan_view(service.get_plan(now), now.timestamp())),
         "notice": service.latest_notice(),
     }
 

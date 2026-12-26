@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from io import BytesIO
 
@@ -54,12 +55,34 @@ def cancel_scene(event: str, context: Ctx):
     return {"ok": True}
 
 
+def photo_attempts(context):
+    db, world = context.image_gen.db, context.image_gen.world_id
+    rows = db.query("""SELECT created_at,steps_json FROM companion_runs
+        WHERE world_id=? AND steps_json LIKE '%"take_photo"%' AND json_valid(steps_json)
+        ORDER BY created_at DESC LIMIT 16""", (world,))
+    records = []
+    for row in rows:
+        for step in json.loads(row["steps_json"]):
+            if step.get("tool") != "take_photo" or step.get("cached"):
+                continue
+            code = step.get("code")
+            if key := step.get("picture"):
+                confirmed = db.scalar("""SELECT 1 FROM messages WHERE world_id=? AND role='assistant'
+                    AND json_valid(meta_json) AND json_extract(meta_json,'$.picture')=?
+                    AND json_extract(meta_json,'$.delivery_status')='confirmed' LIMIT 1""", (world, key))
+                code = "confirmed" if confirmed else "generated"
+            records.append(dict(at=row["created_at"], code=code, shot=step.get("shot"),
+                                fields=step.get("fields", []), normalized=step.get("normalized", False)))
+    return records
+
+
 @router.get("/status")
 def image_status(context: Ctx) -> dict:
     service = context.image_gen
     settings = context.settings
     return {
         "enabled": settings.image_gen_enabled,
+        "chatPhoto": settings.chat_photo_enabled, "photoAttempts": photo_attempts(context),
         "provider": settings.image_gen_provider,
         "model": settings.image_gen_model,
         "baseUrl": settings.image_gen_base_url,

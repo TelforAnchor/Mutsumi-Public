@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from app.companion import state
 from app.companion.capabilities import (
@@ -57,6 +58,8 @@ def can_take_photo(role) -> bool:
 async def _take_photo(value: TakePhoto, stack, now, image_gen, weather) -> dict:
     from app.image_gen import _frame_choice, photo_composition
 
+    if not getattr(getattr(stack, "settings", None), "chat_photo_enabled", True):
+        return {"ok": False, "code": "photo_disabled", "detail": "拍照已关闭，没有拍摄。"}
     if not value.willing:
         return {"ok": False, "code": "declined", "detail": "不想拍，可以自然拒绝。"}
     if image_gen is None or not hasattr(stack, "role_snapshot"):
@@ -78,9 +81,15 @@ async def _take_photo(value: TakePhoto, stack, now, image_gen, weather) -> dict:
         if (current and current.forecast_date == now.date().isoformat()
                 and not weather.status()["stale"]):
             scene += f"，天气：{current.text}，{current.temp:g}℃"
-    portrait = value.shot_type == "selfie" or _frame_choice(value.idea) is True
+    playing = bool(re.search(r"弹(?:奏)?(?:着)?(?:[^，。]{0,8})吉他|练琴|双手演奏|playing (?:the )?guitar", value.idea, re.I))
+    shot = "portrait" if value.shot_type == "selfie" and playing else value.shot_type
+    portrait = shot in {"selfie", "portrait"} or _frame_choice(value.idea) is True
     idea = photo_composition(value.idea)
-    if value.shot_type == "selfie":
+    if shot == "portrait":
+        if playing and not re.search("吉他|练琴", idea):
+            idea = "弹奏吉他，" + idea
+        idea = "若叶睦出镜，定时固定机位自然抓拍，双手自由，画面不出现拍摄设备，" + (idea or "自然神态")
+    elif shot == "selfie":
         idea = "若叶睦出镜自拍，" + (idea or "自然表情")
     elif portrait and not idea:
         idea = "若叶睦出镜，局部特写"
@@ -98,7 +107,7 @@ async def _take_photo(value: TakePhoto, stack, now, image_gen, weather) -> dict:
         if usage.get("budgetExhausted") or result.get("code") == "budget_exhausted":
             return {"ok": False, "code": "budget_exhausted", "detail": "今天不能再拍了，没拍成。"}
         return failed
-    return {"ok": True, "picture_key": result["picture_key"], "shot_type": value.shot_type,
+    return {"ok": True, "picture_key": result["picture_key"], "shot_type": shot,
             "summary": (result.get("brief") or {}).get("summary") or idea}
 
 
@@ -552,6 +561,8 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
     seen: dict[str, Any] = {}
     catalog = turn_catalog(source_text, read_only=read_only, screen=screen, compact=compact,
                            pending_details=pending_details)
+    if not getattr(getattr(stack, "settings", None), "chat_photo_enabled", True):
+        catalog.pop("take_photo", None)
     allowed = [cap.definition for cap in catalog.values()]
     memory_refs = {(ref["kind"], ref["id"]) for ref in (memory_diagnostics or {}).get("refs", [])}
     async def invoke(name, args):
@@ -615,6 +626,7 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
             argument_text = call.get("function", {}).get("arguments", "{}")
             started = time.perf_counter()
             cached = False
+            photo_info = {}
             try:
                 args = json.loads(argument_text)
                 if name not in catalog:
@@ -627,12 +639,18 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
                     cached = True
                     outcome = seen[fingerprint]
                 else:
+                    if name == "take_photo":
+                        shot = TakePhoto.model_validate(args)
+                        photo_info = {"shot": shot.shot_type, "normalized": shot.model_dump(exclude_unset=True) != args}
+                        args = shot.model_dump()
                     # The shared image service owns its queue and 120 s provider timeout.
                     async with asyncio.timeout(None if name == "take_photo" else 60):
                         data = await (session.call(name, args) if session else invoke(name, args))
                     repeated = 0
                     outcome = {"ok": True, "data": data}
                     if name == "take_photo":
+                        if data["ok"]:
+                            photo_info.update(shot=data["shot_type"], picture=data["picture_key"])
                         write_receipts.add(fingerprint)
                         if not data["ok"]:
                             outcome = data
@@ -657,11 +675,18 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
                 repeated += 1
                 code = ("unavailable" if name not in catalog else "timeout" if isinstance(exc, TimeoutError)
                         else "io_error" if isinstance(exc, OSError | httpx.HTTPError) else "invalid_request")
+                if name == "take_photo" and isinstance(exc, ValidationError):
+                    code = "invalid_photo_args"
+                    fields = sorted({str(e["loc"][0]) if e["loc"] and e["loc"][0] in TakePhoto.model_fields
+                                     else "extra" for e in exc.errors()})
+                    photo_info["fields"] = fields
+                elif name == "take_photo" and code == "invalid_request":
+                    code = "photo_context_error"
                 outcome = {"ok": False, "code": code, "error": str(exc)[:240]}
                 # A later successful recall may make an earlier denied read possible.
 
             # The model gets the result; operational logs need not duplicate memory originals.
-            steps.append({"tool": name, "ok": outcome["ok"], "code": outcome.get("code", "ok"),
+            steps.append({"tool": name, **photo_info, "ok": outcome["ok"], "code": outcome.get("code", "ok"),
                           "cached": cached, "transport": "mcp" if session else "local",
                           "elapsed_ms": round((time.perf_counter()-started)*1000)})
             if not cached:
