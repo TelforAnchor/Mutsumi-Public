@@ -43,9 +43,9 @@ def test_web_moments_tab_and_feed_contract():
         'latestMomentSeq > lastSeenMomentSeq', 'localStorage.setItem(momentSeqKey',
         'updateMomentsNotice(s.moments_notice?.seq)', 'markMomentsSeen();',
         '"/api/moments/posts"', 'api(momentsPosts + "?limit=30")', 'api(momentsPosts, "POST"',
-        'images_data, location: location.value.trim()', 'api(path, "DELETE")',
+        'images_data, location, request_id:id', 'api(path, "DELETE")',
         'api(path + "/like", "POST"', 'api(path + "/comments", "POST"',
-        'reply_to_id: target?.id ?? null', 'api(momentsComments + "/" + comment.id, "DELETE")',
+        'reply:target?.id ?? null', 'reply_to_id:task.reply', 'api(momentsComments + "/" + comment.id, "DELETE")',
         'post.reading_title || post.reading_url', 'openReading(post.reading_id)',
         'new URL(post.reading_url).protocol !== "https:"', 'zoomPicture(key, true)',
         'pictureUrl(key)', 'feed.insertBefore(card',
@@ -71,8 +71,8 @@ def test_android_moments_transport_and_shared_notice():
     peer = (ANDROID / "Peer.java").read_text(encoding="utf-8")
     for marker in (
         'fetchMoments(int limit, long beforeId)', '"/moments?limit="', '"&before_id="',
-        'createMoment(String text, JSONArray imageKeys, String location)',
-        'json("/moments", obj("text", text, "images", imageKeys, "location", location))',
+        'createMoment(String text, JSONArray imageKeys, String location, String requestId)',
+        'json("/moments", obj("text", text, "images", imageKeys, "location", location, "request_id", requestId))',
         'json("/moments/" + postId + "/like", new JSONObject())',
         'json("/moments/" + postId + "/comments"', '"reply_to_id", replyToId',
         'requestAt(activeEndpoint(), "/moments/" + postId, "DELETE", null)',
@@ -89,10 +89,10 @@ def test_android_moments_notification_routes_into_the_tab():
     for marker in (
         'makePillButton("空间"', 'latestMomentSeq > seenMomentSeq', 'peer.latestMomentSeq()',
         'putLong(Peer.SEEN_MOMENT_SEQ, latestMomentSeq)', 'notifications.cancel(3)',
-        'peer.fetchMoments(30, 0)', 'peer.uploadPicture(', 'peer.createMoment(value, keys, place)',
-        'peer.toggleMomentLike(postId)', 'peer.addMomentComment(postId, text, replyToId)',
+        'peer.fetchMoments(30, 0)', 'peer.uploadPicture(', 'peer.createMoment(value, keys, data.getString("place"), id)',
+        'peer.toggleMomentLike(postId)', 'peer.addMomentComment(postId, value, replyToId, id)',
         'peer.deleteMomentPost(postId)', 'peer.deleteMomentComment(comment.optLong("id"))',
-        'Intent.ACTION_GET_CONTENT', 'Intent.EXTRA_ALLOW_MULTIPLE',
+        'Intent.ACTION_OPEN_DOCUMENT', 'Intent.EXTRA_ALLOW_MULTIPLE',
         'viewPicture(key, moment)', 'openReadingShelf(readingId)',
     ):
         assert marker in activity

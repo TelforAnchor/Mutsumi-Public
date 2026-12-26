@@ -202,6 +202,9 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
         description="安排小睦发动态、配图和回复的节奏。",
         fields=(
             ConfigField("moments_enabled", "启用空间动态", type="bool"),
+            ConfigField("moments_caption_review", "多句动态发布前校对", type="bool",
+                        hint="对她的多句正文额外调用一次模型，按原素材删去无关或缺乏依据的句子。"),
+            ConfigField("moments_caption_style", "动态正文措辞偏好", hint="仅影响小睦的新动态，留空使用默认文风。最多 240 字。"),
             ConfigField("moments_daily_max", "每日发动态上限", type="number", minimum=0, maximum=8),
             ConfigField("moments_cooldown_hours", "动态发布软冷却下限（小时，0=无下限）", type="number",
                         minimum=0, maximum=48,
@@ -1003,6 +1006,8 @@ class Settings(BaseSettings):
     image_gen_use_references: bool = True
 
     moments_enabled: bool = True
+    moments_caption_review: bool = True
+    moments_caption_style: str = Field("", max_length=240)
     moments_daily_max: int = Field(3, ge=0, le=8)
     moments_cooldown_hours: int = Field(5, ge=0, le=48)
     moments_auto_image: bool = True

@@ -6,6 +6,10 @@ import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.text.InputFilter;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Button;
+import android.widget.TextView;
+import android.view.View;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +26,9 @@ final class MediaUpload {
     private final String id = UUID.randomUUID().toString();
     private volatile boolean cancelled;
     private volatile boolean finishing;
-    private AlertDialog dialog;
+    private LinearLayout row;
+    private TextView label;
+    private Button stop, retry;
     private String name;
     private long size;
     private JSONObject info;
@@ -76,14 +82,29 @@ final class MediaUpload {
 
     private void start() {
         if (gone()) return;
-        dialog = new AlertDialog.Builder(activity).setTitle("音乐与视频").setMessage("核对文件和可用空间…")
-            .setCancelable(false).setNegativeButton("取消", null).show();
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
-            if (!finishing) {
+        if (row == null) {
+            row = new LinearLayout(activity);
+            label = new TextView(activity);
+            label.setMaxLines(2);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+            retry = new Button(activity);
+            retry.setText("重试");
+            retry.setOnClickListener(v -> start());
+            row.addView(retry);
+            stop = new Button(activity);
+            stop.setText("取消");
+            stop.setOnClickListener(v -> {
+                if (finishing) return;
                 cancelled = true;
-                dialog.setMessage("正在取消…");
-            }
-        });
+                activity.mediaOutbox.removeView(row);
+                if (retry.getVisibility() == View.VISIBLE) activity.pictureExecutor.execute(this::discard);
+            });
+            row.addView(stop);
+            activity.mediaOutbox.addView(row);
+        }
+        label.setText(name + " · 等待上传");
+        retry.setVisibility(View.GONE);
+        stop.setEnabled(true);
         activity.pictureExecutor.execute(this::upload);
     }
 
@@ -117,9 +138,9 @@ final class MediaUpload {
 
     private void progress(String message) {
         activity.runOnUiThread(() -> {
-            if (!gone() && !cancelled && dialog.isShowing()) {
-                dialog.setMessage(message);
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!finishing);
+            if (!gone() && !cancelled) {
+                label.setText(name + " · " + message);
+                stop.setEnabled(!finishing);
             }
         });
     }
@@ -168,7 +189,7 @@ final class MediaUpload {
             if (!session.getBoolean("accepted")) transfer(session);
             activity.runOnUiThread(() -> {
                 if (gone()) return;
-                dialog.dismiss();
+                activity.mediaOutbox.removeView(row);
                 activity.notice("已接收，等待影音理解");
                 activity.executor.execute(activity::tick);
             });
@@ -177,12 +198,15 @@ final class MediaUpload {
             if (cancelled || gone() || error instanceof Refused) discard();
             activity.runOnUiThread(() -> {
                 if (gone()) return;
-                dialog.dismiss();
                 if (cancelled) return;
-                if (error instanceof Refused) { activity.notice(error.getMessage()); return; }
-                new AlertDialog.Builder(activity).setMessage("尚未收到确认。在这里重试会沿用原编号，避免重复发送。")
-                    .setCancelable(false).setPositiveButton("重试", (d, i) -> start())
-                    .setNegativeButton("关闭", (d, i) -> activity.pictureExecutor.execute(this::discard)).show();
+                stop.setEnabled(true);
+                if (error instanceof Refused) {
+                    activity.mediaOutbox.removeView(row);
+                    activity.notice(error.getMessage());
+                    return;
+                }
+                label.setText(name + " · 未收到确认");
+                retry.setVisibility(View.VISIBLE);
             });
         }
     }

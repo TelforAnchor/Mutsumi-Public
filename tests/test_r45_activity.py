@@ -86,7 +86,7 @@ def test_capture_negative_origin_region_only(monkeypatch):
 
 def test_android_moment_bounds_and_retry():
     source = Path("clients/android/CompanionActivity.java").read_text(encoding="utf8")
-    assert "image.uploadedKey == null" in source and "peer.uploadPicture(momentPayload(image.uri))" in source
+    assert "while (keys.length() < uris.length())" in source and "peer.uploadPicture(momentPayload(uri))" in source
     assert "catch (Peer.SizeLimitException" in source and "decodePhoto(uri, 2560)" in source
     assert "out.size() <= limit" in source and "Peer.read(stream, 8 * 1024 * 1024)" not in source
 

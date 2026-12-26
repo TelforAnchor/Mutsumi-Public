@@ -310,14 +310,14 @@ final class Peer {
     JSONObject fetchMoments(int limit, long beforeId) throws Exception {
         return json("/moments?limit=" + Math.max(1, Math.min(limit, 100)) + "&before_id=" + Math.max(0, beforeId), null);
     }
-    JSONObject createMoment(String text, JSONArray imageKeys, String location) throws Exception {
-        return json("/moments", obj("text", text, "images", imageKeys, "location", location));
+    JSONObject createMoment(String text, JSONArray imageKeys, String location, String requestId) throws Exception {
+        return json("/moments", obj("text", text, "images", imageKeys, "location", location, "request_id", requestId));
     }
     JSONObject toggleMomentLike(long postId) throws Exception {
         return json("/moments/" + postId + "/like", new JSONObject());
     }
-    JSONObject addMomentComment(long postId, String text, Long replyToId) throws Exception {
-        return json("/moments/" + postId + "/comments", obj("text", text, "reply_to_id", replyToId));
+    JSONObject addMomentComment(long postId, String text, Long replyToId, String requestId) throws Exception {
+        return json("/moments/" + postId + "/comments", obj("text", text, "reply_to_id", replyToId, "request_id", requestId));
     }
     void deleteMomentPost(long postId) throws Exception {
         requestAt(activeEndpoint(), "/moments/" + postId, "DELETE", null);
