@@ -117,7 +117,11 @@ public final class CompanionActivity extends Activity {
     Button allTab, remoteTab, togetherTab, momentsTab, sendBtn;
     private View momentsUnread, chatDivider, chatComposer, chatSearchButton;
     private ScrollView momentsScroll;
-    private LinearLayout momentsFeed;
+    private LinearLayout momentsFeed, momentOutbox;
+    LinearLayout mediaOutbox;
+    private final ExecutorService publishingQueue = Executors.newSingleThreadExecutor();
+    private static final String OUTGOING = "outgoingMoment.";
+
     private TextView momentsStatus;
     private boolean momentsVisible, momentsLoading, momentsReload, searchVisibleBeforeMoments;
     private long momentsFetchedAt, momentsLoadedSeq;
@@ -546,6 +550,8 @@ public final class CompanionActivity extends Activity {
 
         LinearLayout composer = new LinearLayout(this);
         chatComposer = composer;
+        mediaOutbox = readingColumn(0, 0);
+        composer.addView(mediaOutbox);
         composer.setOrientation(LinearLayout.VERTICAL);
         composer.setBackgroundColor(cSurface());
         composer.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -691,6 +697,15 @@ public final class CompanionActivity extends Activity {
         momentsStatus = addReadingText(content, "", 13, cMuted(), false, false, 8);
         momentsStatus.setVisibility(View.GONE);
         momentsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        momentOutbox = readingColumn(0, 0);
+        content.addView(momentOutbox);
+        // Never auto-send old drafts on reconnect or after a process restart.
+        for (java.util.Map.Entry<String, ?> entry : peer.pref.getAll().entrySet()) {
+            if (!entry.getKey().startsWith(OUTGOING)) continue;
+            try {
+                new MomentTask(new JSONObject((String)entry.getValue())).failed("上次发送中断");
+            } catch (Exception ignored) { setMomentsStatus("有未完成的动态无法读取"); }
+        }
         momentsFeed = readingColumn(0, 0);
         content.addView(momentsFeed);
     }
@@ -1030,23 +1045,127 @@ public final class CompanionActivity extends Activity {
             if (text.isEmpty()) { input.setError("请输入评论"); return; }
             Long replyToId = reply == null ? null : reply.optLong("id");
             send.setEnabled(false);
-            momentsExecutor.execute(() -> {
+            queueMoment(dialog, text, "", new ArrayList<>(), postId, replyToId);
+        });
+    }
+
+    private void queueMoment(AlertDialog dialog, String value, String place, ArrayList<MomentImage> images,
+                             long post, Long reply) {
+        try {
+            JSONArray uris = new JSONArray();
+            for (MomentImage image : images) {
+                uris.put(image.uri.toString());
+                try { getContentResolver().takePersistableUriPermission(image.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+                catch (SecurityException ignored) {} // Some providers grant only transient access.
+            }
+            JSONObject data = Peer.obj("id", java.util.UUID.randomUUID().toString(), "text", value,
+                "place", place, "uris", uris, "post", post, "reply", reply, "keys", new JSONArray());
+            MomentTask task = new MomentTask(data);
+            peer.pref.edit().putString(task.key, data.toString()).apply();
+            dialog.dismiss();
+            task.start();
+        } catch (org.json.JSONException e) {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            setMomentsStatus("无法保存待发内容");
+        }
+    }
+
+    private final class MomentTask {
+        final JSONObject data;
+        final String key, label;
+        final LinearLayout row;
+        final TextView status;
+        final Button retry, remove;
+        boolean running;
+
+        MomentTask(JSONObject task) {
+            data = task;
+            key = OUTGOING + data.optString("id");
+            label = (data.optLong("post") > 0 ? "评论" : "动态") + " · "
+                + (data.optString("text").isEmpty() ? "图片" : clipQuote(data.optString("text"), 22));
+            row = momentRow(momentOutbox, 4);
+            status = new TextView(CompanionActivity.this);
+            status.setTextColor(cInkSoft());
+            status.setTextSize(13);
+            row.addView(status, new LinearLayout.LayoutParams(0, -2, 1f));
+            retry = addMomentButton(row, "重试", true, v -> start());
+            remove = addMomentButton(row, "移除", false, v ->
+                dialogBuilder().setTitle("移除待发内容？").setMessage(data.optString("text"))
+                    .setPositiveButton("移除", (d,i) -> clear()).setNegativeButton("取消", null).show());
+        }
+
+        void forget() {
+            peer.pref.edit().remove(key).apply();
+            JSONArray images = data.optJSONArray("uris");
+            for (int n=0; images != null && n<images.length(); n++) {
+                String uri = images.optString(n);
+                boolean inUse = false;
+                for (java.util.Map.Entry<String, ?> entry : peer.pref.getAll().entrySet()) {
+                    if (entry.getKey().startsWith(OUTGOING) && String.valueOf(entry.getValue()).contains(JSONObject.quote(uri))) {
+                        inUse = true;
+                        break;
+                    }
+                }
+                if (!inUse) try {
+                    getContentResolver().releasePersistableUriPermission(android.net.Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException ignored) {}
+            }
+        }
+
+        void clear() {
+            forget();
+            momentOutbox.removeView(row);
+        }
+
+        void failed(String reason) {
+            running = false;
+            status.setText(label + "\n" + reason);
+            status.setOnClickListener(v -> dialogBuilder().setTitle("待发内容").setMessage(data.optString("text")
+                + "\n" + data.optString("place")).setPositiveButton("关闭", null).show());
+            retry.setVisibility(View.VISIBLE);
+            remove.setVisibility(View.VISIBLE);
+        }
+
+        void start() {
+            if (running) return;
+            running = true;
+            status.setText(label + " · 发送中");
+            retry.setVisibility(View.GONE);
+            remove.setVisibility(View.GONE);
+            publishingQueue.execute(() -> {
                 try {
-                    peer.addMomentComment(postId, text, replyToId);
+                    String id = data.getString("id"), value = data.getString("text");
+                    long postId = data.getLong("post");
+                    if (postId > 0) {
+                        Long replyToId = data.isNull("reply") ? null : data.getLong("reply");
+                        peer.addMomentComment(postId, value, replyToId, id);
+                    } else {
+                        JSONArray uris = data.getJSONArray("uris"), keys = data.getJSONArray("keys");
+                        while (keys.length() < uris.length()) {
+                            if (closed || Thread.currentThread().isInterrupted()) return;
+                            int n = keys.length();
+                            runOnUiThread(() -> status.setText(label + " · 上传 " + (n+1) + "/" + uris.length()));
+                            android.net.Uri uri = android.net.Uri.parse(uris.getString(n));
+                            keys.put(peer.uploadPicture(momentPayload(uri)));
+                            peer.pref.edit().putString(key, data.toString()).apply();
+                        }
+                        if (closed || Thread.currentThread().isInterrupted()) return;
+                        peer.createMoment(value, keys, data.getString("place"), id);
+                    }
+                    forget();
                     runOnUiThread(() -> {
                         if (closed) return;
-                        dialog.dismiss();
+                        momentOutbox.removeView(row);
+                        Toast.makeText(CompanionActivity.this, postId > 0 ? "评论已发送" : "已发布", Toast.LENGTH_SHORT).show();
                         refreshMoments(true);
                     });
                 } catch (Exception error) {
                     runOnUiThread(() -> {
-                        if (closed || !dialog.isShowing()) return;
-                        send.setEnabled(true);
-                        input.setError(error.getMessage());
+                        if (!closed) failed("未确认 · " + (error.getMessage() == null ? "请检查连接" : error.getMessage()));
                     });
                 }
             });
-        });
+        }
     }
 
     private void openMomentComposer() {
@@ -1063,7 +1182,6 @@ public final class CompanionActivity extends Activity {
     private static final class MomentImage {
         final android.net.Uri uri;
         Bitmap thumbnail;
-        String uploadedKey;
         MomentImage(android.net.Uri uri) { this.uri = uri; }
     }
 
@@ -1074,7 +1192,6 @@ public final class CompanionActivity extends Activity {
         final LinearLayout previews = new LinearLayout(CompanionActivity.this);
         final AlertDialog dialog;
         final Button pick;
-        boolean publishing;
 
         MomentComposer() {
             LinearLayout content = readingColumn(16, 10);
@@ -1090,7 +1207,8 @@ public final class CompanionActivity extends Activity {
             hint.setTextSize(12);
             content.addView(hint);
             pick = addMomentButton(momentRow(content, 8), "选图", false, v -> {
-                Intent select = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+                Intent select = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                         .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 startActivityForResult(select, PICK_MOMENT_IMAGES);
             });
@@ -1160,58 +1278,20 @@ public final class CompanionActivity extends Activity {
                 tile.addView(remove, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.END));
                 tile.setContentDescription("移除此图片");
                 tile.setOnClickListener(v -> {
-                    if (!publishing) { images.remove(image); renderPreviews(); }
+                    images.remove(image); renderPreviews();
                 });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(62), dp(62));
                 lp.setMargins(0, dp(8), dp(6), 0);
                 previews.addView(tile, lp);
             }
-            pick.setEnabled(!publishing && images.size() < MAX_MOMENT_IMAGES);
-        }
-
-        void setPublishing(boolean busy) {
-            publishing = busy;
-            text.setEnabled(!busy);
-            location.setEnabled(!busy);
-            pick.setEnabled(!busy && images.size() < MAX_MOMENT_IMAGES);
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!busy);
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!busy);
-            dialog.setCancelable(!busy);
+            pick.setEnabled(images.size() < MAX_MOMENT_IMAGES);
         }
 
         void publish() {
             String value = text.getText().toString().trim(), place = location.getText().toString().trim();
             if (value.isEmpty() && images.isEmpty()) { text.setError("请输入正文或选择图片"); return; }
-            setPublishing(true);
-            ArrayList<MomentImage> selected = new ArrayList<>(images);
-            momentsExecutor.execute(() -> {
-                try {
-                    JSONArray keys = new JSONArray();
-                    for (MomentImage image : selected) {
-                        if (image.uploadedKey == null) {
-                            try {
-                                image.uploadedKey = peer.uploadPicture(momentPayload(image.uri));
-                            } catch (Exception cause) {
-                                throw new IOException("第 " + (keys.length() + 1) + " 张图片上传失败 · " + cause.getMessage(), cause);
-                            }
-                        }
-                        keys.put(image.uploadedKey);
-                    }
-                    peer.createMoment(value, keys, place);
-                    runOnUiThread(() -> {
-                        if (closed) return;
-                        dialog.dismiss();
-                        Toast.makeText(CompanionActivity.this, "已发布", Toast.LENGTH_SHORT).show();
-                        refreshMoments(true);
-                    });
-                } catch (Exception error) {
-                    runOnUiThread(() -> {
-                        if (closed || !dialog.isShowing()) return;
-                        setPublishing(false);
-                        text.setError(error.getMessage());
-                    });
-                }
-            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            queueMoment(dialog, value, place, images, 0, null);
         }
     }
 
@@ -1341,6 +1421,9 @@ public final class CompanionActivity extends Activity {
             if (activeQuote != null) body.put("quote", activeQuote);
             peer.enqueueBody(body);
             setDrawer(false);
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(draft.getWindowToken(), 0);
+            draft.clearFocus();
             draft.setText("");
             stagePhoto("", "");
             stageQuote(null, false);
@@ -3885,6 +3968,7 @@ public final class CompanionActivity extends Activity {
         pictureExecutor.shutdownNow();
         avatarExecutor.shutdownNow();
         momentsExecutor.shutdownNow();
+        publishingQueue.shutdownNow();
         feedbackExecutor.shutdownNow();
         executor.shutdownNow();
         super.onDestroy();

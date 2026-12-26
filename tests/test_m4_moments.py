@@ -262,9 +262,11 @@ async def test_post_due_life_and_reading_then_roll_quota_forward(context, db):
     assert (await service.maybe_post_moment(tomorrow, force=True, kind="reading"))["ok"] is False
     context.models.chat.side_effect = OSError("model offline")
     tomorrow_post = await service.maybe_post_moment(tomorrow, kind="life")
-    assert tomorrow_post["ok"] and tomorrow_post["post"]["text"] and not tomorrow_post["post"]["images"]
+    # A missing caption cannot turn the current schedule into an automatic public post.
+    assert not tomorrow_post["ok"] and "保留原素材" in tomorrow_post["reason"]
+    assert service.posted_today(tomorrow) == 0
     generate.assert_awaited_once()
-    assert service.latest_notice()["seq"] == 3
+    assert service.latest_notice()["seq"] == 2
     context.settings.moments_daily_max = 0
     assert service.get_plan(tomorrow)["next_at"] is None
     assert not (await service.maybe_post_moment(tomorrow, force=True))["ok"]

@@ -18,6 +18,7 @@ _MAX_ID = 2**63 - 1
 
 
 class PostIn(BaseModel):
+    request_id: str | None = Field(None, min_length=8, max_length=80)
     text: str = Field("", max_length=6000)
     images: list[str] = Field(default_factory=list, max_length=MAX_IMAGES)
     images_data: list[str] = Field(default_factory=list, max_length=MAX_IMAGES)
@@ -25,6 +26,7 @@ class PostIn(BaseModel):
 
 
 class CommentIn(BaseModel):
+    request_id: str | None = Field(None, min_length=8, max_length=80)
     text: str = Field(max_length=1000)
     reply_to_id: int | None = Field(None, gt=0, le=_MAX_ID)
 
@@ -67,6 +69,8 @@ def moments_status(context: Ctx) -> dict:
         "eventMode": settings.event_autonomy_enabled,
         "unlimited": settings.event_autonomy_enabled and not settings.autonomy_limits_enabled,
         "enabled": settings.moments_enabled,
+        "captionStyle": settings.moments_caption_style,
+        "captionReview": settings.moments_caption_review,
         "dailyMax": settings.moments_daily_max,
         "cooldownHours": settings.moments_cooldown_hours,
         "autoImage": settings.moments_auto_image,
@@ -109,7 +113,7 @@ def like_post(context: Ctx, post_id: int = Path(gt=0, le=_MAX_ID)) -> dict:
 @router.post("/posts/{post_id}/comments")
 async def comment_on_post(body: CommentIn, context: Ctx, post_id: int = Path(gt=0, le=_MAX_ID)) -> dict:
     with _moment_errors():
-        return context.moments.add_comment(post_id, "user", body.text, body.reply_to_id)
+        return context.moments.add_comment(post_id, "user", body.text, body.reply_to_id, request_id=body.request_id)
 
 
 @router.delete("/posts/{post_id}")

@@ -1188,6 +1188,7 @@ class Handler(BaseHTTPRequestHandler):
                 return {"post": service.create_user_post(
                     text=body.get("text", ""), images=body.get("images", ()),
                     images_data=body.get("images_data", ()), location=body.get("location", ""),
+                    request_id=body.get("request_id"),
                 )}
             raise WorkerMethodNotAllowed
         if match := re.fullmatch(r"/moments/(?:comments/)?([1-9][0-9]*)", path):
@@ -1206,7 +1207,8 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_body(path)
             if not isinstance(body, dict):
                 raise ValueError("评论内容格式无效")
-            return service.add_comment(post_id, "user", body.get("text", ""), body.get("reply_to_id"))
+            return service.add_comment(post_id, "user", body.get("text", ""), body.get("reply_to_id"),
+                                       request_id=body.get("request_id"))
         raise FileNotFoundError
 
     def avatar_response(self, path: str):

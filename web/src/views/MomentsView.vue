@@ -1,3 +1,11 @@
+<script>
+import { reactive as sharedState } from 'vue'
+
+// Keep pending files across view switches in this console session.
+const outgoing = sharedState([])
+let submitting = false
+</script>
+
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { api } from '../api'
@@ -15,6 +23,7 @@ const triggerKinds = [
   { label: kinds.reading, value: 'reading' },
 ]
 const switches = [
+  { key: 'moments_caption_review', property: 'captionReview', label: '多句动态发布前校对（多一次模型调用）' },
   { key: 'moments_enabled', property: 'enabled', label: '小睦参与空间动态' },
   { key: 'moments_auto_image', property: 'autoImage', label: '自动配图' },
 ]
@@ -24,7 +33,7 @@ const numbers = [
   { key: 'moments_comment_delay_min_sec', property: 'commentDelayMinSec', label: '最短回复延迟（秒）', min: 0, max: 300 },
   { key: 'moments_comment_delay_max_sec', property: 'commentDelayMaxSec', label: '最长回复延迟（秒）', min: 0, max: 600 },
 ]
-const fields = [...switches, ...numbers]
+const fields = [...switches, ...numbers, { key: 'moments_caption_style', property: 'captionStyle' }]
 const { run, notify } = useAsync()
 const status = ref(null)
 const form = reactive({})
@@ -180,17 +189,48 @@ function encodePhoto(file) {
   })
 }
 
+async function drainOutgoing() {
+  if (submitting) return
+  submitting = true
+  try {
+    while (outgoing.length && !outgoing[0].error) {
+      const item = outgoing[0]
+      try {
+        const { request_id, text, location, reply_to_id } = item
+        const result = item.post
+          ? await api.addMomentComment(item.post, { request_id, text, reply_to_id })
+          : await api.createMomentPost({ request_id, text, location, images_data: await Promise.all(item.files.map(encodePhoto)) })
+        if (!result?.post?.id) throw new Error('没有收到发送确认')
+        outgoing.shift()
+        if (!disposed) {
+          revision += 1
+          replacePost(result.post)
+        }
+      } catch (error) {
+        item.error = error.message || '未收到确认'
+      }
+    }
+  } finally {
+    submitting = false
+  }
+}
+
+function resumeOutgoing(drop) {
+  if (!outgoing[0]?.error) return
+  if (drop) outgoing.shift()
+  else outgoing[0].error = ''
+  void drainOutgoing()
+}
+
 function publish() {
   if (!draft.value.trim() && !photos.value.length) return
-  return mutate('publish', async () => {
-    const images_data = await Promise.all(photos.value.map(photo => encodePhoto(photo.file)))
-    const result = await api.createMomentPost({ text: draft.value.trim(), location: location.value.trim(), images_data })
-    replacePost(result.post)
-    draft.value = ''
-    location.value = ''
-    photos.value.forEach(photo => URL.revokeObjectURL(photo.url))
-    photos.value = []
-  })
+  outgoing.push({ request_id: crypto.randomUUID(), text: draft.value.trim(), location: location.value.trim(),
+    files: photos.value.map(photo => photo.file) })
+  draft.value = location.value = ''
+  photos.value.forEach(photo => URL.revokeObjectURL(photo.url))
+  photos.value = []
+  document.activeElement?.blur()
+  void drainOutgoing()
 }
 
 function replacePost(post) {
@@ -206,11 +246,9 @@ function openReply(postId, target = null) {
 function sendComment(postId) {
   const reply = replies[postId]
   if (!reply?.text.trim()) return
-  return mutate('comment', async () => {
-    const result = await api.addMomentComment(postId, { text: reply.text, reply_to_id: reply.target?.id ?? null })
-    replacePost(result.post)
-    delete replies[postId]
-  })
+  outgoing.push({ request_id: crypto.randomUUID(), post: postId, text: reply.text.trim(), reply_to_id: reply.target?.id ?? null })
+  delete replies[postId]
+  void drainOutgoing()
 }
 
 function like(postId) {
@@ -319,6 +357,10 @@ onUnmounted(() => {
             <n-switch v-model:value="form[field.key]" :aria-label="field.label" :disabled="!!action" />
           </label>
         </div>
+        <n-form-item label="动态正文措辞偏好">
+          <n-input v-model:value="form.moments_caption_style" type="textarea" maxlength="240"
+            placeholder="默认只分享一件想让朋友知道的事。可补充偏好，留空恢复默认。只影响新动态。" />
+        </n-form-item>
         <n-form class="number-grid" label-placement="top" size="small">
           <n-form-item v-for="field in numbers.filter(f => !status.eventMode || !['dailyMax', 'cooldownHours'].includes(f.property))" :key="field.key" :label="field.label">
             <n-input-number v-model:value="form[field.key]" :min="field.min" :max="field.max"
@@ -363,13 +405,23 @@ onUnmounted(() => {
 
     <div class="feed">
       <n-card size="small" title="发一条动态">
+        <div v-if="outgoing.length" role="status" class="composer-footer">
+          <span>{{ outgoing[0].error || '发送中' }} · {{ outgoing[0].text.slice(0, 32) || '图片' }} · 待发 {{ outgoing.length }} 条</span>
+          <template v-if="outgoing[0].error">
+            <n-button size="tiny" @click="resumeOutgoing(false)">重试</n-button>
+            <n-popconfirm @positive-click="resumeOutgoing(true)">
+              <template #trigger><n-button size="tiny">移除</n-button></template>
+              移除这条待发内容？
+            </n-popconfirm>
+          </template>
+        </div>
         <form class="composer" @submit.prevent="publish">
           <n-input v-model:value="draft" type="textarea" placeholder="想分享什么？" maxlength="6000"
-            :autosize="{ minRows: 3, maxRows: 9 }" :disabled="action === 'publish'" />
+            :autosize="{ minRows: 3, maxRows: 9 }" />
           <div v-if="photos.length" class="photo-drafts">
             <div v-for="(photo, index) in photos" :key="photo.url">
               <img :src="photo.url" :alt="photo.file.name" />
-              <button type="button" :aria-label="`移除 ${photo.file.name}`" :disabled="action === 'publish'"
+              <button type="button" :aria-label="`移除 ${photo.file.name}`"
                 @click="removePhoto(index)">
 ×
 </button>
@@ -378,11 +430,11 @@ onUnmounted(() => {
           <div class="composer-footer">
             <label class="file-picker">
               <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple
-                :disabled="photos.length === 9 || action === 'publish'" @change="addPhotos" />
+                :disabled="photos.length === 9" @change="addPhotos" />
               选图片（{{ photos.length }}/9）
             </label>
-            <n-input v-model:value="location" size="small" placeholder="地点（选填）" maxlength="100" :disabled="action === 'publish'" />
-            <n-button size="small" type="primary" attr-type="submit" :loading="action === 'publish'"
+            <n-input v-model:value="location" size="small" placeholder="地点（选填）" maxlength="100" />
+            <n-button size="small" type="primary" attr-type="submit"
               :disabled="!!action || (!draft.trim() && !photos.length)">
 发布
 </n-button>
@@ -444,10 +496,10 @@ onUnmounted(() => {
             </li>
           </ol>
           <form v-if="replies[post.id]" class="reply-form" @submit.prevent="sendComment(post.id)">
-            <n-input v-model:value="replies[post.id].text" size="small" maxlength="1000" :disabled="action === 'comment'"
+            <n-input v-model:value="replies[post.id].text" size="small" maxlength="1000"
               :placeholder="replies[post.id].target ? '回复 ' + names[replies[post.id].target.author] : '写评论'" />
-            <n-button size="small" :disabled="action === 'comment'" @click="delete replies[post.id]">取消</n-button>
-            <n-button size="small" attr-type="submit" type="primary" :loading="action === 'comment'"
+            <n-button size="small" @click="delete replies[post.id]">取消</n-button>
+            <n-button size="small" attr-type="submit" type="primary"
               :disabled="!!action || !replies[post.id].text.trim()">
 发送
 </n-button>

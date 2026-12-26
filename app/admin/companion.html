@@ -431,6 +431,11 @@ button.primary:hover:not(:disabled) {
 .scene-divider::before, .scene-divider::after {
   content: ""; width: min(12vw, 84px); height: 1px; background: var(--line);
 }
+#chatOutbox, #spaceOutbox { max-height: 22vh; overflow:auto; }
+.outgoing-row { display:flex; align-items:center; gap:8px; padding:5px 8px; font-size:13px; }
+.outgoing-row span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.outgoing-row button { flex-shrink:0; padding:4px 8px; }
+.outgoing-row [hidden] {display:none;}
 </style>
 <style>
 #conversation {
@@ -1308,6 +1313,7 @@ input[type="checkbox"] {
             <button id="momentPublish" class="primary" type="submit">发布</button>
           </div>
         </form>
+        <div id="spaceOutbox" aria-live="polite"></div>
         <output id="momentsStatus" role="status"></output>
         <div id="momentsFeed"></div>
       </div>
@@ -1325,6 +1331,7 @@ input[type="checkbox"] {
     </dialog>
     <footer id="chatComposer">
       <div class="composer">
+        <div id="chatOutbox" aria-live="polite"></div>
         <div id="quotePreview" class="composer-preview" hidden></div>
         <div id="picturePreview" class="composer-preview" hidden></div>
         <div id="encounter" hidden>
@@ -2988,11 +2995,10 @@ function momentCard(post) {
     event.preventDefault();
     const value = input.value, target = selectedReply;
     if (!value.trim()) { input.focus(); return; }
-    void runAction(() => momentMutation(send, async () => {
-      await api(path + "/comments", "POST", {text: value.trim(), reply_to_id: target?.id ?? null});
-      if (input.value === value) input.value = "";
-      if (selectedReply === target) setReply(null);
-    }));
+    queueOutgoing({kind:"comment", post:post.id, text:value.trim(), reply:target?.id ?? null});
+    input.value = "";
+    setReply(null);
+    input.blur();
   };
   const like = button("", () => momentMutation(like, () => api(path + "/like", "POST", {})));
   actions.append(like, button("评论", () => input.focus()));
@@ -3085,34 +3091,145 @@ el("momentImageFiles").onchange = event => {
   renderMomentPreviews();
   momentsStatus(warning, Boolean(warning));
 };
+// Each click owns its files, destination, quote and id. A receipt never clears newer edits.
+const outbound = {chat: [], space: []};
+function saveOutgoing(task, remove = false) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("companion-outgoing", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("pending", {keyPath: "id"});
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction("pending", task ? "readwrite" : "readonly");
+        const store = tx.objectStore("pending");
+        const request = !task ? store.getAll() : remove ? store.delete(task.id) : store.put(task);
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error);
+      } catch (e) { reject(e); }
+      finally { db.close(); }
+    };
+  });
+}
+const restoring = saveOutgoing().then(rows => {
+  for (const task of rows.sort((a,b) => a.order - b.order)) enqueueOutgoing(task, true);
+}).catch(() => {});
+function enqueueOutgoing(task, restored = false) {
+  const lane = task.kind === "post" || task.kind === "comment" ? "space" : "chat";
+  const list = outbound[lane];
+  if (list.some(job => job.task.id === task.id)) return;
+  const row = node("div", "outgoing-row"), label = node("span");
+  const job = {task, row, label, failed:restored, busy:false};
+  const brief = task.text || task.file?.name || "图片";
+  const caption = ({post:"动态", comment:"评论", input:"消息", document:"文档"})[task.kind];
+  label.title = brief;
+  job.status = state => {label.textContent = caption + " · " + state + " · " + brief.slice(0,42);};
+  job.status(restored ? "上次未确认" : "等待发送");
+  job.retry = button("重试", () => {job.failed = false; job.retry.hidden = true; job.status("等待发送"); work();});
+  job.drop = button("移除", async () => {
+    if (job.busy || !confirm("移除这条待发内容？\n" + brief.slice(0,220))) return;
+    await forget();
+    work();
+  });
+  job.retry.hidden = job.drop.hidden = !restored;
+  row.append(label, job.retry, job.drop);
+  el(lane === "space" ? "spaceOutbox" : "chatOutbox").append(row);
+  list.push(job);
+  async function forget() {
+    job.busy = true;
+    job.drop.hidden = job.retry.hidden = true;
+    await job.persist;
+    await saveOutgoing(task, true).catch(() => {});
+    row.remove();
+    list.splice(list.indexOf(job),1);
+  }
+  async function work() {
+    const first = list[0];
+    if (!first || first.busy) return;
+    if (first.failed) {
+      for (const queued of list.slice(1)) {
+        if (!queued.failed) {
+          queued.status("等待前一条重试或移除");
+          queued.drop.hidden = false;
+        }
+      }
+      return;
+    }
+    await first.run();
+  }
+  job.run = async () => {
+    job.busy = true;
+    job.retry.hidden = job.drop.hidden = true;
+    job.status("发送中");
+    try {
+      await job.persist;
+      await deliverOutgoing(task);
+      await forget();
+      if (lane === "space") void refreshMoments(true);
+      else void refresh();
+      void work();
+    } catch (error) {
+      job.failed = true;
+      job.busy = false;
+      job.status("未确认 · " + error.message);
+      job.retry.hidden = job.drop.hidden = false;
+      void work();
+    }
+  };
+  if (!restored) {
+    job.persist = saveOutgoing(task).catch(() => {row.title = "本页暂存，发送前请勿关闭窗口";});
+    void work();
+  }
+}
+function queueOutgoing(data) {
+  const task = {id:crypto.randomUUID(), order:performance.timeOrigin+performance.now(), ...data};
+  void restoring.then(() => enqueueOutgoing(task));
+}
+async function deliverOutgoing(task) {
+  const {kind, id, files, text, location, input, picture} = task;
+  if (kind === "post") {
+    const images_data = await Promise.all(files.map(readPhotoData));
+    const result = await api(momentsPosts, "POST", {text, images_data, location, request_id:id}, {timeout:120000});
+    if (!result.post?.id) throw Error("未收到动态编号");
+    return;
+  }
+  if (kind === "comment") {
+    const path = momentsPosts + "/" + task.post;
+    const result = await api(path + "/comments", "POST", {text, reply_to_id:task.reply, request_id:id});
+    if (!result.comment?.id) throw Error("未收到评论编号");
+    return;
+  }
+  if (kind === "document") {
+    const receipt = await api("documents", "POST", {...input, data:await readPhotoData(task.file)}, {timeout:120000});
+    if (receipt.queuedLocal) showPending(receipt);
+    return;
+  }
+  if (picture && !input.picture) {
+    const upload = async data => (await api("pictures", "POST", {data}, {timeout:120000})).picture;
+    const photo = picture.file ? await readPhotoData(picture.file) : picture.photo;
+    const uploaded = await upload(photo);
+    if (!uploaded) throw Error("图片未上传");
+    if (picture.original) {
+      input.original = await upload(picture.original);
+      if (!input.original) throw Error("原图未上传");
+    }
+    input.picture = uploaded;
+    await saveOutgoing(task).catch(() => {});
+  }
+  const receipt = await api("input", "POST", input, {timeout:45000});
+  if (receipt.queuedLocal) showPending(receipt);
+  else if (!receipt.ok) throw Error("尚未取得发送确认");
+}
 el("momentComposer").onsubmit = event => {
   event.preventDefault();
-  const publish = el("momentPublish"), text = el("momentText"), location = el("momentLocation");
+  const text = el("momentText"), location = el("momentLocation");
   const value = text.value.trim();
-  if (publish.disabled) return;
   if (!value && !momentImages.length) { momentsStatus("请输入正文或选择图片"); return; }
-  void runAction(async () => {
-    const fields = [publish, text, location, el("momentAddImages")];
-    fields.forEach(field => { field.disabled = true; });
-    renderMomentPreviews();
-    try {
-      const images_data = await Promise.all(momentImages.map(({file}) => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(",")[1]);
-        reader.onerror = () => reject(Error("无法读取图片"));
-        reader.readAsDataURL(file);
-      })));
-      await api(momentsPosts, "POST", {text: value, images_data, location: location.value.trim()}, {timeout: 120000});
-      text.value = location.value = "";
-      momentImages.splice(0).forEach(({url}) => URL.revokeObjectURL(url));
-      toggleMomentComposer(false);
-      await refreshMoments(true);
-      if (!el("momentsStatus").dataset.feedError) momentsStatus("已发布", true);
-    } finally {
-      fields.forEach(field => { field.disabled = false; });
-      renderMomentPreviews();
-    }
-  });
+  queueOutgoing({kind:"post", text:value, files:momentImages.map(({file}) => file), location:location.value.trim()});
+  text.value = location.value = "";
+  momentImages.splice(0).forEach(({url}) => URL.revokeObjectURL(url));
+  toggleMomentComposer(false);
+  renderMomentPreviews();
 };
 
 const pendingKey = "mutsumi-client-outbox";
@@ -3163,11 +3280,11 @@ if (recoveredInput) {
     label: recoveredInput.original ? "合照" : "照片",
   }, false);
 }
-let encounterKind = "", privateThought = "", encounterBusy = false;
+let encounterKind = "", privateThought = "";
 const panel = el("encounterDialog"), encounterText = el("encounterText");
 el("encounter").onclick = e => {
   const kind = e.target.dataset.kind;
-  if (!kind || encounterBusy) return;
+  if (!kind) return;
   encounterKind = kind;
   el("encounterLabel").textContent = kind === "thought" ? "内心 · 只留在本页，不发送" : e.target.textContent;
   encounterText.value = kind === "thought" ? privateThought : "";
@@ -3181,56 +3298,34 @@ el("encounter").onclick = e => {
 el("cancelEncounter").onclick = () => panel.close();
 panel.onclose = () => {encounterText.value = "";};
 async function submitEncounter(kind, text) {
-  if (encounterBusy) return;
   if (kind === "thought") { privateThought = text; panel.close(); return; }
   if (scene !== "together") {panel.close(); return;}
   if (!text && kind !== "observe") {el("encounterError").textContent = "请先填写动作"; return;}
-  encounterBusy = true;
-  try {
-    const result = await api("input","POST",{id:crypto.randomUUID(),scene:"together",interaction:kind,text:text || "看看她",at:Math.floor(Date.now()/1000)});
-    if (!result.ok && !result.queuedLocal) throw Error("本次操作尚未确认");
-    panel.close();
-    void refresh();
-  } catch(err) {el("encounterError").textContent = err.message;}
-  finally {encounterBusy = false;}
+  const input = {id:crypto.randomUUID(), scene:"together", interaction:kind, text:text || "看看她", at:Math.floor(Date.now()/1000)};
+  queueOutgoing({kind:"input", input, id:input.id, text:input.text});
+  panel.close();
 }
 el("positionOps").onclick = e => {if (e.target.dataset.op) void submitEncounter(e.target.dataset.op,e.target.textContent);};
 el("applyEncounter").onclick = () => submitEncounter(encounterKind,encounterText.value.trim());
-action("send", async () => {
-  const draft = el("draft"), value = draft.value, text = value.trim();
-  const quote = activeQuote, picture = stagedPicture, targetScene = inputScene();
-  if (el("send").disabled || (!text && !picture)) return;
-  el("send").disabled = true;
-  try {
-    if (picture && !picture.uploaded) {
-      const upload = async data => (await api("pictures", "POST", {data}, {timeout: 120000})).picture;
-      const photo = picture.file ? await readPhotoData(picture.file) : picture.photo;
-      picture.uploaded = picture.original
-        ? {picture: await upload(photo), original: await upload(picture.original)}
-        : {picture: await upload(photo)};
-    }
-    let input = pendingInput();
-    const matchesPending = input && input.text === text && input.picture === picture?.uploaded.picture
-      && input.original === picture?.uploaded.original && JSON.stringify(input.quote) === JSON.stringify(quote || undefined);
-    if (matchesPending && input.scene !== targetScene) {
-      throw Error("这条待重试消息属于「" + (input.scene === "auto" ? "对话" : input.scene === "together" ? "面对面" : "线上") + "」，请切回后重试。");
-    }
-    if (!matchesPending) {
-      input = {id: crypto.randomUUID(), text, scene: targetScene, at: Math.floor(Date.now() / 1000),
-        ...picture?.uploaded, ...(quote && {quote})};
-    }
-    sessionStorage.setItem(pendingKey, JSON.stringify(input));
-    const receipt = await api("input", "POST", input, {timeout: 45000});
-    if (receipt.queuedLocal) showPending(receipt);
-    else if (!receipt.ok) throw Error("尚未取得发送确认，请保留草稿。");
-    sessionStorage.removeItem(pendingKey);
-    if (draft.value === value) draft.value = "";
-    if (stagedPicture === picture) stagePicture(null, false);
-    if (activeQuote === quote) setQuote(null, false);
-    void refresh();
-  } finally {
-    el("send").disabled = false;
+action("send", () => {
+  const draft = el("draft"), text = draft.value.trim(), picture = stagedPicture, quote = activeQuote;
+  if (!text && !picture) return;
+  const targetScene = inputScene();
+  const input = {id:crypto.randomUUID(), text, scene:targetScene, at:Math.floor(Date.now()/1000),
+    ...picture?.uploaded, ...(quote && {quote})};
+  const old = pendingInput();
+  if (old && old.text === text && old.picture === input.picture && old.original === input.original
+      && JSON.stringify(old.quote) === JSON.stringify(input.quote)) {
+    if (old.scene !== input.scene) throw Error("请切回这条待重试消息的原场景");
+    Object.assign(input, old);
   }
+  queueOutgoing({kind:"input", input, id:input.id, text, picture});
+  if (old?.id === input.id) sessionStorage.removeItem(pendingKey);
+  draft.value = "";
+  stagePicture(null, false);
+  setQuote(null, false);
+  if (window.matchMedia("(pointer: coarse)").matches) draft.blur();
+  else draft.focus();
 });
 el("draft").onkeydown = event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -3364,56 +3459,68 @@ function cancelMedia() {
   item?.control?.abort();
   if (item?.info) void api("media-input/" + item.info.id + "/cancel", "POST", {}).catch(() => {});
 }
+const sendingMedia = new Set();
 window.addEventListener("pagehide", () => {
-  if (!pendingMedia?.info || pendingMedia.finishing) return;
-  const headers = {"Content-Type":"application/json"};
-  if (token) headers["X-Admin-Token"] = token;
-  pendingMedia.control?.abort();
-  void fetch("/api/clients/media-input/" + pendingMedia.info.id + "/cancel",
-    {method:"POST", keepalive:true, headers, body:"{}"}).catch(() => {});
+  for (const item of sendingMedia) if (!item.finishing) item.cancel();
 });
 mediaPanel.oncancel = e => {e.preventDefault(); cancelMedia();};
 action("mediaCancel", cancelMedia);
-action("mediaSend", async () => {
+action("mediaSend", () => {
   const item = pendingMedia;
-  if (!item || item.finishing) return;
-  const file = item.file, progress = el("mediaProgress"), status = el("mediaState");
-  const control = item.control = new AbortController();
-  const signal = control.signal;
-  const info = item.info ??= {id:crypto.randomUUID(), name:file.name, size:file.size, scene:item.scene,
+  if (!item) return;
+  const file = item.file;
+  const info = {id:crypto.randomUUID(), name:file.name, size:file.size, scene:item.scene,
     at:Math.floor(Date.now()/1000), focus:el("mediaFocus").value.trim()};
-  const route = "/" + info.id;
-  el("mediaFocus").disabled = el("mediaSend").disabled = true;
-  try {
-    status.textContent = "检查文件和可用空间…";
-    const session = await mediaRequest("", info, signal);
-    if (!session.accepted) {
-      progress.hidden = false;
-      for (let offset = session.offset; offset < file.size;) {
-        const block = await file.slice(offset, offset + session.chunk).arrayBuffer();
-        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", block));
-        const digest = Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
-        const ack = await mediaRequest(route + "/chunk?offset=" + offset + "&digest=" + digest, block, signal);
-        if (ack.offset !== offset + block.byteLength) throw Error("回传长度异常");
-        offset = ack.offset;
-        progress.value = Math.round(100 * offset / file.size);
-        status.textContent = "上传中 · " + progress.value + "%";
+  pendingMedia = null;
+  mediaPanel.close();
+  const route = "/" + info.id, row = node("div","outgoing-row"), status = node("span");
+  const cancel = button("取消", () => item.cancel());
+  const retry = button("重试", () => transfer());
+  item.cancel = () => {
+    if (item.finishing) return;
+    item.control?.abort();
+    sendingMedia.delete(item);
+    row.remove();
+    const headers = {"Content-Type":"application/json"};
+    if (token) headers["X-Admin-Token"] = token;
+    void fetch("/api/clients/media-input" + route + "/cancel", {method:"POST",keepalive:true,headers,body:"{}"}).catch(() => {});
+  };
+  sendingMedia.add(item);
+  row.append(status, retry, cancel);
+  el("chatOutbox").append(row);
+  async function transfer() {
+    const signal = (item.control = new AbortController()).signal;
+    retry.hidden = true;
+    try {
+      status.textContent = "检查文件和可用空间…";
+      const session = await mediaRequest("", info, signal);
+      if (!session.accepted) {
+        for (let offset = session.offset; offset < file.size;) {
+          const block = await file.slice(offset, offset + session.chunk).arrayBuffer();
+          const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", block));
+          const digest = Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
+          const ack = await mediaRequest(route + "/chunk?offset=" + offset + "&digest=" + digest, block, signal);
+          if (ack.offset !== offset + block.byteLength) throw Error("回传长度异常");
+          offset = ack.offset;
+          status.textContent = file.name + " · 上传中 " + Math.round(100 * offset / file.size) + "%";
+        }
+        if (signal.aborted) return;
+        item.finishing = cancel.disabled = true;
+        status.textContent = "验证音视频轨道并提交…";
+        const receipt = await mediaRequest(route + "/finish", {}, signal);
+        if (receipt.queuedLocal) showPending(receipt);
       }
+      sendingMedia.delete(item);
+      row.remove();
+      void refresh();
+    } catch (error) {
       if (signal.aborted) return;
-      item.finishing = el("mediaCancel").disabled = true;
-      status.textContent = "验证音视频轨道并提交…";
-      const receipt = await mediaRequest(route + "/finish", {}, signal);
-      if (receipt.queuedLocal) showPending(receipt);
+      status.textContent = file.name + " · " + (error.final ? error.message : "未收到确认");
+      item.finishing = cancel.disabled = false;
+      retry.hidden = false;
     }
-    pendingMedia = null;
-    mediaPanel.close();
-    void refresh();
-  } catch (error) {
-    if (signal.aborted) return;
-    status.textContent = error.final ? error.message : "暂时未收到确认，请在此重试，避免重复发送。";
-    item.finishing = el("mediaCancel").disabled = el("mediaSend").disabled = false;
-    el("mediaSend").textContent = "重试";
   }
+  void transfer();
 });
 
 let micSession = null;
@@ -3504,22 +3611,10 @@ action("documentButton", () => el("documentFile").click());
 el("documentFile").onchange = event => runAction(async () => {
   const file = event.target.files[0], selectedScene = scene;
   if (!file) return;
-  try {
-    if (file.size > 16 * 1024 * 1024) throw Error("文档超过 16 MiB");
-    const encoded = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(",")[1]);
-      reader.onerror = () => reject(Error("无法读取文档"));
-      reader.readAsDataURL(file);
-    });
-    const receipt = await api("documents", "POST", {
-      id: crypto.randomUUID(), name: file.name, scene: selectedScene, at: Math.floor(Date.now() / 1000), data: encoded
-    }, {timeout: 120000});
-    if (receipt.queuedLocal) showPending(receipt);
-    void refresh();
-  } finally {
-    event.target.value = "";
-  }
+  event.target.value = "";
+  if (file.size > 16 * 1024 * 1024) throw Error("文档超过 16 MiB");
+  const input = {id:crypto.randomUUID(), name:file.name, scene:selectedScene, at:Math.floor(Date.now()/1000)};
+  queueOutgoing({kind:"document", id:input.id, file, input});
 });
 action("localPhoto", () => el("photoFile").click());
 function readPhotoData(file) {
