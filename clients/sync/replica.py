@@ -154,6 +154,12 @@ def import_phone_history(data, events):
                 if note and len(note) <= 500:
                     action_meta.update(character_impression=note, delivery_status="confirmed")
             text = b["text"]
+            if proactive:
+                quiet = not text and bool(action_meta.get("action")) and not b.get("picture")
+                action_meta["expects_reply"] = not quiet and b.get("expects_reply") is not False
+                if quiet:
+                    text = f"（{action}）"
+                    action_meta["contact_form"] = "action"
             v = b.get("visual")
             if b["role"] == "assistant" and isinstance(v, dict) and v.get("key") == b.get("picture") and b.get("picture"):
                 kind = "gesture" if recorded == "together" and v.get("kind") == "gesture" else "sticker"
@@ -191,9 +197,9 @@ def import_phone_history(data, events):
                 conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES(?,'sent')", (marker,))
             if has_contact_chain and proactive:
                 conn.execute("UPDATE contact_chain SET last_sent=MAX(last_sent,?),next_at=MAX(next_at,?),"
-                             "unanswered=unanswered+1,lease='',lease_until=0,version=version+1"
+                             "unanswered=unanswered+?,lease='',lease_until=0,version=version+1"
                              " WHERE world_id=? AND conversation_id=?",
-                             (at, at, pin["world_id"], f"private:{pin['peer_id']}"))
+                             (at, at, int(action_meta["expects_reply"]), pin["world_id"], f"private:{pin['peer_id']}"))
             changed=True
         if changed:
             conn.execute("INSERT INTO meta(key,value) VALUES('memory_revision','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")

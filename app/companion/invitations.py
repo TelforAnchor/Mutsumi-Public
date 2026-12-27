@@ -1,6 +1,7 @@
 """Read-only view of recent invitations. An exchange is never proof of a meeting."""
 import json
 import re
+from datetime import datetime, timedelta
 
 _KINDS = {
     "吃饭": r"晚饭|午饭|早饭|早[餐点]|午餐|晚餐|吃|喝|用餐|夜宵",
@@ -91,11 +92,23 @@ def guidance(items):
                 ensure_ascii=False) if items else ""))
 
 
+def slot(kind, text, at):
+    day = at.date() + timedelta(days=2 if "后天" in text else int(bool(re.search("明天|明早|明晚", text))))
+    if kind != "吃饭":
+        return day, kind
+    for index, pattern in enumerate(("早饭|早餐|早上|明早", "午饭|午餐|中午", "晚饭|晚餐|晚上|今晚|明晚", "夜宵")):
+        if re.search(pattern, text):
+            return day, index
+    return day, 0 if at.hour < 10 else 1 if at.hour < 15 else 2 if at.hour < 21 else 3
+
+
 def blocked(stack, conversation, now, text):
     kind = topic(text)
     if not kind:
         return False
     if stack.db.get_meta(f"invitation-off:{stack.world_id}"):
         return True
-    return any(i["sender"] == "assistant" and (i["topic"] == kind or i["status"] == "待回应")
+    key = slot(kind, text, now)
+    return any(i["sender"] == "assistant" and i["topic"] == kind and
+               slot(kind, i["quote"], datetime.fromtimestamp(i["at"], now.tzinfo)) == key
                for i in recent(stack, conversation, now))

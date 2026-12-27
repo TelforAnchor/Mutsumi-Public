@@ -285,7 +285,7 @@ async def _send(*, result: Delivery, sender: Any, recipient: Any, reply: Any, st
     if watching:
         result.selection_reason = "watch_video"
     chosen = watching or (allowed and bool(pref and pref.choose(reply, settings, now, habit_request=intended or habit)))
-    if game_budget(settings) or picture_key or (result.choice and result.choice.item) or denies_voice(reply):
+    if (reply.action and not reply.spoken_bubbles()) or game_budget(settings) or picture_key or (result.choice and result.choice.item) or denies_voice(reply):
         chosen = False
     if preflight and not preflight():
         result.status = "cancelled"

@@ -14,6 +14,23 @@ const activities = ref({ items: [], current: '' })
 const log = ref([])
 const stickers = ref(null)
 const preview = ref(null)
+const interaction = computed(() => status.value?.interaction)
+const trial = ref(null)
+const interactionKeys = {
+  contact_life_enabled: '饭前和出行前考虑招呼',
+  contact_gesture_enabled: '同室时允许安静动作',
+  contact_wish_enabled: '暂留想说的事',
+}
+
+async function changeInteraction(key, value) {
+  await run(() => api.config.save({ [key]: value }), { success: '相处偏好已更新' })
+  trial.value = null
+  await load()
+}
+
+async function tryInteraction() {
+  trial.value = await run(() => api.proactive.interactionPreview())
+}
 const readingStatus = ref(null)
 const readingSettings = ref(null)
 const readingTopic = ref('')
@@ -286,6 +303,36 @@ onUnmounted(() => {
         </label>
         <span class="kv-line">今日已发 {{ status?.sentToday ?? 0 }} 次 · {{ status?.initiative?.unlimited ? '不设日上限' : '每日上限 ' + (status?.dailyMax ?? '—') + ' 次' }}</span>
       </div>
+      <section v-if="interaction" class="care-view everyday">
+        <h3>日常相处 <small>{{ interaction.scope }} {{ interaction.edge }}</small></h3>
+        <div class="contact-toolbar">
+          <label v-for="(label, key) in interactionKeys" :key="key">
+            <n-switch :value="interaction.settings[key]" :aria-label="label" :disabled="loading"
+                      @update:value="value => changeInteraction(key, value)" /> {{ label }}
+          </label>
+        </div>
+        <div class="contact-toolbar">
+          <label v-for="(label, key) in {contact_near: '同处', contact_remote: '线上'}" :key="key">
+            {{ label }}
+            <select :value="interaction.settings[key]" :aria-label="label + '主动程度'" :disabled="loading"
+                    @change="changeInteraction(key, Number($event.target.value))">
+              <option v-for="(level, index) in ['很安静', '偏安静', '自然', '更主动', '很主动']"
+                      :key="level" :value="index+1">{{ level }}</option>
+            </select>
+          </label>
+          <span class="muted">只影响她的倾向。安静动作和随口分享不累计待回复。</span>
+        </div>
+        <p v-if="interaction.wish">还想说的事 · {{ interaction.wish }} <small>最晚保留到 {{ entryTime(interaction.expires) }}</small></p>
+        <p v-if="interaction.returnAt">她想在 {{ entryTime(interaction.returnAt) }} 再考虑一次</p>
+        <div class="contact-toolbar">
+          <n-button size="small" :loading="loading" @click="tryInteraction">预演此刻的选择</n-button>
+          <small class="muted">调用一次模型，只看判断，不发送也不改变安排。</small>
+        </div>
+        <p v-if="trial" aria-live="polite">
+          {{ interaction.forms[trial.form] || autonomyActions[trial.action] || '安静' }} · {{ trial.reason }}
+          <span v-if="trial.wish"> · 暂留 {{ trial.wish }}</span>
+        </p>
+      </section>
       <section v-if="care" class="care-view">
         <h3>近况与关心</h3>
         <p><strong>{{ care.label }}</strong> <span v-if="care.since"> · {{ new Date(care.since * 1000).toLocaleString() }}</span></p>
@@ -460,6 +507,9 @@ onUnmounted(() => {
         <summary>最近的自主判断 · {{ status.autonomy.checks.length }} 次</summary>
         <article v-for="(row, index) in status.autonomy.checks" :key="index" class="entry-text">
           <b>{{ entryTime(row.at) }} · {{ row.sent ? '已发出' : autonomyActions[row.action] || autonomyStatusLabel(row.status) }}</b>
+          <small v-if="row.scope"> {{ row.scope }} {{ row.edge }} · {{ row.elapsed == null ? '暂无交流时间' : '距他上次发言 ' + row.elapsed + ' 分钟' }}
+            <span v-if="row.form"> · {{ interaction?.forms[row.form] }}{{ row.expectsReply ? '，等回应' : '，不用接话' }}</span>
+          </small>
           <small v-if="row.privateCue">这次想起了自己的经历，是否分享由她判断。</small>
           <small v-if="row.practice">{{ row.practice }}</small>
           <div class="muted">{{ row.revisit ? '回看上次约好的时机' : row.offered ? '可主动联系' : row.block || '未进入联系判断' }} · {{ row.reason }}</div>
@@ -708,6 +758,10 @@ onUnmounted(() => {
   gap: 8px 12px;
 }
 .contact-toolbar { justify-content: space-between; }
+.everyday .contact-toolbar { justify-content: flex-start; gap: 10px 20px; margin-block: 12px; }
+.everyday label { display: inline-flex; align-items: center; gap: 7px; }
+.everyday select { color: inherit; background: transparent; border: 1px solid var(--border, #abbcad); border-radius: 8px; padding: 4px 8px; }
+.everyday small { font-weight: normal; opacity: .8; }
 .contact-actions,
 .contact-actions + .proactive-section { margin-top: 12px; }
 .contact-form input {

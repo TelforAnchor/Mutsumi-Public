@@ -105,6 +105,19 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
     ] if shared.load(active) and context.settings.life_appointments_enabled else []
     payload["autonomy"] = {key: autonomy.get(key) for key in
                            ("at", "next", "action", "reason", "status", "execution_reason", "contact_at", "defer_until")}
+    from app.companion import interaction
+    if stack and payload["initiative"]["eventMode"]:
+        now = context.clock.now()
+        role = stack.role_snapshot(now)
+        visit = interaction.opportunity(role, now, context.settings)
+        wish = interaction.active_wish(autonomy, now, context.settings.contact_wish_enabled, conversation_id, visit[:4])
+        payload["interaction"] = {
+            "scope": interaction.scope(role, conversation_id), "edge": visit[-2],
+            "wish": wish.get("text", ""), "expires": wish.get("expires"),
+            "returnAt": autonomy.get("return_at"), "forms": interaction.FORMS,
+            "settings": {k: getattr(context.settings, k) for k in (
+                "contact_life_enabled", "contact_gesture_enabled", "contact_wish_enabled", "contact_near", "contact_remote")},
+        }
     checks = autonomy.get("checks", [])
     payload["autonomy"]["checks"] = list(reversed(checks))
     today = context.clock.now().date().isoformat()
@@ -132,6 +145,8 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
             "tension": feeling.tension_level, "halfLife": feeling.half_life_minutes,
             "turns": feeling.remaining_turns,
         }
+    if payload.get("interaction") and payload["care"].get("allow_meal") and interaction.meal_together(role, visit):
+        payload["care"]["blocked"] = ""
     targets = context.access.proactive_targets()
     target = next((target for target in targets if target.key == conversation_id), None)
     if target is not None:
@@ -151,7 +166,7 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
             waiting = "当前联系人未允许主动联系"
         elif chain["source"] != "manual" and payload.get("care", {}).get("blocked"):
             waiting = payload["care"]["blocked"]
-        elif payload["cooldownRemainingSeconds"]:
+        elif payload["cooldownRemainingSeconds"] and not payload.get("interaction"):
             waiting = "等待防连发冷却"
         elif chain["lease_until"] > now_at.timestamp():
             waiting = "正在判断是否联系"
@@ -332,6 +347,35 @@ async def evaluate(context: Ctx, conversationId: str = Query(default="")) -> dic
         "weight": decision.weight,
         "conversationId": conversation_id,
     }
+
+
+@router.post("/interaction-preview")
+async def interaction_preview(context: Ctx) -> dict[str, Any]:
+    """Read-only director preview. No chain claims, acting or delivery."""
+    from app.companion import initiative, interaction
+    from app.proactive.contact import care_view
+
+    stack, now = context.memory, context.clock.now()
+    owner = context.access.owner()
+    if not owner or owner.world_id != stack.world_id:
+        raise HTTPException(status_code=400, detail="尚未配置联系对象")
+    role = stack.role_snapshot(now)
+    last = json.loads(stack.db.get_meta(f"autonomy:{stack.world_id}") or "{}")
+    frame = interaction.context(stack, role, owner.key, now, context.settings, last)
+    if role.availability == "sleeping" or context.clock.moment(now).is_sleeping:
+        return {"reason": "睡眠时段，保留安静"}
+    view = care_view(stack, owner.key, {}, now)
+    if view["blocked"] and not (view.get("allow_meal") and interaction.meal_together(
+            role, interaction.opportunity(role, now, context.settings))):
+        return {"reason": view["blocked"]}
+    info = {"relationship": initiative.relationship(stack, owner.key, now),
+            "recent_signal": view["kind"], "mood": role.character.mood_text()}
+    try:
+        choice = await interaction.decide(context.models, frame, info, {},
+                                          {"contact_brief", "contact_full", "pass", "defer"})
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="本次预演未取得模型结果") from exc
+    return {k: choice.get(k) for k in ("action", "form", "topic", "reason", "wish", "next_minutes")}
 
 
 @router.post("/preview")

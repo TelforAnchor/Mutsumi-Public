@@ -354,6 +354,7 @@ export const api = {
         method: 'POST',
         query: conversationId ? { conversationId } : undefined,
       }),
+    interactionPreview: () => request('/api/proactive/interaction-preview', { method: 'POST', timeout: 45000 }),
     send: (payload) => request('/api/proactive/send', { method: 'POST', body: payload }),
     advanceLife: () => request('/api/proactive/advance-life', { method: 'POST' }),
     closeFollowup: (id, conversationId = '') => request(`/api/proactive/followups/${id}/close`, { method: 'POST', query: { conversationId } }),

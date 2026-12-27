@@ -113,7 +113,7 @@ public final class LinkSessionService extends Service {
         long seq = 0;
         String body = null;
         try (Cursor latest = peer.db.rawQuery(
-                "SELECT seq,body FROM journal WHERE role='assistant' AND seq IS NOT NULL AND body NOT LIKE '%scene_result%' ORDER BY seq DESC LIMIT 1", null)) {
+                "SELECT seq,body FROM journal WHERE role='assistant' AND seq IS NOT NULL AND body NOT LIKE '%scene_result%' AND body NOT LIKE '%\"quiet_action\"%' ORDER BY seq DESC LIMIT 1", null)) {
             if (latest.moveToFirst()) {
                 seq = latest.getLong(0);
                 body = latest.getString(1);
@@ -268,9 +268,11 @@ public final class LinkSessionService extends Service {
                 java.time.LocalTime.parse(memory.params.optString("sleep_end","07:30"))))return;
         String answer=generated.getString("text"), action=generated.getString("action");
         JSONObject visual=MobileVisuals.choose(peer,memory,generated,scene,true);
+        if(answer.isEmpty() && visual==null && !memory.canShowQuietAction(scene))action="";
         if(visual!=null||!answer.isEmpty()||!action.isEmpty()){
             JSONObject body=Peer.obj("role","assistant","text",answer,"scene",scene,"at",System.currentTimeMillis()/1000,
-                                    "source","mobile_contact");
+                                    "source","mobile_contact","expects_reply",!answer.isEmpty() && generated.optBoolean("expects_reply"));
+            if(answer.isEmpty() && visual==null)body.put("quiet_action",true);
             if(!action.isEmpty())body.put("cue",Peer.obj("action",action));
             if(visual!=null)body.put("visual",visual).put("picture",visual.getString("key"));
             peer.db.execSQL("INSERT OR IGNORE INTO journal(id,body,state,local,role,impression) VALUES(?,?,'done',1,'assistant',?)",

@@ -179,6 +179,8 @@ class HostedChannels:
                 raise OneBotError("send_private_msg", -1, "伴侣未能保存表情包")
             if clean_speech or cue_action or media:
                 body = {"scene": scene, "text": clean_speech, "at": int(time.time()), "role": "assistant", **media}
+                if cue_action and not clean_speech and not media and scene == "together":
+                    body["quiet_action"] = True
                 first_turn_bubble = not meta.get("_cue_sent")
                 if media.get("voice") and (voice_text := str(meta.get("voice_text") or "").strip()):
                     body["voice_text"] = voice_text
@@ -382,6 +384,7 @@ class HostedChannels:
             "habits":[{k:item[k] for k in ("trigger","behavior")} for item in habits["items"] if item["effective"]],
             "params":{k:s.current_value(k) for k in ("timezone","sleep_start","sleep_end","sleep_reply_enabled","sleep_reply_text","llm_chat_model","llm_chat_temperature",
                 "companion_memory_mode","llm_chat_max_tokens","llm_embedding_model","llm_vision_model","history_turns","recall_budget_tokens",
+                "contact_near","contact_remote","contact_life_enabled","contact_gesture_enabled","contact_wish_enabled",
                 "proactive_enabled","proactive_daily_max","proactive_cooldown_min","proactive_greet_daily","proactive_bedtime_daily")}}
         owner = self.ctx.access.owner()
         if owner:

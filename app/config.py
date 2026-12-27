@@ -122,6 +122,11 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("autonomy_curiosity", "好奇心", type="number", minimum=1, maximum=5),
             ConfigField("autonomy_depth", "阅读深度", type="number", minimum=1, maximum=5),
             ConfigField("autonomy_share", "公开分享倾向", type="number", minimum=1, maximum=5),
+            ConfigField("contact_life_enabled", "生活节点与饭前招呼", type="bool"),
+            ConfigField("contact_gesture_enabled", "同室时允许安静的小动作", type="bool"),
+            ConfigField("contact_wish_enabled", "暂留想说的事", type="bool"),
+            ConfigField("contact_near", "同处主动程度（参考）", type="number", minimum=1, maximum=5),
+            ConfigField("contact_remote", "线上主动程度（参考）", type="number", minimum=1, maximum=5),
             ConfigField("autonomy_care", "主动关心倾向", type="number", minimum=1, maximum=5),
             ConfigField("life_objects_enabled", "物品与场景连续性", type="bool", hint="记录已发生的位置和使用变化，离场后只保留最后见到的位置。关闭后保留记录。"),
             ConfigField("day_assistant_enabled", "对话事务助手", type="bool"),
@@ -1159,6 +1164,11 @@ class Settings(BaseSettings):
     autonomy_curiosity: int = Field(3, ge=1, le=5)
     autonomy_depth: int = Field(3, ge=1, le=5)
     autonomy_share: int = Field(2, ge=1, le=5)
+    contact_life_enabled: bool = True
+    contact_gesture_enabled: bool = True
+    contact_wish_enabled: bool = True
+    contact_near: int = Field(4, ge=1, le=5)
+    contact_remote: int = Field(3, ge=1, le=5)
     autonomy_care: int = Field(4, ge=1, le=5)
     life_objects_enabled: bool = True
     day_assistant_enabled: bool = True

@@ -17,7 +17,7 @@ final class MobileMemory implements AutoCloseable {
     final JSONObject runtime,params;
     final String world;
     final File root;
-    private final ZoneId zone;
+    final ZoneId zone;
     private static final Pattern terms=Pattern.compile("[\\u4e00-\\u9fff\\u3040-\\u30ff]+|[A-Za-z0-9_+#]+");
     MobileMemory(File dir)throws Exception{
         root=dir.getCanonicalFile();
@@ -184,6 +184,7 @@ final class MobileMemory implements AutoCloseable {
                     if(!place.isEmpty()&&!current.isEmpty()&&!place.equals(current))scene="remote";
                 }
                 out.put("scene",scene);
+                out.put("proximity",saved.optString("proximity"));
                 out.put("override_active",overrideActive);
                 if(overrideActive&&!saved.optString("location").isEmpty())out.put("location",saved.getString("location"));
             }
@@ -194,6 +195,11 @@ final class MobileMemory implements AutoCloseable {
         }catch(SQLiteException unavailable){}
         out.put("recorded_events",events);
         return out;
+    }
+    boolean canShowQuietAction(String scene)throws Exception{
+        if(!"together".equals(scene)||!params.optBoolean("contact_gesture_enabled",true))return false;
+        String position=life().optString("proximity");
+        return "身旁".equals(position)||"同一房间".equals(position);
     }
     boolean hasContactBudget(Peer peer)throws Exception{
         long start=LocalDate.now(zone).atStartOfDay(zone).toEpochSecond();

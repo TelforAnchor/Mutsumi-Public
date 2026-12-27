@@ -2521,11 +2521,12 @@ async function refresh() {
       if (!previous) {
         const ambient = event.body.interaction || event.body.source === "scene_result";
         if (primed && event.body.source === "scene_result") void refreshLife().catch(() => {});
-        if (!ambient) {
+        if (!ambient && !event.body.quiet_action) {
           if (primed) syncPresence(recordedScene(event.body));
           latestScene = recordedScene(event.body);
         }
-        if (!ambient && primed && showStage() && event.body.role === "assistant") {
+        if (!ambient && primed && showStage() && event.body.role === "assistant" &&
+            (!event.body.quiet_action || Math.abs(Date.now()/1000 - event.body.at) < 120)) {
           reactOnStage({kind: "reply", action: event.body.cue?.action, ...event.body.reaction});
         }
         appendMessage(fragment, event, today);

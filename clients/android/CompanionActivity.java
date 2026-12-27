@@ -2696,7 +2696,7 @@ public final class CompanionActivity extends Activity {
         updateDestination();
         renderAvatar();
         for (int i=items.size()-1;i>=0;i--) {
-            if (!"scene_result".equals(items.get(i).optString("source")) && "assistant".equals(items.get(i).optString("role"))) { dayClock.received(ids.get(i)); break; }
+            if (!items.get(i).optBoolean("quiet_action") && !"scene_result".equals(items.get(i).optString("source")) && "assistant".equals(items.get(i).optString("role"))) { dayClock.received(ids.get(i)); break; }
         }
         // Trigger Live2D reaction when a new assistant message arrives in 主世界
         if ("together".equals(sendScene())) {
@@ -2707,7 +2707,9 @@ public final class CompanionActivity extends Activity {
                     if (!aid.equals(lastReactedEventId)) {
                         boolean shouldReact = !lastReactedEventId.isEmpty();
                         lastReactedEventId = aid;
-                        if (shouldReact) dispatchReplyReaction(item);
+                        if (shouldReact && (!item.optBoolean("quiet_action") ||
+                                Math.abs(System.currentTimeMillis()/1000 - item.optLong("at")) < 120))
+                            dispatchReplyReaction(item);
                     }
                     break;
                 }
