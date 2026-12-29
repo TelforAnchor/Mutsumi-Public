@@ -34,7 +34,15 @@ const counts = computed(() => {
   return total
 })
 const categories = computed(() => [...new Set(catalog.value.requirements.map(r => r.category))])
-const versions = computed(() => [...new Set([...results.value.values()].map(r => r.target.split(' · ')[0]).filter(Boolean))].sort().reverse())
+// Keep the offline JSON format. The first segment of target identifies the latest review batch.
+const batchOf = r => r?.target.split(' · ')[0].trim()
+const versions = computed(() => [...new Set([...results.value.values()].map(batchOf).filter(Boolean))]
+  .sort((a, b) => b.localeCompare(a, 'zh-CN', { numeric: true })))
+const latest = computed(() => versions.value.find(v => /^R\d+(?:\.\d+)*$/.test(v)))
+function showLatest() {
+  reset()
+  filters.value.version = latest.value
+}
 const scene = computed(() => catalog.value?.scenarios.find(s => s.id === filters.value.scene))
 const rows = computed(() => {
   if (!catalog.value) return []
@@ -46,7 +54,7 @@ const rows = computed(() => {
     const status = statusOf(r.id)
     return (f.scope === 'all' || (f.scope === 'first' ? r.first : scopeFor(status) === f.scope)) &&
       (!f.group || r.group === f.group) && (!f.category || r.category === f.category) &&
-      (!f.version || results.value.get(r.id)?.target.split(' · ')[0] === f.version) &&
+      (!f.version || batchOf(results.value.get(r.id)) === f.version) &&
       (!f.status || f.status === status) && (!q || [
         ...Object.values(r), catalog.value.modules[r.group].name, ...Object.values(results.value.get(r.id) || {}),
       ].join(' ').toLowerCase().includes(q))
@@ -183,6 +191,26 @@ onMounted(() => { refresh(); checkLive() })
         </template>
       </div>
     </div>
+    <details class="health guide">
+      <summary>使用说明 <span>怎么自己查、交给其他 AI 复查、保存结果</span></summary>
+      <div class="steps">
+        <section>
+          <b>1. 从遇到的问题开始</b>
+          <p>比如回复发错了窗口，先点「全部核对点」清空筛选，搜“位置”或“同处”。点选一项，对照原话、核对办法和通过依据，再看证据与缺口。跨模块场景可一次查看关联的几项。</p>
+        </section>
+        <section>
+          <b>2. 自己验证，或请 AI 帮忙</b>
+          <p>复现后填写核对状态、实测环境和事实，点「保存本项」。也可点「复制本项委托」，或筛选后「下载委托」，交给能查看工程的 AI。请先检查原话摘录，页面不会自动外发。</p>
+        </section>
+        <section>
+          <b>3. 带回结果，按版本复查</b>
+          <p>请对方按委托格式返回 JSON。先「备份全部」，再「导入清单 / 结果」，核对覆盖数量。空白模板会跳过，误操作可撤销最近一次保存。点「最近更新」查看最近编号批次的结果。</p>
+        </section>
+      </div>
+      <p><b>怎么看结论？</b>「需处理」有已知问题。「待补证」还缺实际证据。「隔离通过」只在副本或模拟环境测过。「目标环境通过」要有实际使用环境的证据。「建议先查」标记优先顺序。下方实时检查只看运行状态，不能替你逐项验收。</p>
+      <p><b>数据存在哪里？</b> {{ session?.local ? '当前进度只存这台电脑，不同步到云端。' : '进度保存在当前服务。' }}「导出进度」只含结果。换机或迁移用「备份全部」，含清单和结果。首次使用可导入完整备份，或先导入清单 JSON 再导入结果。</p>
+      <p><b>后续更新</b> 每次发布按原编号更新，新增需求补新编号。端、环境与版本按“R版本号 · 实测环境”填写。每项只按最后一次回填分组，旧结论请查备份。刷新进度只会读取记录，不会运行全部测试。</p>
+    </details>
     <details class="health">
       <summary>
         <b>实时运行检查</b>
@@ -195,6 +223,7 @@ onMounted(() => { refresh(); checkLive() })
     </details>
     <template v-if="catalog">
       <div class="meta">
+        <button v-if="latest" :disabled="loading || dirty" @click="showLatest">最近更新 · {{ latest }}</button>
         <span>清单基线 {{ catalog.baseline }}</span>
         <span>{{ session.local ? '仅存本机 · 不同步云端' : '当前服务' }} v{{ session.revision }} · {{ new Date(session.updated).toLocaleString() }}</span>
       </div>
@@ -300,6 +329,11 @@ onMounted(() => { refresh(); checkLive() })
 }
 .audit button.primary:enabled { background: var(--accent); color: var(--surface); }
 .audit a, summary { color: var(--accent); font-weight: 500; }
+.guide { margin-bottom: 10px; }
+.guide p { margin: 9px 0 0; font-size: 13px; color: var(--ink-soft); }
+.steps { display: grid; gap: 12px; margin: 14px 0; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.steps section { padding: 14px; border-radius: 10px; background: var(--surface-soft); }
+.steps b { color: var(--accent); }
 .audit summary span { margin-left: 10px; font-size: 13px; }
 .tools, .meta, .batch, .list small { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .meta, .batch, .list small { justify-content: space-between; }

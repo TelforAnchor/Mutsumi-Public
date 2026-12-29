@@ -82,3 +82,27 @@ def test_gateway_audit_stays_on_pc(tmp_path):
     assert http.put(URL, json=change).json()["results"] == [SAMPLE]
     assert http.get(URL).json()["revision"] == 1
     assert (tmp_path / "requirement-audit.sqlite3").exists()
+
+
+def test_local_release_sync_preview_merge_and_conflict(client, tmp_path):
+    import json
+
+    from scripts.sync_requirement_audit import sync
+
+    before = client.put(URL, json=dict(revision=0, catalog=CATALOG, results=[SAMPLE])).json()
+    addition = dict(CATALOG["requirements"][0], id="A03", title="new")
+    delta = dict(release="R9.1", requirements=[addition],
+                 results=[dict(SAMPLE, id="A03", target="R9.1 · isolated")])
+    sync(tmp_path, delta)
+    assert client.get(URL).json() == before
+    with pytest.raises(ValueError):
+        sync(tmp_path, delta, 0)
+    sync(tmp_path, delta, 1)
+    current = client.get(URL).json()
+    assert current["results"] == [SAMPLE, *delta["results"]]
+    assert len(current["catalog"]["requirements"]) == 3
+    backup = json.loads((tmp_path / "audit-history/before-v2.json").read_text("utf8"))
+    assert backup["catalog"] == before["catalog"] and backup["results"] == [SAMPLE]
+    with pytest.raises(ValueError):
+        sync(tmp_path, dict(release="R10", results=delta["results"]), 2)
+    assert client.get(URL).json() == current
