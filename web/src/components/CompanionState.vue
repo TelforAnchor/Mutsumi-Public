@@ -46,11 +46,13 @@ onMounted(load)
       <n-text depth="3">即时修正后可自然移动。锁定期满从最后地点继续，锁定不能代替请假。</n-text>
       <n-space align="center" style="margin-top:10px">
         <n-checkbox v-model:checked="form.shared_home">共同居住</n-checkbox>
-        <n-text depth="3">随场景保存。过夜保留住所关系，不推断对方仍在眼前。</n-text>
+        <n-text depth="3">随场景保存。同住时回家只确认抵达住所。碰面后可用「位置 → 回到身边」确认同室。</n-text>
         <n-tag v-if="data.state.permanent" type="warning">已持续锁定</n-tag>
         <n-text v-if="data.state.shared?.conflict" type="warning">{{ data.state.shared.conflict }}</n-text>
       </n-space>
       <div class="scene-facts">
+        <span v-if="data.state.user_position?.location" class="fact-chip">你最后的位置 · {{ data.state.user_position.location }}</span>
+        <span v-if="data.state.scene_note" class="fact-chip">{{ data.state.scene_note }}</span>
         <span v-if="data.state.proximity" class="fact-chip">{{ data.state.proximity }}</span>
         <span v-if="data.state.rest?.stage" class="fact-chip">{{ data.state.rest.stage }}</span>
         <span v-if="data.state.outward" class="fact-chip">{{ data.state.outward }}</span>

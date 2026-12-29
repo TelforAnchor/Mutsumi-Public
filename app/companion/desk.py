@@ -76,21 +76,24 @@ def brief(stack, now, limit=12, *, topic=""):
                 -datetime.fromisoformat(t["updated"]).timestamp() if t.get("updated") else 0)
     rows = [t for t in entries(stack) if t["status"] in ("active", "draft")]
     rows.sort(key=priority)
-    return [{k: t[k] for k in ("id","title","kind","owner","at","repeat","status","device","revision")}
+    return [{**{k: t[k] for k in ("id","title","kind","owner","at","repeat","status","device","revision")},
+             **({"promised": t["promise"]["event"]} if t.get("promise") else {})}
             for t in rows[:limit]]
 
 
 def trigger(stack, now):
     return [[t["id"], t["revision"]] for t in entries(stack)
             if t["status"] == "active" and t["kind"] in {"thought", "todo"}
-            and (not t["at"] or datetime.fromisoformat(t["at"]) <= now)]
+            and ((not t.get("promise") and (not t["at"] or datetime.fromisoformat(t["at"]) <= now))
+                 or ((p := t.get("promise")) and p["event"] == "reading" and not p.get("manual")
+                     and not p.get("reading_id") and not p.get("sending") and not p.get("checks")))]
 
 
 def close_thought(stack, uid, now, status):
     with stack.db.write():
         rows = entries(stack)
         for t in rows:
-            if t["id"] == uid and t["kind"] == "thought" and t["status"] == "active":
+            if t["id"] == uid and not t.get("promise") and t["kind"] == "thought" and t["status"] == "active":
                 t.update(status=status, updated=now.isoformat(), revision=t["revision"] + 1)
                 affairs.close_related(stack, t, now, "念头已放下")
                 save(stack, rows)
@@ -279,6 +282,8 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
                 affairs.close_related(stack, old, now, "事项已完成" if v.action == "done" else "事项已取消")
                 affairs.sync_reminder(stack, rows, old, None, now)
                 affairs.settle_plans(stack, old, "done" if v.action == "done" else "cancelled", now)
+            if old.get("promise"):
+                old["promise"].update(receipt="手动完成" if v.action == "done" else "已取消")
             old.update(status="done" if v.action == "done" else "cancelled",
                        check_clock=warning, updated=now.isoformat(), revision=old["revision"]+1)
             if v.action == "done" and old["kind"] == "todo" and old["repeat"] != "once":
@@ -309,6 +314,11 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
         if v.repeat != "once":
             row["timezone"] = _timezone(stack)
         if old and not creating:
+            if old.get("promise"):
+                if v.kind != "thought" or v.owner != "her" or not at or at <= now or v.repeat != "once":
+                    raise ValueError("答应你的事只能改到未来时间，保留睦的单次念头")
+                row["promise"] = {**old["promise"], "postponed": True, "manual": True, "receipt": "已改期"}
+                row["promise"].pop("sending", None)
             row["links"] = old.get("links", [])
             if any(not link.get("closed") and link["kind"] == "reminder" for link in row["links"]):
                 if not at or row["kind"] != "todo" or row["repeat"] != "once" or row["title"] != old["title"]:

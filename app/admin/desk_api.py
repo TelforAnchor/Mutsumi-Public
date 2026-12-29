@@ -43,6 +43,7 @@ def overview(context: Ctx, phone: bool = False):
                      "inviting": not stack.db.get_meta(f"invitation-off:{stack.world_id}")},
             "invitations": invitations.recent(stack, partner.key, now) if partner else [],
             "proposals": affairs.proposals(stack, rows, now), "questions": affairs.pending_questions(stack, now),
+            "promiseEnabled": context.settings.day_assistant_enabled and context.settings.proactive_enabled,
             "settings":{k:getattr(context.settings,k) for k in PREFS},
             "last":json.loads(stack.db.get_meta(f"autonomy:{stack.world_id}") or "{}")}
 

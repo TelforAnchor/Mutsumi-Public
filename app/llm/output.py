@@ -93,6 +93,7 @@ class CharacterReply:
     raw: str = ""
     warnings: list[str] = field(default_factory=list)
     material_ids: list[int] = field(default_factory=list)
+    promise: dict = field(default_factory=dict)
     delivery_channel: str = "auto"
     intentional_silence: bool = False
     state_update: StateUpdate | None = None
@@ -337,6 +338,8 @@ def _from_dict(data: dict[str, object], raw: str) -> CharacterReply:
     reply.send_sticker = _coerce_str(data.get("send_sticker") or data.get("sticker") or "").strip()
     reply.sticker_intent = _coerce_str(data.get("sticker_intent") or "").strip()[:60]
     reply.sticker_as_message = data.get("sticker_as_message") is True
+    if isinstance(data.get("promise"), dict):
+        reply.promise = data["promise"]
     reply.scene_image = data.get("scene_image", "").strip()[:350] if isinstance(data.get("scene_image"), str) else ""
     reply.inner_thought = _coerce_str(data.get("inner_thought") or "").strip()
     ids = data.get("material_ids")

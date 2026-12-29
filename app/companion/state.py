@@ -16,6 +16,7 @@ _MEETING_POINT = r"(?:你家(?:门口)?|你这(?:儿|里)|(?:月之森)?(?:的)?
 _ARRIVAL = re.compile(r"^(?:睦[，,、 ]*)?我(?:刚刚?|已经|现在)?"
                       rf"(?:到{_MEETING_POINT}(?:了|啦)|到了{_MEETING_POINT}|过来(?:了|啦)|来(?:了|啦))"
                       r"(?=$|[。！!，,、\s~～])")
+_HOME = re.compile(r"^(我|我们|我俩|咱们)?(?:刚刚?|已经|现在)?(?:一起)?(?:回家|到家|回到家|回来)(?:了|啦)(?:哦|喔|[~～])?$")
 _DEPARTURE = re.compile(
     r"^我(?:刚刚?|已经|现在|先)?"
     r"(?:离开[了啦]?|走[了啦]|回去[了啦]|回自己家[了啦]|到家[了啦]|回到家[了啦]|回家[了啦]"
@@ -189,6 +190,43 @@ def factual_clause(text: str) -> str:
     return clause.strip()
 
 
+def home_arrival(text):
+    """A return to a shared address says nothing about line of sight."""
+    clause = factual_clause(text.strip().strip("（）() "))
+    match = _HOME.fullmatch(clause)
+    return match and (match[1] or "我")
+
+
+def _home_change(state, role, who, conversation, source, text, received):
+    if (role.phase or {}).get("journey"):
+        return None
+    place = role.character.location
+    joint = who != "我"
+    if joint:
+        if contact_scene(role, conversation) != "together" or role.availability in ("sleeping", "class", "in_class"):
+            return None
+        if area(place) != "home":
+            if not re.search("回家|返家|返程", place + (role.character.activity or "")):
+                return None
+            place = "家中"
+    elif not state.get("shared_home"):
+        return None
+    pos = dict(location="玄关", at=received.isoformat(), source=source, evidence=text, conversation=conversation)
+    if area(place) != "home":
+        # Record only his arrival. Do not bring her back from school or a commute.
+        return {**_closed(state, role.now, "user_departure"), "user_position": pos,
+                "scene_note": "他已到家，她还在外面。"}
+    if joint:
+        place = "玄关"
+    return dict(scene="together", presence="together", co_location=place, location=place,
+                user_position=pos, scene_phase=role.key, scene_source="home_arrival",
+                proximity="同一房间" if place == "玄关" else "共同住所",
+                scene_note="一起进了家门。" if joint else "他刚进家门。能否看见、听见要看各自位置。",
+                binding=_binding(place, role, role.now, source=source, conversation=conversation, quote=text),
+                scene_confirmed_at=role.now.isoformat(), scene_quote=text, farewell_at="",
+                ongoing_action="", objects=_portable_objects(state))
+
+
 def user_evidence(stack: Any, role: Any, *, text: str, conversation: str, source: str, main_world: bool = False,
                   received_at: datetime | None = None, quote: str = "", mode: str = "", location: str = "",
                   objects: list[str] | None = None, action: str = "", expected_revision: int | None = None) -> dict | None:
@@ -200,13 +238,37 @@ def user_evidence(stack: Any, role: Any, *, text: str, conversation: str, source
     if (not text or received > now
             or (role.phase and (received.date() != now.date() or received.strftime("%H:%M") < role.phase["start"]))):
         return None
+    who = home_arrival(text)
     moved = ROOM_MOVE.fullmatch(text.strip())
+    previous = role.scene.get("user_position") or {}
+    if ((previous.get("conversation") == conversation and (_time(previous.get("at"), now) or received) > received)
+            or role.scene.get("locked") or (role.phase or {}).get("journey")):
+        return None
+    if who and (role.scene.get("shared_home") or who != "我"):
+        with stack.db.write():
+            state = snapshot(stack)
+            if ((state.get("binding") or {}).get("conversation") not in (None, "", conversation)
+                    or role.scene.get("scene_source") == "web"
+                    or state["revision"] != role.scene["revision"]
+                    or (expected_revision is not None and state["revision"] != expected_revision)):
+                return None
+            if (source and previous.get("source") == source and previous.get("at") == received.isoformat()
+                    and previous.get("evidence") == text):
+                return state
+            patch = _home_change(state, role, who, conversation, source, text, received)
+            if not patch or (mode and mode != patch["scene"]):
+                return None
+            return update(stack, patch, source=source, now=now, expected_revision=state["revision"])
     if (moved and role.scene.get("presence")=="together" and not role.scene.get("locked")
             and area(role.character.location)=="home" and not mode
             and (role.scene.get("binding") or {}).get("conversation") in (None,"",conversation)):
         who, room = moved.groups()
-        changes = {"user_position":{"conversation":conversation,"location":room,"at":received.isoformat()}}
-        if who!="我":
+        changes = {"user_position":dict(conversation=conversation, location=room, at=received.isoformat(), source=source)}
+        if who == "我":
+            changes["scene_note"] = "他到了" + room + "。"
+            changes["proximity"] = "同一房间" if same_place(room, role.character.location) and room in role.character.location else "共同住所"
+        else:
+            changes["proximity"] = "同一房间"
             changes.update(co_location=room,location=room,scene_source=source,scene_note="一起到了"+room,
                            binding=_binding(room,role,now,source=source,conversation=conversation,quote=text))
         return update(stack,changes,source=source,now=now,expected_revision=role.scene["revision"])

@@ -268,14 +268,16 @@ def _contact_option(ctx, now, *, cooling, meal=False):
     if meal and view.get("allow_meal"):
         blocked = ""
     eligible = quota and not blocked and chain["lease_until"] <= now.timestamp()
+    from app.companion import promises
+    pending = promises.due(stack, target.key, now) if eligible else None
     time_due = now.timestamp() >= chain["next_at"]
     evaluated = chain["next_evaluation_at"] > now.timestamp()
     due = eligible and chain["source"] != "manual" and (
-        ((time_due or caring) and not evaluated) or followups or (tasks and not cooling))
+        pending or ((time_due or caring) and not evaluated) or followups or (tasks and not cooling))
     if rhythm.active(ctx.settings):
         # A contact opportunity alone must not seed another periodic browse.
         due = eligible and chain["source"] != "manual" and (
-            followups or (caring and not evaluated) or not cooling)
+            pending or followups or (caring and not evaluated) or not cooling)
     block = (blocked or ("今日额度已用完" if not quota else
                          "手动指定了联系时间" if chain["source"] == "manual" else
                          "上一轮仍在执行" if chain["lease_until"] > now.timestamp() else
@@ -285,7 +287,7 @@ def _contact_option(ctx, now, *, cooling, meal=False):
         "due": bool(due), "recent_signal": view["kind"], "low_mood": caring, "low_mood_care_count": chain["low_mood_care_count"], "next_at": datetime.fromtimestamp(chain["next_at"], now.tzinfo).isoformat(),
         "reason": chain["reason"], "last_sent": datetime.fromtimestamp(chain["last_sent"], now.tzinfo).isoformat() if chain["last_sent"] else None,
         "daily_remaining": None if rhythm.unlimited(ctx.settings) else quota, "unanswered": chain["unanswered"],
-        "followups": followups[:8], "ready_intentions": tasks,
+        "commitment": pending, "followups": followups[:8], "ready_intentions": tasks,
     }, chain, followups
 
 
@@ -413,7 +415,9 @@ async def check(ctx, *, now=None, lane="combined"):
             revisit = bool(target)
     if lane == "contact" and not target:
         return "等待下次联系机会"
-    if target and contact["low_mood"]:
+    if target and contact.get("commitment"):
+        lane = "contact"
+    elif target and contact["low_mood"]:
         from app.proactive.contact import run
         outcome = await run(ctx.proactive, stack, target.key, send=True, expected_version=chain["version"],
                             daily_max=ctx.access.proactive_quota(target))
@@ -460,7 +464,7 @@ def _activity_options(ctx, stack, now, lane, hooks, target):
 
 
 async def _decide(ctx, now, stack, role, key, last, signature, target, contact, chain, followups, *, revisit=False, lane="combined"):
-    from app.companion import initiative, interaction, learning
+    from app.companion import initiative, interaction, learning, promises
     from app.life.director import ask, carryover_threads, history
     from app.memory import compiler
     from app.proactive.contact import defer_autonomy, input_stamp, run
@@ -523,6 +527,10 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             from app.companion import desk
             ctx.moments._ensure_schema()
             attention = rhythm.context(stack, now)
+            if lane == "private":
+                attention["挂念和待办"] = [t for t in attention["挂念和待办"]
+                                           if not t.get("promised") or t["promised"] == "reading"
+                                           and [t["id"], t["revision"]] in signature[-1][1]]
             if any(t["kind"] == "thought" for t in attention["挂念和待办"]):
                 options.add("dismiss")
             if not settings.resource_game_mode and not busy and settings.autonomy_album_enabled:
@@ -557,6 +565,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             attention["上次选择"] = [last.get("action"), last.get("reason")]
         if lane == "contact":
             frame = interaction.context(stack, role, target.key, now, settings, last)
+            if pending := contact.pop("commitment", None):
+                frame["commitment"] = pending
             options.intersection_update({"contact_brief", "contact_full", "pass", "defer"})
             attention = {k: v for k, v in attention.items() if k in ("倾向1到5", "挂念和待办")}
             goals, hooks = [], []
@@ -568,7 +578,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             options.intersection_update({"pass", "contact_brief", "contact_full"})
             contact["revisit"] = last.get("reason", "")[:120]
         from app.companion import continuity
-        if (not revisit and not busy and not (frame.get("edge") or frame.get("wish") or frame.get("allow_action")) and not phase.get("journey") and not phase.get("interrupted")
+        if (not revisit and not busy and not (frame.get("commitment") or frame.get("edge") or frame.get("wish") or frame.get("allow_action")) and not phase.get("journey") and not phase.get("interrupted")
                 and role.availability in ("free", "break") and continuity.active(stack)):
             def valid():
                 return not (ctx._stopping or ctx.gateway.busy or (ticket and not ticket.valid())
@@ -757,7 +767,10 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             read_result = {k: result.get(k) for k in ("ok", "status")}
             read_result["id"] = (result.get("reading") or {}).get("id")
             if result["ok"] and attention:
-                desk.close_thought(stack, decision.get("task_id"), current, "done")
+                uid = decision.get("task_id")
+                if not desk.close_thought(stack, uid, current, "done") and any(
+                        t.get("promised") == "reading" and t["id"] == uid for t in attention.get("挂念和待办", [])):
+                    promises.reading_finished(stack, uid, read_result["id"], current)
             if not result["ok"]:
                 status = "execution_skipped" if result["status"] == "skipped" else "execution_failed"
                 execution_reason = result["reason"]
@@ -842,6 +855,10 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                                action=(action if status in {"skipped", "deferred", "completed"} else status),
                                reason=execution_reason or reason)
             if not superseded and state == claim:
+                if pending := frame.get("commitment"):
+                    # Already settled attempts have a newer revision. Pass/defer never discharges a promise.
+                    retry = next_at if action == "defer" else None
+                    promises.settle(stack, pending, ctx.clock.now(), retry=retry)
                 from app.proactive.contact import evaluation_delay
                 idle = last.get("idle_checks", 0) if signature == last.get("signature") else 0
                 idle = idle + 1 if status != "completed" or (target and not handled_contact) else 0

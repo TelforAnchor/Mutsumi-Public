@@ -267,6 +267,8 @@ def decision_data(raw: str, now: datetime, floor: int, unanswered: int) -> dict[
             raise ValueError("下次时机超过七天")
         if type(contact["send"]) is not bool:
             raise ValueError("send 必须为布尔值")
+        if contact.get("resolution") in ("result", "explain"):
+            result["resolution"] = contact["resolution"]
         result.update(send=contact["send"], concern_mentioned=contact.get("concern_mentioned") is True, next_at=max(now.timestamp() + floor, when.timestamp()),
                       reason=str(contact.get("reason") or "自然想起")[:400],
                       material_ids=[i for i in contact.get("material_ids", []) if type(i) is int], valid=True,
@@ -345,6 +347,8 @@ def _due_followups(stack, conversation, now):
 
 async def _run(planner, stack, conversation, *, send, force, now, effort, selected_topic, daily_max, source, expected_version, concern=None, appointment=None, interaction=None):
     from app.companion import interaction as presence
+    from app.companion import promises
+    commitment = (interaction or {}).get("commitment")
     quiet_action = bool(interaction and interaction["form"] == "action")
     expects_reply = not interaction or interaction["expects_reply"]
     from app.companion.runtime import chat
@@ -683,7 +687,18 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             return outcome.supersede("生成期间收到新输入或联系状态已更新，取消旧决定")
         from app.life.timeline import capture
 
+        resolution = next_decision.get("resolution")
+        if commitment:
+            if resolution != "explain" and (not commitment["occurred"]
+                    or commitment["event"] == "reading" and not commitment["evidence"]):
+                outcome.blocked_reason = "尚无履约所需的结果依据"
+                return outcome
+            if not reply.spoken_bubbles():
+                resolution = None
+
         def scene_is_current():
+            if commitment and not promises.valid(stack, commitment, token):
+                return False
             if role is None:
                 return True
             live = capture(stack, planner.clock.now())
@@ -701,8 +716,14 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         if appointment:
             shared.reserve(stack, appointment, planner.clock.now())
         delivery_fence = mark_effect(tentative=True)
-        stack.db.execute("INSERT INTO contact_attempts(id,world_id,conversation_id,at,text,status) VALUES(?,?,?,?,?,'pending')",
-                         (token, stack.world_id, conversation, planner.clock.now().timestamp(), text))
+        with stack.db.write():
+            if commitment:
+                if expression_stamp(stack, conversation) != draft:
+                    return outcome.supersede("承诺或会话已变化")
+                promises.reserve(stack, commitment, token)
+                draft = expression_stamp(stack, conversation)
+            stack.db.execute("INSERT INTO contact_attempts(id,world_id,conversation_id,at,text,status) VALUES(?,?,?,?,?,'pending')",
+                             (token, stack.world_id, conversation, planner.clock.now().timestamp(), text))
         delivered: list[str] = []
 
         def preflight() -> bool:
@@ -728,6 +749,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         status = delivery.status
         with stack.db.write():
             stack.db.execute("UPDATE contact_attempts SET status=? WHERE id=?", (status, token))
+            if commitment:
+                promises.settle(stack, commitment, planner.clock.now(), token=token, status=status, resolution=resolution)
             if outcome.sent or status == "unknown":
                 stack.db.execute("UPDATE contact_chain SET last_sent=MAX(last_sent,?) WHERE world_id=? AND conversation_id=?",
                                  (planner.clock.now().timestamp(), stack.world_id, conversation))
@@ -738,6 +761,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             extra = {"contact_form": interaction["form"], "expects_reply": expects_reply} if interaction else {}
             stack.record_message(conversation, "assistant", outcome.text, is_proactive=True,
                                   meta={"source": "contact_chain", **extra, "attempt": token, "partial": not complete, **delivered_metadata(delivery.metadata(), reply)})
+            if delivered:
+                promises.capture(stack, conversation, "\n".join(delivered), planner.clock.now(), "contact:" + token)
             if complete:
                 if quiet_action and scene_is_current():
                     from app.companion.encounter import notice

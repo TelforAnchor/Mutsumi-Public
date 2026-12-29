@@ -508,6 +508,10 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
             return
         data = outcome.get("data") if outcome["ok"] else outcome["code"]
         photo = {}
+        if name == "research_web" and isinstance(data, dict) and data.get("reading_id"):
+            photo["reading_id"] = data["reading_id"]
+        if name == "manage_day" and isinstance(data, dict) and data.get("kind") == "thought":
+            photo["thought_id"] = data.get("id")
         if name == "take_photo":
             if outcome["ok"]:
                 data = dict(data)

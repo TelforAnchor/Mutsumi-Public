@@ -3,7 +3,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from app.companion.state import ROOM_MOVE, _binding, _closed, contact_scene, snapshot, update
+from app.companion.state import ROOM_MOVE, home_arrival, _binding, _closed, contact_scene, snapshot, update
 from app.core.rest import signal
 from app.life.locations import area
 from app.llm.output import _extract_json_object
@@ -15,7 +15,7 @@ MOVES = {
     "near": r"(?:我)?(?:坐到|坐在|走到)(?:你|她)(?:的)?(?:身边|旁边|身旁)(?:了)?",
     "away": r"(?:我)?(?:暂时离开|去了?厨房拿(?:点)?东西|走出房间)",
     "back": r"(?:我)?(?:回到(?:你|她)(?:的)?(?:身边|旁边|身旁)|回到房间)",
-    "leave": r"我(?:先)?(?:回家了|回自己家了|回去了|走了|离开了)",
+    "leave": r"我(?:先)?(?:回自己家了|回去了|走了|离开了)",
 }
 
 
@@ -35,7 +35,8 @@ def move(stack, role, conversation, command, source):
     current = contact_scene(role, conversation) == "together"
     if command == "leave":
         changes = _closed(state, now, "user_departure")
-        changes.update(web_override=None, proximity="", user_position={})
+        changes.update(web_override=None, proximity="", user_position=dict(
+            location="", at=now.isoformat(), conversation=conversation, source=source))
         result = "已经分开。"
     elif command == "visit" and not current:
         if not place or area(place) == "transit":
@@ -53,7 +54,7 @@ def move(stack, role, conversation, command, source):
             result = f"你到了{place}。" + ("她还在睡。" if role.availability == "sleeping" else "")
     elif current:
         position = {"away": "暂时离开视野", "back": "同一房间", "near": "身旁"}.get(command, "同一房间")
-        changes = dict(proximity=position)
+        changes = dict(proximity=position, scene_note="")
         result = "当前位置 · " + position
     else:
         return "你们还没有碰面。"
@@ -64,10 +65,14 @@ def move(stack, role, conversation, command, source):
     return result
 
 
-def visible(role, conversation):
+def _in_sight(role):
     proximity = role.scene.get("proximity") or ""
-    return (contact_scene(role,conversation)=="together" and proximity!="暂时离开视野"
-            and "不同室" not in proximity and "尚未确认是否同室" not in proximity)
+    return (proximity not in ("暂时离开视野", "共同住所") and "不同室" not in proximity
+            and "尚未确认是否同室" not in proximity)
+
+
+def visible(role, conversation):
+    return contact_scene(role, conversation) == "together" and _in_sight(role)
 
 
 def _visit(role):
@@ -104,7 +109,7 @@ def expression(role):
 
 
 def outward(stack, role):
-    if role.scene.get("presence") != "together" or role.scene.get("proximity") == "暂时离开视野":
+    if role.scene.get("presence") != "together" or not _in_sight(role):
         return ""
     if role.availability == "sleeping":
         return "她还在睡。"
@@ -118,7 +123,8 @@ def outward(stack, role):
 
 def actor_context(stack, role, conv):
     if not visible(role, conv):
-        return ""
+        return ("同一地点但未确认能互相看见。不替他描写神态，不隔房触碰。"
+                if contact_scene(role, conv) == "together" else "")
     focus = attention(stack, role)
     base = ("同处。只对感知到的事情作反应。能注意细微变化，未必猜中原因，行动有时慢半拍。"
             "只用现场已有的物品。可以只看一眼，不必解释关心或每次停顿。点头、接过等可以独立完成回应，只填 action，reply_bubbles 为空。"
@@ -145,6 +151,10 @@ async def receive(ctx, stack, conv, kind, text, source):
     role = stack.role_snapshot()
     if kind in POSITIONS:
         return Outcome(move(stack, role, conv, kind, source))
+    if kind == "action" and home_arrival(text):
+        from app.companion.state import user_evidence
+        saved = user_evidence(stack, role, text=text.strip(" （）()"), conversation=conv, source=source)
+        return Outcome(saved["scene_note"] if saved else "未确认到家，位置保持不变。")
     if kind == "action" and (op := movement(text)):
         return Outcome(move(stack, role, conv, op, source))
     if (kind == "action" and contact_scene(role, conv) == "together"

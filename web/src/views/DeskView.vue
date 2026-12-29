@@ -49,7 +49,8 @@ const open = r => ['active','draft'].includes(r.status)
 const items = computed(() => (data.value?.items || [])
   .filter(r => !search.value || [r.title, r.quote, kinds[r.kind], owners[r.owner]].join(' ').toLowerCase().includes(search.value.toLowerCase()))
   .filter(r => filter.value === 'all' ||
-  (filter.value === 'open' ? open(r) || r.check_clock : filter.value === 'phone' ? r.device || r.check_clock : r.kind === 'thought')))
+  (filter.value === 'open' ? open(r) || r.check_clock : filter.value === 'phone' ? r.device || r.check_clock :
+    filter.value === 'promises' ? r.promise : r.kind === 'thought' && !r.promise)))
 const date = s => s && new Date(s).toLocaleString('zh-CN', { hour12: false })
 const local = s => s && new Date(+new Date(s) - new Date(s).getTimezoneOffset()*60000).toISOString().slice(0,16)
 async function run(task, note = '') {
@@ -171,12 +172,20 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
           <button v-if="form.id" type="button" @click="form=blank()">放弃修改</button>
         </form>
         <p>使用本机时间。普通提醒等她醒来，叫起床会准时提醒。手机响铃需在 App 打开系统时钟并保存。修改或取消后，请核对旧闹钟。</p>
-        <nav><button v-for="(label,k) in {open:'当前',phone:'手机',thought:'念头',all:'全部'}" :key="k" :class="{primary:filter===k}" @click="filter=k">{{ label }}</button></nav>
+        <nav><button v-for="(label,k) in {open:'当前',promises:'已答应你的',thought:'她想做的',phone:'设备闹钟',all:'全部'}" :key="k" :class="{primary:filter===k}" @click="filter=k">{{ label }}</button></nav>
         <input v-model.trim="search" type="search" aria-label="搜索事务" placeholder="搜索标题、依据或类型" class="desk-query">
         <p v-if="!items.length">{{ search ? '当前分类没有匹配的事务。' : '这里还没有事项。' }}</p>
         <article v-for="r in items" :key="r.id">
           <strong>{{ r.title }}</strong>
           <p>{{ owners[r.owner] }} · {{ kinds[r.kind] }} · {{ r.settlement || states[r.status] }} {{ date(r.at) }} {{ repeats[r.repeat] }}</p>
+          <p v-if="r.promise">
+            已答应你的 · {{ {time:'到时再看',reading:'查阅后',phase:'当前活动变化后',return:'回来后'}[r.promise.event] }}
+            · {{ r.promise.receipt }}<br>
+            <small>{{ date(r.promise.start) }} 「{{ r.promise.words }}」 · 只唤醒睦，不设手机闹钟</small>
+          </p>
+          <small v-if="r.promise && open(r) && data.promiseEnabled === false">
+            跟进需要开启事务助手和主动联系，按当前投递条件执行。
+          </small>
           <small v-if="r.quote">依据 · {{ r.quote }}</small>
           <p v-if="r.sources?.length" class="source">
             原话来源

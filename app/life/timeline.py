@@ -262,9 +262,11 @@ def capture(stack, at, *, schedule=None, settings=None, persist=False, resolved=
             room = room or scene["co_location"]
             state = replace(state,location=slot.location)
             scene["co_location"] = state.location
-        if room and area(room)=="home" and not same_place(room,state.location):
+        if (room and area(room)=="home" and not same_place(room,state.location)
+                and scene.get("proximity") != "暂时离开视野"):
             scene["proximity"]="同一住所，可能不同室。不可直接看见对方，用户最后在"+room
-        elif (not user and (scene.get("binding") or {}).get("started_at","")[:10] < now.date().isoformat()):
+        elif (not scene.get("locked") and (user.get("at") or (scene.get("binding") or {}).get("started_at",""))[:10] < now.date().isoformat()
+              and scene.get("proximity") != "暂时离开视野"):
             scene["proximity"]="共同住所" if scene.get("shared_home") else "上次同处，隔夜后尚未确认是否同室"
     slot = replace(slot, activity=state.activity, location=state.location, is_free=state.is_free)
     scene = {k: v for k, v in scene.items() if k not in {"history", "scene_quote", "daily_plan", "activity", "activity_location", "phase_key"}}
