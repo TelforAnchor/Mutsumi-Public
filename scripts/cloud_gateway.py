@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.admin.audit_api import Change, _snapshot  # noqa: E402
 from app.admin.clients_api import (  # noqa: E402
     DocumentIn,
     Input,
@@ -554,6 +555,18 @@ def create_gateway_app(runtime: GatewayRuntime) -> FastAPI:
         _browser_origin(request)
         if urlsplit("//" + request.headers.get("host", "")).hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise HTTPException(403, "请从本机界面操作")
+
+    # The desktop console keeps private acceptance evidence on this PC.
+    # Neither reads nor writes may fall through to the cloud proxy.
+    @app.get("/api/system/audit")
+    def local_audit(request: Request, response: Response):
+        local_only(request)
+        return {**_snapshot(runtime, response), "local": True}
+
+    @app.put("/api/system/audit")
+    def update_local_audit(request: Request, response: Response, change: Change):
+        local_only(request)
+        return {**_snapshot(runtime, response, change), "local": True}
 
     @app.get("/api/desktop/continuity")
     async def continuity(request: Request):

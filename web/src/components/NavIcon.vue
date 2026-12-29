@@ -29,6 +29,7 @@ const paths = {
   config: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
   models: 'M12 2 2 7l10 5 10-5zM2 7v10l10 5 10-5V7M12 12v10',
   qq: 'M3 8h18l-5-5M21 16H3l5 5',
+  audit: 'M9 5H4v16h16V5h-5M9 3h6v4H9zM8 14l3 3 5-6',
   monitor: 'M2 12h5l3-9 4 18 3-9h5',
   logs: 'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',
   backups: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',

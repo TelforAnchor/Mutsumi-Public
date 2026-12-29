@@ -75,6 +75,10 @@ async function request(path, { method = 'GET', body, query, blob = false, signal
 const q = (params) => ({ query: params })
 
 export const api = {
+  requirements: {
+    read: () => request('/api/system/audit'),
+    save: body => request('/api/system/audit', { method: 'PUT', body }),
+  },
   desk: {
     calendar: month => request('/api/desk/calendar?month=' + encodeURIComponent(month)),
     mark: body => request('/api/desk/calendar', { method: 'PUT', body }),

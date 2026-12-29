@@ -83,6 +83,7 @@ onMounted(load)
     <div class="page-head">
       <h2>运行监测</h2>
       <n-space>
+        <n-button tag="a" href="#audit" size="small">需求自查</n-button>
         <n-select v-model:value="category" :options="categories" size="small" style="width: 160px" />
         <n-switch v-model:value="onlyIssues" size="small">
           <template #checked>只看待关注</template>

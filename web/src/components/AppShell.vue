@@ -5,6 +5,7 @@ import { configGroups, fieldMatches } from '../configIndex'
 import JournalView from '../views/JournalView.vue'
 import ImageGenView from '../views/ImageGenView.vue'
 import MomentsView from '../views/MomentsView.vue'
+import AuditView from '../views/AuditView.vue'
 import NavIcon from './NavIcon.vue'
 import { store, saveToken, setWorkspaceMode } from '../store'
 import { api } from '../api'
@@ -68,6 +69,7 @@ const VIEWS = {
   recall: { label: '记忆检索', comp: RecallView },
   models: { label: '模型详情', comp: ModelsView },
   backups: { label: '备份与迁移', comp: BackupsView },
+  audit: { label: '需求自查', comp: AuditView },
   monitor: { label: '运行监测', comp: MonitorView },
   logs: { label: '数据透视日志', comp: LogsView },
   life: { label: '生活与底线', comp: LifeView },
@@ -84,7 +86,7 @@ const modes = [
 ]
 const ops = computed(() => store.workspaceMode === 'ops')
 const memoryPages = ['packets', 'pinned', 'episode_library', 'facts', 'profile', 'nouns', 'recall']
-const systemPages = ['config', 'models', 'qq', 'monitor', 'logs', 'backups', 'setup']
+const systemPages = ['config', 'models', 'qq', 'monitor', 'audit', 'logs', 'backups', 'setup']
 const clusters = [
   { label: '记忆中心', items: memoryPages },
   { label: '日程与生活', items: ['life', 'life_templates', 'plans', 'main-arcs'] },
@@ -155,7 +157,7 @@ const catalog = ref([])
 const searchBusy = ref(false)
 const searchError = ref('')
 const selectedResult = ref(0)
-const aliases = { life: '个人兴趣 进展 长期兴趣', desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', proactive: '主动联系 近况与关心 心情 低落 私下回想 解除等待 安静' }
+const aliases = { life: '个人兴趣 进展 长期兴趣', desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', audit: '核对台 需求验收 自查程序 审计 回填 复测', proactive: '主动联系 近况与关心 心情 低落 私下回想 解除等待 安静' }
 const results = computed(() => {
   const q = searchText.value.trim().toLowerCase()
   const pages = GROUPS.flatMap(group => group.items

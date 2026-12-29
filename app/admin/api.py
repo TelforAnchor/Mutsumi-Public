@@ -75,6 +75,7 @@ Ctx = Annotated[AppContext, Depends(require_admin)]
 
 
 def register_admin_routes(app: FastAPI) -> None:
+    from app.admin.audit_api import router as audit_router
     from app.admin.feedback_api import router as feedback_router
     from app.admin.image_gen_api import router as image_gen_router
     from app.admin.main_arcs_api import router as main_arcs_router
@@ -89,6 +90,7 @@ def register_admin_routes(app: FastAPI) -> None:
     app.include_router(moments_router)
     app.include_router(main_arcs_router)
     app.include_router(feedback_router)
+    app.include_router(audit_router)
 
 
 @router.get("/status")
