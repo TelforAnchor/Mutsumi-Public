@@ -3,13 +3,17 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import test_phase3_director_autonomy
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_phase3_director_autonomy import DAY, add_event, response, rig  # noqa: F401
+from test_phase3_director_autonomy import DAY, add_event, response
+
 from app.admin import desk_api
 from app.admin.api import get_context
 from app.companion import autonomy, desk, initiative, learning, rhythm, runtime, web_research
 from app.life.plans import mark_reminder_sent, wake_allowed
+
+rig = test_phase3_director_autonomy.rig
 
 
 def enable(rig):

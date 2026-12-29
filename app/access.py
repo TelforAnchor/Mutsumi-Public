@@ -9,11 +9,11 @@
 
 from __future__ import annotations
 
-from app.companion import rhythm
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from app.companion import rhythm
 from app.config import Settings
 from app.core.logging import get_logger, perspective
 from app.memory.contacts import Contact, ContactStore, QuotaService

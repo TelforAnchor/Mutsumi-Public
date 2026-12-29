@@ -1,6 +1,6 @@
 """Synthetic local-clock and delivery regressions."""
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace as N
 from zoneinfo import ZoneInfo
 
@@ -86,7 +86,7 @@ def test_local_clock_and_relative_time_across_midnight():
             "shared": {"duty": {"event": "出门", "at": (AT + timedelta(minutes=77)).isoformat()}},
         },
     )
-    data = facts(CLOCK, AT.astimezone(timezone.utc), role=role, since=AT.timestamp() - 1200)
+    data = facts(CLOCK, AT.astimezone(UTC), role=role, since=AT.timestamp() - 1200)
     assert data["at"] == AT.isoformat()
     assert (
         data["toBed"],

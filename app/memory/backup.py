@@ -9,7 +9,7 @@
     人类可读、带 revision 与 sha256，格式对齐桌宠 2.0 的 mirror-manifest，
     将来与桌宠双端同步时直接复用同一套版本协议。
 
-保留策略：最近 N 份 + 每日 1 份（保留 30 天）+ 每周 1 份（保留 1 年）。
+保留策略由 KEEP_RECENT、KEEP_DAILY_DAYS 和 KEEP_WEEKLY_DAYS 控制。
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from pathlib import Path
 from app.core.logging import get_logger, perspective
 from app.memory.db import Database
 from app.memory.profile import ProfileStore
-from app.memory.recovery import copy_atomically, save_files, stage_files, validate_database
+from app.memory.recovery import bundle_status, copy_atomically, save_files, stage_files, validate_database
 from app.memory.state import StateStore
 from app.memory.store import MemoryStore
 
@@ -70,6 +70,15 @@ class BackupEntry:
     createdAt: str
     kind: str  # db / mirror
     completeBundle: bool = False
+    bundleStatus: str = "database_only"
+
+
+class RestoreRollbackError(RuntimeError):
+    """The launcher must stop until the operator verifies the live files."""
+
+    def __init__(self, safety: Path | None):
+        self.safety_name = safety.name if safety else None
+        super().__init__(f"自动回滚失败，已停止自动重启，请核对当前库和配套文件。安全快照 {self.safety_name or '未创建'}")
 
 
 class BackupManager:
@@ -119,7 +128,8 @@ class BackupManager:
             if not target.exists():
                 for suffix in (".files.zip", ".manifest.json"):
                     Path(str(target) + suffix).unlink(missing_ok=True)
-        self.prune()
+        if reason != "pre-restore":  # Keep the selected snapshot throughout recovery.
+            self.prune()
         log.info("备份完成: %s (%.1f KB)", target.name, target.stat().st_size / 1024)
         return target
 
@@ -132,6 +142,7 @@ class BackupManager:
                     or not path.name.endswith((".db.gz", ".db", ".json"))):
                 continue
             stat = path.stat()
+            bundle = "mirror" if path.name.endswith(".json") else bundle_status(path)
             entries.append(
                 BackupEntry(
                     path=str(path),
@@ -139,7 +150,7 @@ class BackupManager:
                     sizeBytes=stat.st_size + sum(p.stat().st_size for p in (Path(str(path) + ".files.zip"), Path(str(path) + ".manifest.json")) if p.exists()),
                     createdAt=datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
                     kind="mirror" if path.name.endswith(".json") else "db",
-                    completeBundle=Path(str(path) + ".manifest.json").exists(),
+                    completeBundle=bundle == "complete", bundleStatus=bundle,
                 )
             )
         return entries
@@ -211,7 +222,8 @@ class BackupManager:
                 log.debug("删除旧备份失败: %s", path, exc_info=True)
         return removed
 
-    def restore(self, backup_path: Path, *, safety_backup: bool = True) -> Path:
+    def restore(self, backup_path: Path, *, safety_backup: bool = True, merge_inputs: bool = False,
+                expected_bundle: str | None = None) -> Path:
         """从备份恢复。恢复前先给当前库留一份，避免"恢复错了就没了"。
 
         **先校验再动手**：备份目录里除了 `.db.gz` 还有人类可读的 `.json` 镜像，
@@ -223,63 +235,70 @@ class BackupManager:
         if not backup_path.exists():
             raise FileNotFoundError(backup_path)
 
-        live = self.db.path
-        staging = live.with_name(live.name + ".restore")
-        try:
-            if backup_path.suffix == ".gz":
-                with gzip.open(backup_path, "rb") as src, staging.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1 << 20)
-            else:
-                shutil.copy2(backup_path, staging)
-            with staging.open("rb") as handle:
-                header = handle.read(16)
-            if header != b"SQLite format 3\x00":
-                raise ValueError(f"不是有效的数据库备份：{backup_path.name}")
-            self._validate_restore(staging)
-        except Exception:
-            staging.unlink(missing_ok=True)
-            raise
+        if expected_bundle is not None and bundle_status(backup_path) != expected_bundle:
+            raise ValueError("备份配套文件已变化，请重新确认恢复范围")
+        with tempfile.TemporaryDirectory(prefix="restore-", dir=self.db.path.parent) as temp:
+            return self._restore_staged(backup_path, Path(temp), safety_backup, merge_inputs, expected_bundle)
 
-        # 调用方必须先排空业务。项目启动器在 uvicorn 完整退出之后调用此方法。
-        safety: Path | None = None
+    def _restore_staged(self, backup_path: Path, work: Path, safety_backup: bool, merge_inputs: bool,
+                        expected_bundle: str | None) -> Path:
+        live = self.db.path
+        staging = work / (live.name + ".restore")
+        if backup_path.suffix == ".gz":
+            with gzip.open(backup_path, "rb") as src, staging.open("wb") as dst:
+                shutil.copyfileobj(src, dst, length=1 << 20)
+        else:
+            shutil.copy2(backup_path, staging)
+        with staging.open("rb") as handle:
+            header = handle.read(16)
+        if header != b"SQLite format 3\x00":
+            raise ValueError(f"不是有效的数据库备份：{backup_path.name}")
+        self._validate_restore(staging)
+        if merge_inputs:
+            from app.memory.restore_inputs import preserve_inputs
+
+            preserve_inputs(self.db, staging)
+            self._validate_restore(staging)
+
+        moves = stage_files(self.data_dir, backup_path, work / "new", expected_bundle=expected_bundle)
+        safety = self.backup(reason="pre-restore") if safety_backup else None
+        rollback = work / "rollback.db"
+        self.db.backup_to(rollback)
+        undo = []
+        for index, (_, target) in enumerate(moves):
+            saved = work / f"old-{index}"
+            if target.exists():
+                shutil.copy2(target, saved)
+            undo.append((saved, target))
+        self.db.close()
         try:
-            with tempfile.TemporaryDirectory(prefix="restore-", dir=self.data_dir) as temp:
-                work = Path(temp)
-                moves = stage_files(self.data_dir, backup_path, work / "new")
-                if safety_backup:
-                    safety = self.backup(reason="pre-restore")
-                rollback = work / "rollback.db"
-                self.db.backup_to(rollback)
-                undo = []
-                for index, (_, target) in enumerate(moves):
-                    saved = work / f"old-{index}"
-                    if target.exists():
-                        shutil.copy2(target, saved)
-                    undo.append((saved, target))
-                self.db.close()
+            for source, target in moves:
+                copy_atomically(source, target)
+            os.replace(staging, live)
+            for suffix in ("-wal", "-shm"):
+                Path(str(live) + suffix).unlink(missing_ok=True)
+            self.db.reopen()
+        except Exception:
+            self.db.close()
+            errors = []
+            try:
+                copy_atomically(rollback, live)
+                for suffix in ("-wal", "-shm"):
+                    Path(str(live) + suffix).unlink(missing_ok=True)
+                self.db.reopen()
+            except Exception as exc:
+                errors.append(exc)
+            for saved, target in undo:
                 try:
-                    for source, target in moves:
-                        copy_atomically(source, target)
-                    os.replace(staging, live)
-                    for suffix in ("-wal", "-shm"):
-                        Path(str(live) + suffix).unlink(missing_ok=True)
-                    self.db.reopen()
-                except Exception:
-                    self.db.close()
-                    for saved, target in undo:
-                        if saved.exists():
-                            copy_atomically(saved, target)
-                        else:
-                            target.unlink(missing_ok=True)
-                    copy_atomically(rollback, live)
-                    for suffix in ("-wal", "-shm"):
-                        Path(str(live) + suffix).unlink(missing_ok=True)
-                    self.db.reopen()
-                    raise
-                finally:
-                    staging.unlink(missing_ok=True)
-        finally:
-            staging.unlink(missing_ok=True)
+                    if saved.exists():
+                        copy_atomically(saved, target)
+                    else:
+                        target.unlink(missing_ok=True)
+                except Exception as exc:
+                    errors.append(exc)
+            if errors:
+                raise RestoreRollbackError(safety) from errors[0]
+            raise
 
         log.warning("已从 %s 恢复。安全备份: %s。", backup_path.name, safety)
         return safety or live
@@ -296,8 +315,9 @@ class BackupManager:
             with gzip.open(backup_path, "rb") as source, (stage / "snapshot.db").open("wb") as target:
                 shutil.copyfileobj(source, target)
             self._validate_restore(stage / "snapshot.db")
-            files = stage_files(self.data_dir, backup_path, stage / "files")
-            return {"files": len(files), "includesColdArchive": Path(str(backup_path) + ".manifest.json").exists()}
+            scope = bundle_status(backup_path)
+            files = stage_files(self.data_dir, backup_path, stage / "files", expected_bundle=scope)
+            return {"files": len(files), "includesColdArchive": scope == "complete"}
 
     # ================================================================== 镜像
     def export_mirror(self, *, name: str = "mutsumi-mirror") -> tuple[Path, Path]:

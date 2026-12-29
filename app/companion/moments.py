@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from app.companion import rhythm
 import asyncio
 import hashlib
 import json
@@ -12,6 +11,7 @@ from collections.abc import Callable, Coroutine, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
+from app.companion import rhythm
 from app.companion.learning import _next_window
 from app.companion.reading_records import AUTONOMOUS_FILTER, normalize_reading_record
 from app.companion.webpage_snapshot import render_reading_snapshot
@@ -582,9 +582,8 @@ class MomentsService:
         return self.ensure_plan(now)
 
     async def _ask(self, instruction: str, facts: dict, *, timeout: float, max_tokens: int) -> dict:
-        from app.life.world_ledger import render_world_ledger
-
         from app.core.time_awareness import guidance
+        from app.life.world_ledger import render_world_ledger
         # Public captions have their own bounded source material. Keep private context for reactions.
         facts = {**facts, "clock": guidance(self.clock, self.clock.now())}
         reviewer = "caption_parts" in facts

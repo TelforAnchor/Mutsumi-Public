@@ -207,6 +207,17 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
         </article>
       </section>
       <aside>
+        <section v-if="tab === 'tasks' && data.deliveryChecks?.length">
+          <h3>提醒送达待核对</h3>
+          <p>这些提醒不会自动补发。核对后不影响后续周期。</p>
+          <article v-for="check in data.deliveryChecks" :key="check.id">
+            <strong>{{ check.text }}</strong>
+            <p>{{ date(check.attempted) }} · {{ check.status === 'partial' ? '部分送达' : '送达结果未知' }}</p>
+            <p v-if="check.delivered.length">已确认送达的内容</p>
+            <p v-for="(part, index) in check.delivered" :key="index">{{ part }}</p>
+            <button :disabled="busy" @click="run(() => api.desk.acknowledgeDelivery(check.id))">我已核对</button>
+          </article>
+        </section>
         <section v-show="tab === 'tasks'">
           <h3>被打断的问题</h3>
           <p>只保留明确的问题。中断十分钟后可在合适时接上，十二小时后放下。</p>

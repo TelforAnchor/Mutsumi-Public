@@ -514,8 +514,7 @@ async function openConsole() {
             </n-button>
           </n-space>
         </n-card>
-
-      </template>
+</template>
       <n-card size="small">
         <template #header><NavIcon name="moon" />夜间留言</template>
         <n-space vertical size="small">

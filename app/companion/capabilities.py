@@ -8,10 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.life.semantic_review import Review
-
-
 from app.companion.desk import Entry
+from app.life.semantic_review import Review
 
 
 class Arguments(BaseModel):

@@ -184,3 +184,60 @@ def test_weak_repetition_does_not_outvote_explicit(profile):
     assert [r.text for r in profile.claims(status="confirmed")] == ["他住在苏州"]
     profile.upsert_claim(**f, text="他住在杭州", evidence_kind="explicit")
     assert [r.text for r in profile.claims(status="confirmed")] == ["他住在杭州"]
+
+
+@pytest.mark.parametrize("clarification", [
+    "我取消了车票。刚才这句话是他发过来的例句，我本人仍按原计划出发。",
+    "下面是朋友的原话。\n我取消了车票。",
+    "我取消了车票。更正，票还在手里。",
+])
+async def test_long_reported_correction_never_embeds_a_standalone_claim(store, profile, state, clarification):
+    text = "甲" * 241 + "。" + clarification
+    add(store, text)
+    models = Models()
+    models.reply = {"decision": "uncertain"}
+    w = worker(store, profile, state, models)
+    embedded = []
+
+    async def capture(texts):
+        embedded.extend(texts)
+        return [[.1, .9] for _ in texts]
+
+    w.embedder = capture
+    report = await w.consolidate_pending(force=True)
+    assert report.ok, report.error
+    row = store.db.query_one("SELECT * FROM episodes WHERE id=?", (report.episode_id,))
+    review = json.loads(store.db.scalar("SELECT detail FROM summary_reviews WHERE episode_id=?", (report.episode_id,)))
+    assert review["held"] and review["coverage"]["incomplete"]
+    assert "请查原始对话" in row["summary"] and "取消了车票" not in row["summary"]
+    assert embedded and all("取消了车票" not in value for value in embedded)
+    assert not profile.claims() and not store.db.scalar("SELECT count(*) FROM facts")
+    assert verify_raw_archive(store.db.path.parent, row["raw_archive_ref"])[0]["content"] == text
+
+
+def test_long_standalone_correction_records_exact_source_span():
+    from app.memory.store import StoredMessage
+    from app.memory.summary_review import evidence_only
+
+    text = " " + "甲" * 245 + "。  取消晚餐，看展照旧。 "
+    info = {"evidence": [{"id": 7}]}
+    result = evidence_only([StoredMessage(7, "user", text, "", "", 0)], info)
+    span, = info["coverage"]["fragments"]
+    assert span["id"] == 7 and text[span["start"]:span["end"]] == "取消晚餐，看展照旧。"
+    assert "节选" in result and "取消晚餐，看展照旧。" in result
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_long_excerpt_checks_neighboring_turn_even_if_not_selected(before):
+    from app.memory.store import StoredMessage
+    from app.memory.summary_review import evidence_only
+
+    statement = "甲" * 245 + "。我取消了车票。"
+    context = "这是他发来的例句。"
+    texts = [context, "嗯。", statement] if before else [statement, "嗯。", context]
+    batch = [StoredMessage(i, "assistant" if i == 2 else "user", text, "", "", 0)
+             for i, text in enumerate(texts, 1)]
+    info = {"evidence": [{"id": 3 if before else 1}]}
+    result = evidence_only(batch, info)
+    assert "请查原始对话" in result and "取消了车票" not in result
+    assert info["coverage"]["incomplete"] and not info["coverage"]["fragments"]

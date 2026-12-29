@@ -16,7 +16,7 @@ from app.companion import learning
 from app.companion.reading_records import ARTICLE_FILTER, normalize_reading_record, reading_display_fields
 from app.core.logging import get_logger
 from app.life.facts import aware
-from app.life.time import local_time
+from app.life.reminder_delivery import PENDING
 from app.memory.stack import MemoryStack
 from app.proactive.topics import ACTIVITIES, hour_weight
 
@@ -77,6 +77,49 @@ class TriggerIn(BaseModel):
     send: bool = Field(default=False, description="true 会真的发出去；默认只预演")
 
 
+def _activity_report(ctx, stack, now, autonomy, chain):
+    """Join existing decision journals without advancing any scheduler or loading media."""
+    cfg, db = ctx.settings, stack.db
+    private = json.loads(db.get_meta(f"private-life:{stack.world_id}") or "{}")
+    share = json.loads(db.get_meta(f"event-share:{stack.world_id}") or "{}")
+    timeline = []
+    for group, state in (("联系", autonomy), ("自主生活", private), ("空间", share)):
+        for r in state.get("checks", []):
+            # Do not forward model input, queries, drafts or the full private state.
+            entry = {k: r[k] for k in ("at", "status", "action", "edge", "sent", "phase", "decision",
+                                       "execution", "reason", "options", "readingBlock", "count") if k in r}
+            entry["group"] = group
+            if r.get("read"):
+                entry["readId"] = r["read"].get("id")
+            timeline.append(entry)
+    timeline.sort(key=lambda r: r.get("at", ""), reverse=True)
+    today = now.date().isoformat()
+    daily = [r for r in timeline if r.get("at", "").startswith(today)]
+    options = json.loads(db.get_meta(f"visual44:{stack.world_id}:options") or "{}")
+    visuals = getattr(ctx, "visuals", None)
+    if visuals and isinstance(getattr(visuals, "options", None), dict):
+        options = visuals.options
+    scenes = []
+    if db.scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='scene_images'"):
+        scenes = [dict(r) for r in db.query("SELECT at,state,reason FROM scene_images ORDER BY rowid DESC LIMIT 8")]
+    manual = chain and chain.get("source") == "manual"
+    scheduled = {"手动联系": (chain or {}).get("next_at")} if manual else {
+        "暂留念头": autonomy.get("return_at"), "暂缓复看": autonomy.get("defer_until"),
+        "联系后再看": autonomy.get("contact_at") if chain and chain.get("next_at") == autonomy.get("contact_at") else None}
+    due = min(((at, name) for name, at in scheduled.items() if at), default=(None, "等新线索"))
+    return {
+        "timeline": timeline[:60], "scenes": scenes,
+        "next": due[0], "trigger": due[1], "privateReturn": private.get("return_at") or private.get("defer_until"),
+        "readingOffered": sum(bool({"read_full", "read_glance"}.intersection(r.get("options", []))) for r in daily),
+        "readingSelected": sum(r.get("action") in ("read_full", "read_glance") for r in daily),
+        "readingSaved": sum(bool(r.get("readId")) for r in daily),
+        "settings": {"阅读": cfg.schedule_reading_enabled and cfg.life_schedule_enabled,
+                     "空间动态": cfg.moments_enabled, "生图总开关": cfg.image_gen_enabled,
+                     "现场画面": bool(options.get("scene_enabled")), "动态配图": cfg.moments_auto_image,
+                     "首次上线问候": cfg.proactive_greet_daily, "睡前晚安": cfg.proactive_bedtime_daily},
+    }
+
+
 @router.get("/status")
 async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[str, Any]:
     """主动消息运行快照。
@@ -129,6 +172,16 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
                                   (active.world_id, today)),
     }
     chain = payload["chain"]
+    if payload["initiative"]["eventMode"]:
+        detail = _activity_report(context, active, context.clock.now(), autonomy, chain)
+        payload["activityReport"] = detail
+        if context.settings.resource_game_mode or context.settings.companion_watch_enabled:
+            detail["pause"] = "实时陪伴期间暂停独立阅读与动态选材"
+        elif context.clock.moment(context.clock.now()).is_sleeping:
+            detail["pause"] = "睡眠期间暂停自主活动"
+        elif stack and (role.availability not in {"free", "break"} or
+                        (role.phase or {}).get("journey") or (role.phase or {}).get("interrupted")):
+            detail["pause"] = "独立阅读与动态等待可用的空闲时段"
     if coordinator := getattr(context, "coordinator", None):
         payload["coordination"] = coordinator.status()
         payload["events"] = coordinator.events.status()
@@ -183,21 +236,23 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
             waiting = "等待后台检定"
         payload["contactWaiting"] = waiting
     scope = " AND r.conversation_id=?" if conversation_id else ""
-    now = local_time(now_at, context.settings.timezone).isoformat(timespec="seconds")
+    from app.life.plans import due_reminders, wake_allowed
+
+    sleeping = context.clock.moment(now_at).is_sleeping
+    due = {item.id for item in due_reminders(active.db, now=now_at, timezone=context.settings.timezone)} if sleeping else set()
     rows = active.db.query(
         "SELECT r.id,r.text,r.at,'pending' AS status FROM reminders r"
         " LEFT JOIN plans p ON p.id=r.plan_id AND p.world_id=r.world_id"
-        " WHERE r.world_id=? AND r.sent=0 AND r.cancelled_at=''"
+        f" WHERE r.world_id=? AND {PENDING}"
         " AND (r.plan_id IS NULL OR (p.status='active' AND p.check_enabled=1))"
         + scope + " ORDER BY r.at,r.id",
         (active.world_id, *((conversation_id,) if conversation_id else ())),
     )
-    from app.life.plans import wake_allowed
     payload["reminders"] = []
     for row in rows:
         wake = wake_allowed(active.db, row["id"])
         item = {**dict(row), "wake": wake}
-        if row["at"] <= now and not wake and context.clock.moment(now_at).is_sleeping:
+        if row["id"] in due and not wake:
             item["status"] = "after_sleep"
         payload["reminders"].append(item)
     from app.proactive.routines import snapshot as routine_status

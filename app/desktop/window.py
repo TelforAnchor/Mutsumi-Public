@@ -37,6 +37,7 @@ from app.desktop.assets import prepare_model
 from app.desktop.catalog import catalog, load, model_root, normalize
 from app.desktop.native_pass import NativePass
 from app.desktop.reaction_player import ReactionPlayer
+from app.desktop.sampling import ModelSampler
 from app.desktop.shape import silhouette
 
 _protocol = sys.stdout
@@ -87,6 +88,7 @@ class Pet(QOpenGLWidget):
         self._pointer_host = self._passthrough = None
         self._was_layered = False
         self.render_pass = None
+        self.sampler = None
         self.game_budget = self.fullscreen = False
         self.target_fps = config["fps"]
         self._check_placement = True
@@ -164,6 +166,7 @@ class Pet(QOpenGLWidget):
         try:
             live2d.glInit()
             self.render_pass = NativePass()
+            self.sampler = ModelSampler(self.context())
             self.driver = (GL.glGetString(GL.GL_RENDERER) or b'').decode('ascii', 'replace')
             self.context().aboutToBeDestroyed.connect(self.release_context)
         except Exception as exc:
@@ -187,6 +190,9 @@ class Pet(QOpenGLWidget):
         self.release_model()
         if self.render_pass:
             self.makeCurrent()
+            if self.sampler:
+                self.sampler.close()
+                self.sampler = None
             self.render_pass.close()
             self.render_pass = None
             self.doneCurrent()
@@ -225,7 +231,7 @@ class Pet(QOpenGLWidget):
             self.reactions.before_update(self.config["auto_react"])
             self.animation.update(point.x(), point.y(), self.width(), self.height(), self.config["follow_mouse"])
             self.reactions.after_update()
-            self.model.Draw()
+            self.sampler.draw(self.model)
             now = time.monotonic()
             sample = now >= self._next_mask
             if sample:

@@ -3,8 +3,9 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+import test_phase3_director_autonomy
 from fastapi import HTTPException
-from test_phase3_director_autonomy import DAY, rig  # noqa: F401
+from test_phase3_director_autonomy import DAY
 
 from app.admin import desk_api
 from app.companion import affairs, desk, initiative, runtime, state
@@ -12,6 +13,8 @@ from app.life.plan_lifecycle import reminder_is_pending
 from app.life.plans import add_plan, update_plan
 from app.memory import compiler
 from app.proactive.contact import expression_stamp
+
+rig = test_phase3_director_autonomy.rig
 
 
 def record(stack, text):

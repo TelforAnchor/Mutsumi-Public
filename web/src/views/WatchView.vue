@@ -27,6 +27,13 @@ const synthStatus = computed(() => {
   if (engine.value.ready) return '合成服务已就绪'
   return local.value ? '等待本机服务就绪' : '等待电脑状态'
 })
+function samples(values) {
+  const sorted = values.filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b)
+  if (!sorted.length) return '暂无样本'
+  const pct = p => (sorted[Math.ceil(sorted.length * p) - 1] / 1000).toFixed(2)
+  return sorted.length + ' 次 · 中位 ' + pct(.5) + ' 秒 · P95 ' + pct(.95) + ' 秒'
+}
+const recentSamples = computed(() => (live.value?.observations || []).filter(o => o.activity === config.value?.activity))
 const synthesisTimes = computed(() => {
   const last = synth.value.last || {}
   return Object.entries({ queueMs: '等电脑', startupMs: '启动', inferenceMs: '合成', bridgeMs: '传输等', elapsedMs: '总耗时' })
@@ -264,6 +271,14 @@ onUnmounted(() => {
         </div>
         <div class="row">
           <small class="muted">日常文字聊天不预热。视频陪伴按开关常驻，游戏期间关闭本地合成。</small>
+          <details>
+            <summary>实时性能 · 当前模式</summary>
+            <p>采集到画面 · {{ samples(recentSamples.map(o => o.capture_ms)) }}</p>
+            <p>含画面理解 · {{ samples(recentSamples.map(o => o.screen_ms)) }}</p>
+            <p>完整观察 · {{ samples(recentSamples.map(o => o.total_ms)) }}</p>
+            <p v-if="config.activity === 'video'">松开按键到开始播放 · {{ samples(engine.onsetSamples || []) }}</p>
+            <small>按最近有效样本统计。画面耗时含远程传输，游戏帧率需另测。</small>
+          </details>
           <details v-if="synthesisTimes">
             <summary>{{ synth.last?.coldText ? '模型未加载，已保留文字' : '上次合成' }} · {{ synthesisTimes }}</summary>
             <p v-for="(item, i) in [...(synth.timings || [])].reverse()" :key="i" class="muted">

@@ -89,6 +89,7 @@ class TestInheritLogging:
 class TestNonQwenThinkingNormalization:
     async def test_glm_chat_clears_qwen_thinking_flags(self, tmp_path: Path) -> None:
         from unittest.mock import AsyncMock
+
         from app.llm.client import ChatResult
 
         settings = _settings(
@@ -111,6 +112,7 @@ class TestNonQwenThinkingNormalization:
 
     async def test_deepseek_director_uses_enable_thinking_without_budget(self, tmp_path: Path) -> None:
         from unittest.mock import AsyncMock
+
         from app.llm.client import ChatResult
 
         settings = _settings(
@@ -141,6 +143,7 @@ class TestNonQwenThinkingNormalization:
 class TestCompanionChatModelRouting:
     async def test_switches_chat_model_only_during_companion_or_game_mode(self, tmp_path: Path) -> None:
         from unittest.mock import AsyncMock
+
         from app.llm.client import ChatResult
 
         settings = _settings(

@@ -77,7 +77,9 @@ onUnmounted(() => { cancelBinding(); hide() })
       <NButton v-else size="small" @click="cancelBinding">请切换窗口 · {{ binding }} 秒 · 取消</NButton>
       <NButton v-if="capture.preview && !pinned" size="small"
         :disabled="loading || !!binding || !capture.screen || !!capture.warning"
-        @click="preview ? hide() : previewOnce()">{{ preview ? '关闭预览' : '仅本机预览' }}</NButton>
+        @click="preview ? hide() : previewOnce()">
+{{ preview ? '关闭预览' : '仅本机预览' }}
+</NButton>
       <NButton size="small" :disabled="loading || !!binding" @click="refreshStatus">刷新列表</NButton>
     </NSpace>
     <NText v-if="capture.warning" type="warning">{{ capture.warning }}。暂停采屏。</NText>

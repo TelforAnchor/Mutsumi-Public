@@ -625,8 +625,9 @@ class DialogPipeline:
             if res_updated:
                 turn.context_manifest["director"]["residence_updated"] = res_updated
             if getattr(plan, "journey_change", None):
-                from app.life import journey
                 from pydantic import ValidationError
+
+                from app.life import journey
                 try:
                     change = journey.Change.model_validate(plan.journey_change)
                     if (change.revision != turn.context_manifest.get("journey_revision")
@@ -669,31 +670,8 @@ class DialogPipeline:
         meta.update(scene=scene, presence=scene)
         return plan
 
-    async def _run_decision(
-        self,
-        message: IncomingMessage,
-        recipient: Recipient,
-        turn: Turn,
-        *,
-        stack: MemoryStack | None,
-        history: Any,
-        decision: Any | None = None,
-    ) -> None:
-        started = time.perf_counter()
-        if stack is not None:
-            try:
-                record_user_activity(
-                    stack.db, stack.world_id, message.conversation_id, message.text,
-                    now=self.clock.now(),
-                )
-                record_noun_mentions(stack.db, stack.world_id, message.text)
-            except Exception:  # noqa: BLE001 - 时间上下文失败不能阻断回复
-                log.debug("记录用户活动失败", exc_info=True)
-
-        limit = min(15, self.settings.history_turns) if self.settings.resource_game_mode else self.settings.history_turns
-        frame = build_frame(stack=stack, history=history, conversation_id=turn.conversation_id,
-                            receipts=message.receipt_ids, limit=limit,
-                            now=stack.role_snapshot().now if isinstance(stack, MemoryStack) else self.clock.now(), timezone=self.settings.timezone)
+    async def _recall_turn(self, turn, stack, message, decision, frame):
+        """Select one retrieval mode and retain its diagnostic and source references."""
         from app.companion.autonomy import recent_associations
         from app.companion.recollection import recollect, record_recollection
         from app.companion.runtime import available
@@ -721,6 +699,36 @@ class DialogPipeline:
         elif mode == "ondemand":
             frame.recall = {"mode": "ondemand", "refs": [], "elapsedMs": 0}
         turn.diagnostics["recall_ms"] = elapsed_ms(recall_start)
+        return mode, recalled
+
+    async def _run_decision(
+        self,
+        message: IncomingMessage,
+        recipient: Recipient,
+        turn: Turn,
+        *,
+        stack: MemoryStack | None,
+        history: Any,
+        decision: Any | None = None,
+    ) -> None:
+        started = time.perf_counter()
+        if stack is not None:
+            try:
+                record_user_activity(
+                    stack.db, stack.world_id, message.conversation_id, message.text,
+                    now=self.clock.now(),
+                )
+                record_noun_mentions(stack.db, stack.world_id, message.text)
+            except Exception:  # noqa: BLE001 - 时间上下文失败不能阻断回复
+                log.debug("记录用户活动失败", exc_info=True)
+
+        limit = min(15, self.settings.history_turns) if self.settings.resource_game_mode else self.settings.history_turns
+        frame = build_frame(stack=stack, history=history, conversation_id=turn.conversation_id,
+                            receipts=message.receipt_ids, limit=limit,
+                            now=stack.role_snapshot().now if isinstance(stack, MemoryStack) else self.clock.now(), timezone=self.settings.timezone)
+        from app.companion.runtime import available
+
+        mode, recalled = await self._recall_turn(turn, stack, message, decision, frame)
         quoted_hint = await self._quoted_block(stack, message)
         frame.add_watch(self.watch, message.companion_meta.get("source"))
         from app.life.timeline import decision_notes
@@ -772,8 +780,8 @@ class DialogPipeline:
                     turn.context_manifest["question_ids"] = [q["id"] for q in questions]
             from app.memory import habit_selection
             if turn.dual_mode == "active":
-                from app.life.journey import director_card
                 from app.companion import invitations
+                from app.life.journey import director_card
                 offers = invitations.recent(stack, turn.conversation_id, frame.now)
                 if offers:
                     card = {**(card or {}), "invitations": offers[:3]}
@@ -1078,8 +1086,8 @@ class DialogPipeline:
         sent = delivery.status == "confirmed"
         outgoing = "\n".join(delivery.delivered)
         if sent and isinstance(stack, MemoryStack):
-            from app.core.rest import signal
             from app.companion.encounter import notice, visible
+            from app.core.rest import signal
             live = stack.role_snapshot()
             if getattr(reply.state_update, "availability", "") == "sleeping":
                 signal(self.clock, "rest")
@@ -1210,6 +1218,7 @@ class DialogPipeline:
                 text,
                 wake=explicit_wakeup(message.text),
                 now=self.clock.now(),
+                timezone=self.settings.timezone,
             )
         except Exception:  # noqa: BLE001 - 记提醒失败不能影响回复
             log.debug("记录提醒失败", exc_info=True)
@@ -1819,9 +1828,8 @@ class DialogPipeline:
             else ""
         )
         if stack is not None:
-            from app.voice_policy import for_turn
-
             from app.companion.modes import video_voice
+            from app.voice_policy import for_turn
             preference = for_turn(stack, message)
             requested = preference.active_request(now or self.clock.now())
             allowed = self.tts is not None and bool(getattr(self.tts, 'enabled', False))

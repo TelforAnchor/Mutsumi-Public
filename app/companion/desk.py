@@ -1,15 +1,17 @@
 """One personal desk, with explicit user authority for all timed side effects."""
-from datetime import datetime, timedelta
 import hashlib
 import json
 import re
 import uuid
+from datetime import datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.companion import affairs
 from app.life.plans import add_reminder, denied_reminder, explicit_wakeup
+from app.life.reminder_delivery import PENDING, attempted_at
 
 DEVICE = {"alarm", "wake", "timer"}
 VOICE = {"reminder", "wake"}
@@ -104,10 +106,15 @@ def _advance(at, repeat, now):
     return at
 
 
+def _timezone(stack):
+    return getattr(getattr(stack, "settings", None), "timezone", "Asia/Shanghai")
+
+
 def _schedule(stack, t, conversation, now):
     if t["kind"] in VOICE and t["status"] == "active":
         t["reminder"] = add_reminder(stack.db, stack.world_id, conversation, datetime.fromisoformat(t["at"]),
-                                     t["title"], now=now, wake=t["punctual"])
+                                     t["title"], now=now, wake=t["punctual"],
+                                     timezone=_timezone(stack))
 
 
 def release_reminder(stack, rows, item, now):
@@ -130,8 +137,11 @@ def reconcile(stack, conversation, now):
         for t in rows:
             if t["status"] != "active" or not t["at"]:
                 continue
-            at = datetime.fromisoformat(t["at"])
+            # ISO offsets lose DST rules. Reattach the configured clock zone before advancing.
+            zone = ZoneInfo(t.get("timezone") or _timezone(stack))
+            at = datetime.fromisoformat(t["at"]).astimezone(zone)
             sent = False
+            attempted = None
             if t.get("reminder"):
                 r = stack.db.query_one("SELECT sent,cancelled_at FROM reminders WHERE id=? AND world_id=?",
                                        (t["reminder"], stack.world_id))
@@ -142,18 +152,26 @@ def reconcile(stack, conversation, now):
                     changed = True
                     continue
                 sent = bool(r["sent"])
+                if not sent:
+                    attempted = attempted_at(stack.db, t["reminder"])
             if at <= now and t["kind"] in DEVICE and t["repeat"] == "once" and t["device"] in ("pending","failed"):
                 t["device"] = "expired"
                 changed = True
-            if not sent and (t["kind"] in VOICE or at > now or t["kind"] not in DEVICE):
+            if not sent and not attempted and (t["kind"] in VOICE or at > now or t["kind"] not in DEVICE):
                 continue
-            later = _advance(at, t["repeat"], now)
+            cutoff = now
+            if attempted:
+                # A restart after yesterday's attempt can still deliver today's occurrence.
+                midnight = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
+                cutoff = max(at, attempted, midnight - timedelta(microseconds=1))
+            later = _advance(at, t["repeat"], cutoff)
             if later:
                 t.update(at=later.isoformat(), revision=t["revision"] + 1)
                 _schedule(stack, t, conversation, now)
             else:
                 t.update(status="done" if sent else "elapsed", updated=now.isoformat(),
-                         revision=t["revision"] + 1, settlement="已提醒" if sent else "已到时")
+                         revision=t["revision"] + 1,
+                         settlement="已提醒" if sent else "送达未确认" if attempted else "已到时")
             changed = True
         if changed:
             save(stack, rows)
@@ -197,9 +215,9 @@ def _authorize(v, text, old, settings):
         if re.search(r"也许|可能|假如|如果|比如|不一定|还没定|要不要|暂时不|取消|不用记", v.quote):
             raise ValueError("未确定的计划不自动记下")
         return
-    if v.kind == "reminder" and re.search("只提醒|不用闹钟|不要闹钟|只发消息", text) and not denied_reminder(text):
-        if re.search(ASK,v.quote) and v.repeat == "once":
-            return
+    if (v.kind == "reminder" and re.search("只提醒|不用闹钟|不要闹钟|只发消息", text)
+            and not denied_reminder(text) and re.search(ASK, v.quote) and v.repeat == "once"):
+        return
     if denied_reminder(text) or re.search(DENY, text):
         raise ValueError("有否定或假设，先确认")
     if old and old["kind"] == v.kind and v.action == "edit":
@@ -229,6 +247,10 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
         if not creating and (not old or old["status"] not in ("draft","active")
                              or (v.revision and old["revision"] != v.revision)):
             raise ValueError("事项已变化，请刷新后重试")
+        if not creating and old["status"] == "draft" and v.action not in ("edit", "activate", "cancel"):
+            raise ValueError("草稿只能编辑、启用或取消")
+        if v.action == "activate" and old["status"] != "draft":
+            raise ValueError("只能启用已核对的草稿")
         if not creating and not manual and not v.revision and (source or len([
                 t for t in rows if t["status"] == "active"]) > 1):
             raise ValueError("需要当前事项版本 revision，请先查看清单")
@@ -236,12 +258,18 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
             v = v.model_copy(update={"action":"draft"})
         if not manual:
             _authorize(v, text, old, stack.settings)
+        at = datetime.fromisoformat(v.at) if v.at and v.action not in ("done", "cancel") else None
+        if at and at.tzinfo is None:
+            raise ValueError("时间需要时区")
+        if at:
+            at = at.astimezone(ZoneInfo(_timezone(stack)))
         if creating:
             token = hashlib.sha256(json.dumps([source or text, v.kind, v.title, v.at, v.repeat, v.action],
                                                ensure_ascii=False).encode()).hexdigest()
+            canonical_at = at.isoformat() if at else ""
             for r in rows:
                 if (source and r["operation"] == token) or (r["status"] == "active" and
-                        (r["title"], r["kind"], r["at"], r["repeat"]) == (v.title, v.kind, v.at, v.repeat)):
+                        (r["title"], r["kind"], r["at"], r["repeat"]) == (v.title, v.kind, canonical_at, v.repeat)):
                     return r
         elif old.get("reminder"):
             release_reminder(stack, rows, old, now)
@@ -254,18 +282,14 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
             old.update(status="done" if v.action == "done" else "cancelled",
                        check_clock=warning, updated=now.isoformat(), revision=old["revision"]+1)
             if v.action == "done" and old["kind"] == "todo" and old["repeat"] != "once":
-                at = datetime.fromisoformat(old["at"])
+                at = datetime.fromisoformat(old["at"]).astimezone(ZoneInfo(old.get("timezone") or _timezone(stack)))
                 old.update(at=_advance(at, old["repeat"], max(at, now)).isoformat(), status="active")
             save(stack, rows)
             return old
         if not v.title.strip():
             raise ValueError("需要事项内容")
-        at = datetime.fromisoformat(v.at) if v.at else None
-        if at and at.tzinfo is None:
-            raise ValueError("时间需要时区")
-        if at:
-            at = at.astimezone(now.tzinfo)
-        if v.action != "draft":
+        draft = v.action == "draft" or (not creating and old["status"] == "draft" and v.action != "activate")
+        if not draft:
             if (v.kind in VOICE | DEVICE or v.repeat != "once") and (not at or at <= now):
                 raise ValueError("请明确未来时间")
             if v.kind == "timer" and (v.repeat != "once" or (at-now).total_seconds() > 86400):
@@ -278,21 +302,20 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
                    operation=token if creating else old["operation"], revision=1 if creating else old["revision"]+1,
                    title=v.title.strip(), owner=v.owner, kind=v.kind, repeat=v.repeat,
                    at=at.isoformat() if at else "", updated=now.isoformat(),
-                   device="pending" if v.kind in DEVICE and v.action != "draft" else "",
+                   device="pending" if v.kind in DEVICE and not draft else "",
                    check_clock=warning, quote=v.quote if not manual else (old or {}).get("quote",""),
                    punctual=v.kind == "wake" or (v.punctual if manual else explicit_wakeup(v.quote)),
-                   status="draft" if v.action == "draft" or (not creating and old["status"] == "draft"
-                              and v.action != "activate") else "active")
-        if row["status"] == "draft":
-            row["device"] = ""
+                   status="draft" if draft else "active")
+        if v.repeat != "once":
+            row["timezone"] = _timezone(stack)
         if old and not creating:
             row["links"] = old.get("links", [])
-            if any(not l.get("closed") and l["kind"] == "reminder" for l in row["links"]):
+            if any(not link.get("closed") and link["kind"] == "reminder" for link in row["links"]):
                 if not at or row["kind"] != "todo" or row["repeat"] != "once" or row["title"] != old["title"]:
                     raise ValueError("请先解除提醒关联")
                 if row["at"] != old["at"]:
                     affairs.sync_reminder(stack, rows, old, at, now)
-            if any(not l.get("closed") and l["kind"] == "plan" for l in row["links"]) and (
+            if any(not link.get("closed") and link["kind"] == "plan" for link in row["links"]) and (
                     row["kind"] != "todo" or row["repeat"] != "once" or row["title"] != old["title"]):
                 raise ValueError("先解除计划关联，再改成另一件事")
             if old["status"] == "active" and (row["at"], row["title"], row["kind"]) != (
@@ -314,8 +337,8 @@ def apply(stack, conversation, v, now, *, text="", source="", manual=False):
 def cancel_reminder(stack, conversation, reminder_id, now):
     """One cancellation, whether requested via the old reminder page or the agent tool."""
     with stack.db.write():
-        row = stack.db.query_one("SELECT id FROM reminders WHERE world_id=? AND conversation_id=? "
-                                 "AND id=? AND sent=0 AND cancelled_at=''",
+        row = stack.db.query_one("SELECT id FROM reminders r WHERE world_id=? AND conversation_id=? "
+                                 f"AND id=? AND {PENDING}",
                                  (stack.world_id, conversation, reminder_id))
         if not row:
             return False

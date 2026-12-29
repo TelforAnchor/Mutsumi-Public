@@ -43,14 +43,26 @@ async function runJob(name) {
   await load()
 }
 
+function restoreLabel(entry) {
+  if (entry.kind !== 'db' || !entry.name.endsWith('.db.gz')) return '仅导出'
+  if (entry.bundleStatus === 'incomplete') return '配套不全'
+  if (!overview.value?.canRestore) return '需离线恢复'
+  return ''
+}
+
 function restore(entry) {
+  if (restoreLabel(entry) || restoring.value) return
+  const databaseOnly = entry.bundleStatus === 'database_only'
+  const scope = databaseOnly
+    ? '这可能是旧版备份，或配套文件已丢失。仅恢复数据库，当前冷库和素材保持不变，旧记录的原文可能不可用。'
+    : '将恢复数据库及配套归档和素材。'
   dialog.warning({
     title: '恢复备份',
-    content: `恢复「${entry.name}」会回到该时间点。当前数据会先保存为完整安全备份，服务会自动重启。确认继续？`,
-    positiveText: '保存当前数据并恢复',
+    content: `恢复「${entry.name}」会回到该时间点。${scope}系统会先保存安全备份，再自动重启。确认继续？`,
+    positiveText: databaseOnly ? '确认仅恢复数据库' : '保存当前数据并恢复',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const result = await run(() => api.system.restore(entry.name))
+      const result = await run(() => api.system.restore(entry.name, databaseOnly))
       if (!result) return
       restoring.value = true
       message.info('正在安全停机和恢复，请等待服务重新连接。')
@@ -59,7 +71,7 @@ function restore(entry) {
         await new Promise((resolve) => setTimeout(resolve, 2000))
         try {
           const next = await api.system.backups()
-          if (next.lastRestore && new Date(next.lastRestore.at).getTime() >= requestedAt - 1000) {
+          if (next.lastRestore?.backup === entry.name && new Date(next.lastRestore.at).getTime() >= requestedAt - 1000) {
             overview.value = next
             restoring.value = false
             if (next.lastRestore.ok) message.success(next.lastRestore.message)
@@ -90,7 +102,8 @@ onMounted(load)
 
     <n-alert type="info" :bordered="false" style="margin-bottom: 16px">
       <b>完整备份</b>含数据库、聊天原文冷库和用户素材，配套 .files.zip 与 .manifest.json 必须一起保存。旧版备份只含数据库。保留最近
-      {{ overview?.policy?.keepRecent ?? 48 }} 份 + 每日 1 份 + 每周 1 份。<br />
+      {{ overview?.policy?.keepRecent ?? 3 }} 份。<br />
+      <template v-if="overview?.restoreHint">{{ overview.restoreHint }}<br /></template>
       <b>JSON 镜像</b>是人类可读的完整快照，带 revision 与 sha256，格式对齐小睦桌宠的
       mirror-manifest，将来双端同步直接复用。
     </n-alert>
@@ -135,19 +148,18 @@ onMounted(load)
         :row-key="(row) => row.path"
         :columns="[
           { title: '文件', key: 'name', ellipsis: { tooltip: true } },
-          { title: '类型', key: 'kind', width: 80 },
+          { title: '类型', key: 'kind', width: 100, render: row => ({
+            complete: '配套齐全', incomplete: '配套缺失', database_only: '仅数据库', mirror: 'JSON 镜像',
+          })[row.bundleStatus] || row.kind },
           { title: '大小', key: 'sizeBytes', width: 110, render: (row) => formatBytes(row.sizeBytes) },
           { title: '创建', key: 'createdAt', width: 170, render: (row) => formatTime(row.createdAt) },
           {
             title: '操作',
             key: 'actions',
-            width: 90,
-            render: (row) =>
-              // 只有数据库备份能恢复。JSON 镜像是给人看/搬家用的人类可读副本，
-              // 拿它覆盖数据库会把库弄坏（后端也会拒绝，这里是不给用户误点的机会）。
-              row.kind === 'db'
-                ? h(NButton, { size: 'tiny', quaternary: true, disabled: restoring, onClick: () => restore(row) }, { default: () => '恢复' })
-                : h(NText, { depth: 3 }, { default: () => '仅导出' }),
+            width: 110,
+            render: row => restoreLabel(row)
+              ? h(NText, { depth: 3 }, { default: () => restoreLabel(row) })
+              : h(NButton, { size: 'tiny', quaternary: true, disabled: restoring, onClick: () => restore(row) }, { default: () => '恢复' }),
           },
         ]"
       />

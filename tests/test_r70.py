@@ -9,7 +9,6 @@ import pytest
 from test_contact_chain import NOW, decision
 from test_contact_chain import rig as _fixture
 
-
 from app.admin.life_templates_api import SharedEdit, edit_shared
 from app.companion import state
 from app.life import appointments as a

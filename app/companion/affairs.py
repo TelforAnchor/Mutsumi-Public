@@ -2,7 +2,7 @@
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 
 from app.life.plan_lifecycle import normalized_title
 
@@ -117,8 +117,8 @@ def close_related(stack, item, now, reason):
 
 def proposals(stack, rows, now):
     """Preview only. Existing records never get merged based on a shared keyword."""
-    from app.proactive.contact import ensure_schema
     from app.memory.compiler import _topic
+    from app.proactive.contact import ensure_schema
 
     db, world = stack.db, stack.world_id
     ensure_schema(db)
@@ -132,13 +132,13 @@ def proposals(stack, rows, now):
     pool += [dict(kind="reminder", id=t["reminder"], label=t["title"], version=t["revision"], at=t["at"])
              for t in rows if t["status"] == "active" and t["kind"] == "reminder" and t["repeat"] == "once"
              and t.get("reminder") and datetime.fromisoformat(t["at"]) > now]
-    used = {(l["kind"], l["id"]) for item in rows for l in item.get("links", []) if not l.get("closed")}
+    used = {(relation["kind"], relation["id"]) for item in rows for relation in item.get("links", []) if not relation.get("closed")}
     result = {}
     for item in rows:
         if item["status"] != "active" or item["repeat"] != "once" or item["kind"] != "todo":
             continue
         topic = _topic(item["title"])
-        attached = {l["kind"] for l in item.get("links", []) if not l.get("closed")}
+        attached = {relation["kind"] for relation in item.get("links", []) if not relation.get("closed")}
         options = [p for p in pool if p["kind"] not in attached and (p["kind"], p["id"]) not in used
                    and (p["kind"] != "reminder" or item["at"])
                    and (same_quote(item["title"], p["label"]) or (topic and topic == _topic(p["label"])))]
@@ -157,7 +157,7 @@ def link(stack, uid, revision, kind, target, version, detach, now):
             raise ValueError("事项已变化，请刷新")
         links = item.setdefault("links", [])
         if detach:
-            old = next((l for l in links if l["kind"] == kind and l["id"] == target and not l.get("closed")), None)
+            old = next((relation for relation in links if relation["kind"] == kind and relation["id"] == target and not relation.get("closed")), None)
             if not old:
                 raise ValueError("关联已变化")
             links.remove(old)
@@ -166,7 +166,7 @@ def link(stack, uid, revision, kind, target, version, detach, now):
                            if p["kind"] == kind and p["id"] == target and p["version"] == version), None)
             if not choice:
                 raise ValueError("来源已变化，请刷新后核对")
-            if any(not l.get("closed") and l["kind"] == kind for l in links):
+            if any(not relation.get("closed") and relation["kind"] == kind for relation in links):
                 raise ValueError("同一待办每类只关联一条，请先核对现有来源")
             links.append(choice)
         item.update(revision=revision + 1, updated=now.isoformat())
@@ -198,7 +198,9 @@ def sync_reminder(stack, rows, item, new_at, now):
             target.update(status="cancelled", settlement="随待办取消提醒")
             link["closed"] = "随待办取消"
         else:
-            at = datetime.fromisoformat(target["at"]) + (new_at - datetime.fromisoformat(item["at"]))
+            # Preserve the lead across offset changes and store the new configured-zone offset.
+            lead = datetime.fromisoformat(item["at"]) - datetime.fromisoformat(target["at"])
+            at = (new_at.astimezone(UTC) - lead).astimezone(new_at.tzinfo)
             if at <= now:
                 raise ValueError("联动后的提醒时间已过，请先解除关联或另选时间")
             target["at"] = at.isoformat()
@@ -226,6 +228,7 @@ def settle_plans(stack, item, status, now):
 def plan_ended(db, world, plan_id, status, now):
     """Called from the plan transaction, including explicit chat updates and Web."""
     from types import SimpleNamespace
+
     from app.companion import desk
 
     stack = SimpleNamespace(db=db, world_id=world)

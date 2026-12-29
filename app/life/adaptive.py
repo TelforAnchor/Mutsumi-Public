@@ -200,8 +200,9 @@ def can_shift(role):
 
 def shift(stack, role, now, decision):
     """A voluntary activity can only use time still available here, never move the user."""
-    from app.companion.capabilities import LifeChange
     import re
+
+    from app.companion.capabilities import LifeChange
     from app.life.templates import plan_revision
 
     activity, minutes = decision.get("activity"), decision.get("minutes")

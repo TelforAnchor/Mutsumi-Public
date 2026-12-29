@@ -10,11 +10,13 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.core.logging import get_logger
+from app.life.facts import aware
 from app.life.plan_lifecycle import normalized_title, record_change, transition_time
+from app.life.reminder_delivery import PENDING
 from app.life.time import local_time
 from app.memory.db import Database
 
@@ -327,6 +329,13 @@ def wake_allowed(db, reminder_id):
     return db.get_meta(f"reminder:wake:{reminder_id}") == "1"
 
 
+def _reminder_times(moment: datetime, timezone: str) -> tuple[str, str]:
+    # Keep the legacy display format. The UTC instant also distinguishes repeated DST hours.
+    zoned = aware(moment, timezone)
+    return (zoned.replace(tzinfo=None).isoformat(timespec="seconds"),
+            zoned.astimezone(UTC).isoformat(timespec="seconds"))
+
+
 def add_reminder(
     db: Database,
     world_id: str,
@@ -337,51 +346,47 @@ def add_reminder(
     now: datetime | None = None,
     plan_id: int | None = None,
     wake: bool = False,
+    timezone: str = "Asia/Shanghai",
 ) -> int | None:
     cleaned = str(text or "").strip()[:200]
     if not cleaned:
         return None
-    if plan_id is not None and db.query_one(
-        "SELECT id FROM plans WHERE id=? AND world_id=? AND status='active' AND check_enabled=1",
-        (plan_id, world_id),
-    ) is None:
-        raise ValueError("关联计划不在当前分区或已结束")
-    local = at.astimezone().replace(tzinfo=None) if at.tzinfo is not None else at
-    existing = db.query_one(
-        "SELECT id FROM reminders WHERE world_id = ? AND conversation_id = ?"
-        " AND at = ? AND text = ? AND sent = 0 AND cancelled_at='' AND plan_id IS ?",
-        (world_id, conversation_id, local.isoformat(timespec="seconds"), cleaned, plan_id),
-    )
-    if existing is not None:
+    wall, instant = _reminder_times(at, timezone)
+    with db.write():
+        if plan_id is not None and db.query_one(
+            "SELECT id FROM plans WHERE id=? AND world_id=? AND status='active' AND check_enabled=1",
+            (plan_id, world_id),
+        ) is None:
+            raise ValueError("关联计划不在当前分区或已结束")
+        # Never reinterpret historical rows lacking a UTC marker. Compare their wall time.
+        rid = db.scalar(
+            "SELECT r.id FROM reminders r LEFT JOIN meta m ON m.key='reminder:utc:' || r.id"
+            " WHERE r.world_id=? AND r.conversation_id=? AND r.text=? AND r.sent=0"
+            " AND r.cancelled_at='' AND r.plan_id IS ? AND (m.value=? OR (m.value IS NULL AND r.at=?))",
+            (world_id, conversation_id, cleaned, plan_id, instant, wall),
+        )
+        if rid is None:
+            rid = db.execute(
+                "INSERT INTO reminders(world_id, conversation_id, at, text, sent, created_at,plan_id)"
+                " VALUES(?,?,?,?,0,?,?)",
+                (world_id, conversation_id, wall, cleaned, local_time(now, timezone).isoformat(timespec="seconds"), plan_id),
+            ).lastrowid
+            db.set_meta(f"reminder:utc:{rid}", instant)
         if wake:
-            db.set_meta(f"reminder:wake:{existing['id']}", "1")
-        return int(existing["id"])
-    # 统一存本地墙钟（无时区），和 messages/state 里的时间戳一致
-    local = at.astimezone().replace(tzinfo=None) if at.tzinfo is not None else at
-    cursor = db.execute(
-        "INSERT INTO reminders(world_id, conversation_id, at, text, sent, created_at,plan_id)"
-        " VALUES(?,?,?,?,0,?,?)",
-        (
-            world_id,
-            conversation_id,
-            local.isoformat(timespec="seconds"),
-            cleaned,
-            (now or datetime.now()).isoformat(timespec="seconds"),
-            plan_id,
-        ),
-    )
-    if wake:
-        db.set_meta(f"reminder:wake:{cursor.lastrowid}", "1")
-    return int(cursor.lastrowid or 0)
+            db.set_meta(f"reminder:wake:{rid}", "1")
+        return int(rid)
 
 
-def due_reminders(db: Database, *, now: datetime | None = None, owner: tuple[str, str] | None = None) -> list[Reminder]:
+def due_reminders(db: Database, *, now: datetime | None = None, owner: tuple[str, str] | None = None,
+                  timezone: str = "Asia/Shanghai") -> list[Reminder]:
     scope = " AND r.world_id=? AND r.conversation_id=?" if owner else ""
+    wall, instant = _reminder_times(now or datetime.now(UTC), timezone)
     rows = db.query(
         "SELECT r.* FROM reminders r LEFT JOIN plans p ON p.id=r.plan_id AND p.world_id=r.world_id"
-        " WHERE r.sent=0 AND r.cancelled_at='' AND r.at<=?"
+        " LEFT JOIN meta m ON m.key='reminder:utc:' || r.id"
+        f" WHERE {PENDING} AND (m.value<=? OR (m.value IS NULL AND r.at<=?))"
         f"{scope} AND (r.plan_id IS NULL OR (p.status='active' AND p.check_enabled=1)) ORDER BY r.at",
-        (local_time(now).isoformat(timespec="seconds"), *(owner or ())),
+        (instant, wall, *(owner or ())),
     )
     return [
         Reminder(
@@ -409,7 +414,7 @@ def pending_reminders(db: Database, conversation_id: str = "", *, limit: int = 1
         clause += " AND world_id = ?"
         params.append(world_id)
     rows = db.query(
-        f"SELECT * FROM reminders WHERE sent = 0 AND cancelled_at=''{clause} ORDER BY at LIMIT ?",
+        f"SELECT * FROM reminders r WHERE {PENDING}{clause} ORDER BY at LIMIT ?",
         (*params, limit),
     )
     return [

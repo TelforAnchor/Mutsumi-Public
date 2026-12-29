@@ -3,16 +3,20 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+import test_contact_chain
+import test_phase3_director_autonomy
 from fastapi import HTTPException
 from test_contact_chain import NOW, decision
-from test_contact_chain import rig as contact_rig  # noqa: F401
-from test_phase3_director_autonomy import DAY, response, rig  # noqa: F401
+from test_phase3_director_autonomy import DAY, response
 from test_r48_daybook import enable
 
 from app.admin.desk_api import PaceChange, edit_pace, overview
 from app.companion import autonomy, invitations
 from app.life import pace
 from app.proactive import contact
+
+rig = test_phase3_director_autonomy.rig
+contact_rig = test_contact_chain.rig
 
 KEY = "private:1"
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.admin.api import Ctx
 from app.companion import affairs, desk, invitations
-from app.life import belongings, pace
+from app.life import belongings, pace, reminder_delivery
 
 router = APIRouter(prefix="/api/desk", tags=["desk"])
 PREFS = ("autonomy_continuity","autonomy_curiosity_traces","event_autonomy_enabled","autonomy_limits_enabled","autonomy_album_enabled",
@@ -37,6 +37,7 @@ def overview(context: Ctx, phone: bool = False):
     from app.companion.continuity import journal, sparks
     private = json.loads(stack.db.get_meta(f"private-life:{stack.world_id}") or "{}")
     return {"sparks": sparks(stack, now), "privateChecks": private.get("checks", [])[::-1], "continuity": journal(stack, now), "items": rows, "photos": desk.photos(stack), "now": now.isoformat(),
+            "deliveryChecks": reminder_delivery.checks(stack.db, stack.world_id, partner.key) if partner else [],
             "pace": {**role.pace, "activity": role.character.activity,
                      "enabled": not stack.db.get_meta(f"pace-paused:{stack.world_id}"),
                      "inviting": not stack.db.get_meta(f"invitation-off:{stack.world_id}")},
@@ -106,6 +107,14 @@ def link_entry(context: Ctx, body: Link):
                             body.version, body.detach, context.clock.now())
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/deliveries/{reminder_id}/ack")
+def acknowledge_delivery(context: Ctx, reminder_id: int):
+    stack = context.memory
+    if not reminder_delivery.acknowledge(stack.db, stack.world_id, owner(context), reminder_id, context.clock.now()):
+        raise HTTPException(404, "找不到待核对的投递记录")
+    return {"ok": True}
 
 
 @router.post("/questions/{question_id}/dismiss")

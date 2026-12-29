@@ -5,15 +5,20 @@ from datetime import timedelta
 from types import SimpleNamespace as NS
 
 import pytest
+import test_belongings
+import test_r35_companion_watch
 from fastapi import HTTPException
-from test_belongings import T, room, say  # noqa: F401
-from test_r35_companion_watch import audio, ctx  # noqa: F401
+from test_belongings import T, say
+from test_r35_companion_watch import audio
 
 from app.admin.watch_api import PlayCommand, PlayerReport, control_player, player_report
 from app.companion import watch_audio
 from app.companion.delivery import _watch_parts
 from app.life import belongings as b
 from app.llm.client import ChatResult
+
+room = test_belongings.room
+ctx = test_r35_companion_watch.ctx
 
 
 def add(room, key, name, detail, spot, alias=""):

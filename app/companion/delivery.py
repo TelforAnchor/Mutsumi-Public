@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from app.companion.state import contact_scene, message_scene
 from app.companion.modes import autoplay, game_budget, video_voice
+from app.companion.state import contact_scene, message_scene
 from app.desktop.reactions import LABELS, reply_signal
 from app.llm.finalize import voice_script
 from app.llm.output import normalize_reply

@@ -6,30 +6,78 @@ from datetime import datetime, timedelta
 from app.companion import invitations
 from app.companion.state import contact_scene
 
-MEALS = re.compile(r"早饭|早餐|午饭|午餐|晚饭|晚餐|用餐|吃饭")
+MEALS = re.compile(r"早饭|早餐|午饭|午餐|晚饭|晚餐|用餐|吃饭|做饭|备餐|开饭")
 EDGE = re.compile(r"出门|出发|返程|回家|放学|出行|就寝|睡前")
 FORMS = {"action": "安静动作", "remark": "随口一句", "invite": "招呼一起",
          "share": "想分享", "ask": "想听回答"}
 
 
+# Only an effective activity or an active agreement can supply a meal cue.
+# Never scan dialogue, past outcomes or guessed future plans here.
+_COOK = re.compile(r"(?:蒸鱼|煮面|炒菜|煮饭|下厨|做菜|包饺子|煲汤|做[早午晚]餐)")
+_NOT_MEAL = re.compile(r"取消|改天|不吃|不做|不用|不再|别喊|别叫|已经吃|吃过|吃完|饭后|餐后|收拾|洗碗|明天|昨天|下次|食谱|教程|研究|计划|讨论|不一起|不准备|拒绝|改期|推迟|结束|已完成|没吃成|不去|不要|不想|吃好了|已吃|吃饱|免了")
+
+
+def _cue(fields):
+    text = " ".join(v for v in fields if isinstance(v, str))
+    if not _NOT_MEAL.search(text):
+        meal = MEALS.search(text)
+        if meal or _COOK.search(text):
+            return meal[0] if meal else "做饭"
+    edge = EDGE.search(text)
+    return edge[0] if edge else ""
+
+
+def _plans(scene, now):
+    for item in (scene.get("shared") or {}).get("items", []):
+        try:
+            start, end = (datetime.fromisoformat(item[k]) for k in ("start", "end"))
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=now.tzinfo)
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=now.tzinfo)
+            if start < end and start <= now + timedelta(minutes=15) and now < end:
+                yield start, item
+        except (KeyError, TypeError, ValueError):
+            continue
+
+
 def opportunity(role, now, settings):
     from app.companion.learning import _phase_time
+
     phase = role.phase or {}
     scene = role.scene or {}
     stamp = [(scene.get("binding") or {}).get("started_at"), scene.get("scene"),
              scene.get("proximity"), scene.get("co_location")]
-    if settings.contact_life_enabled and not phase.get("interrupted"):
-        for item in [phase, *((getattr(role, "plan", {}) or {}).get("phases") or ())]:
-            current = item is phase
-            if item.get("interrupted") or (not current and (phase.get("journey") or phase.get("adjustment"))):
+    if not settings.contact_life_enabled or phase.get("interrupted"):
+        return [*stamp, "", ""]
+    candidates = []
+    suppressed = False
+    if scene.get("scene") == "together" and getattr(role, "availability", "") not in ("busy", "sleeping"):
+        for start, item in _plans(scene, now):
+            cue = _cue([item.get("title")])
+            if not MEALS.search(cue):
                 continue
-            label = item.get("label") or item.get("event") or ""
-            match = MEALS.search(label) or EDGE.search(label)
-            start = _phase_time(now, item.get("start"))
-            if not match or not start or not current and not 0 < (start-now).total_seconds() <= 900:
-                continue
-            tag = ("正在" if current else "临近") + match[0]
-            return [*stamp, tag, start.isoformat()]
+            if (item.get("quiet") or item.get("asked") or item.get("notice")
+                    or item.get("state") in ("完成", "结束", "取消", "进行中", "拒绝")
+                    or _NOT_MEAL.search(str(item.get("progress", "")))):
+                suppressed = True
+            elif not phase.get("journey"):
+                candidates.append((start, cue))
+    for item in [phase, *((getattr(role, "plan", {}) or {}).get("phases") or ())]:
+        current = item is phase
+        if item.get("interrupted") or (not current and (phase.get("journey") or phase.get("adjustment"))):
+            continue
+        start = _phase_time(now, item.get("start"))
+        if not start or (not current and not 0 < (start-now).total_seconds() <= 900):
+            continue
+        cue = _cue([item.get("label"), item.get("event"), item.get("activity")])
+        if cue:
+            candidates.append((start, cue))
+    for start, cue in candidates:
+        if (suppressed or getattr(role, "availability", "") in ("busy", "sleeping")) and MEALS.search(cue):
+            continue
+        return [*stamp, ("临近" if start > now else "正在") + cue, start.isoformat()]
     return [*stamp, "", ""]
 
 
@@ -101,7 +149,7 @@ def context(stack, role, conversation, now, settings, last):
     wish = active_wish(last, now, settings.contact_wish_enabled, conversation, visit[:4])
     return dict(now=now.isoformat(), scope=where, proximity=scene.get("proximity") if where != "线上" else "",
                 place=role.character.location, activity=role.character.activity, availability=role.availability,
-                phase={k: phase.get(k) for k in ("label", "start", "end")},
+                phase={k: phase.get(k) for k in ("label", "event", "start", "end")},
                 edge=visit[-2], edge_at=visit[-1], visit=visit[:4],
                 last_user_min=ago(elapsed["u"]), last_proactive_min=ago(elapsed["a"]),
                 last_exchange_min=ago(rows[0]["epoch"]) if rows else None,
@@ -109,7 +157,7 @@ def context(stack, role, conversation, now, settings, last):
                                who=r["role"], proactive=bool(r["is_proactive"]), text=r["body"]) for r in reversed(rows)],
                 her_events=[dict(r) for r in past], offers=invitations.recent(stack, conversation, now),
                 plans=[{k: row.get(k) for k in ("title", "start", "end", "state", "asked", "notice", "quiet")}
-                       for row in shared.get("items", [])[:5]],
+                       for row in sorted(shared.get("items", []), key=lambda r: str(r.get("end", "")) < now.isoformat())[:5]],
                 preference=settings.contact_remote if where == "线上" else settings.contact_near,
                 life=settings.contact_life_enabled, allow_action=where == "同室" and settings.contact_gesture_enabled,
                 allow_invite=not bool(stack.db.get_meta(f"invitation-off:{stack.world_id}")),

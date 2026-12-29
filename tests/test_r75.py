@@ -4,11 +4,16 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from test_contact_chain import NOW, decision, rig as contact_rig  # noqa: F401
-from test_phase3_director_autonomy import response, rig  # noqa: F401
+import test_contact_chain
+import test_phase3_director_autonomy
+from test_contact_chain import NOW, decision
+from test_phase3_director_autonomy import response
 
 from app.companion import autonomy, interaction, invitations
 from app.proactive import contact
+
+rig = test_phase3_director_autonomy.rig
+contact_rig = test_contact_chain.rig
 
 KEY = "private:1"
 

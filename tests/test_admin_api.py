@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -255,7 +256,10 @@ class TestStateApi:
         assert state["moodLabel"] == "安稳"
         assert state["relationship_stage"] == "刚认识"
 
-    def test_patch_takes_effect_immediately(self, client: TestClient) -> None:
+    @pytest.mark.parametrize(("hour", "effective"), [(14, "在院子里"), (2, "睡眠")])
+    def test_patch_takes_effect_immediately(self, client, context, monkeypatch, hour, effective):
+        now = datetime(2026, 12, 28, hour, 30, tzinfo=context.clock.tz)
+        monkeypatch.setattr(context.clock, "now", lambda: now)
         patched = client.patch(
             "/api/memory/state",
             json={"mood": 60, "activity": "在院子里", "attitude": "在意", "keywords": "黄瓜"},
@@ -263,11 +267,16 @@ class TestStateApi:
         assert patched.status_code == 200
         state = patched.json()["state"]
         assert state["mood"] == 60.0
-        assert state["activity"] == "在院子里"
+        assert patched.json()["savedState"]["activity"] == "在院子里"
+        assert state["activity"] == patched.json()["current"]["activity"] == effective
         assert state["keywords"] == "黄瓜"
 
-        # 再读一次确认落库
-        assert client.get("/api/memory/state").json()["state"]["activity"] == "在院子里"
+        for light in (True, False):
+            actual = client.get("/api/memory/state", params={"light": light}).json()
+            assert actual["state"]["activity"] == actual["current"]["activity"] == effective
+        if hour == 2:
+            monkeypatch.setattr(context.clock, "now", lambda: now.replace(hour=14))
+            assert client.get("/api/memory/state").json()["state"]["activity"] != "睡眠"
 
     def test_mood_out_of_range_rejected(self, client: TestClient) -> None:
         assert client.patch("/api/memory/state", json={"mood": 500}).status_code == 422

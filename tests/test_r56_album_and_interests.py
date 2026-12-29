@@ -3,15 +3,19 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+import test_phase3_director_autonomy
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_phase3_director_autonomy import DAY, add_event, at, response, rig  # noqa: F401
+from test_phase3_director_autonomy import DAY, add_event, at, response
+
 from app.admin import desk_api
 from app.admin.api import get_context
 from app.admin.life_api import InterestChange, edit_interest
 from app.companion import album, autonomy, desk
 from app.life import interests
 from app.life.director import history
+
+rig = test_phase3_director_autonomy.rig
 
 
 def picture(stack, when=DAY, world=None, **meta):

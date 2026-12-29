@@ -41,9 +41,8 @@ def observe(stack, now, sleeping):
     elif data.get("asleep") != sleeping:
         if sleeping:
             data["start"] = stamp
-        elif start := data.pop("start", None):
-            if 2 * 3600 <= stamp - start <= 16 * 3600:
-                data["observed"] = [start, stamp]
+        elif (start := data.pop("start", None)) and 2 * 3600 <= stamp - start <= 16 * 3600:
+            data["observed"] = [start, stamp]
     data.update(last=stamp, asleep=sleeping)
     stack.db.set_meta(_key(stack), json.dumps(data))
     return data

@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from test_m4_moments import ENCODED, NOW, context as moments_context
+from test_m4_moments import ENCODED, NOW
+from test_m4_moments import context as moments_context
 
 from app.persona.expression import REGISTER
 

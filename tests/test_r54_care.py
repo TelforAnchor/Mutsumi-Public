@@ -3,8 +3,9 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+import test_contact_chain
 from fastapi import HTTPException
-from test_contact_chain import NOW, decision, rig  # noqa: F401
+from test_contact_chain import NOW, decision
 from test_r29_r30 import user
 from test_r40_working_memory_and_tom import T, W, add
 
@@ -13,6 +14,8 @@ from app.desktop.reactions import mood_emotion
 from app.llm.director import AppraisalProposal, appraise
 from app.memory import compiler
 from app.proactive import contact
+
+rig = test_contact_chain.rig
 
 KEY = "private:1"
 

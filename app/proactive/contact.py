@@ -333,6 +333,16 @@ async def run(planner: Any, stack: Any, conversation: str, *, send: bool, force:
                                 details={"retryable": not uncertain})
 
 
+def _due_followups(stack, conversation, now):
+    """Expire stale follow-ups before selecting the next eligible contacts."""
+    stack.db.execute("UPDATE contact_followups SET status='expired',closed_reason='已错过两天，不追问旧的临时事项'"
+                     " WHERE world_id=? AND conversation_id=? AND status='pending' AND at<?",
+                     (stack.world_id, conversation, now.timestamp() - 172800))
+    return stack.db.query("SELECT id,topic,at FROM contact_followups WHERE world_id=? AND conversation_id=?"
+                               " AND status='pending' AND at<=? AND retry_at<=? ORDER BY at LIMIT 8",
+                               (stack.world_id, conversation, now.timestamp(), now.timestamp()))
+
+
 async def _run(planner, stack, conversation, *, send, force, now, effort, selected_topic, daily_max, source, expected_version, concern=None, appointment=None, interaction=None):
     from app.companion import interaction as presence
     quiet_action = bool(interaction and interaction["form"] == "action")
@@ -346,12 +356,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
 
     floor = 0
     chain = initialize(stack, conversation, now, floor)
-    stack.db.execute("UPDATE contact_followups SET status='expired',closed_reason='已错过两天，不追问旧的临时事项'"
-                     " WHERE world_id=? AND conversation_id=? AND status='pending' AND at<?",
-                     (stack.world_id, conversation, now.timestamp() - 172800))
-    followups = stack.db.query("SELECT id,topic,at FROM contact_followups WHERE world_id=? AND conversation_id=?"
-                               " AND status='pending' AND at<=? AND retry_at<=? ORDER BY at LIMIT 8",
-                               (stack.world_id, conversation, now.timestamp(), now.timestamp()))
+    followups = _due_followups(stack, conversation, now)
     outcome = ProactiveOutcome(Decision(False, "等待下一次联系机会"))
     if expected_version is not None and chain["version"] != expected_version:
         outcome.decision.reason = "联系时间已更新"
@@ -462,7 +467,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
             prompt += "本次不主动邀约，也不催答。"
         else:
             prompt += "若确有想一起做的具体事情，可以开口邀请他。同一件事不反复催答，分清是哪天、哪一顿。"
-        from app.core.time_awareness import guidance as time_guidance, guard
+        from app.core.time_awareness import guard
+        from app.core.time_awareness import guidance as time_guidance
         prompt += "\n" + time_guidance(planner.clock,now,role=role)
         prompt += "\n" + CONTACT_SCENE_GUIDANCE[scene]
         from app.companion.visual import guidance

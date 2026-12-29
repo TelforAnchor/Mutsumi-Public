@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field, Field
+from pydantic import BaseModel, Field
 
 from app.admin.api import Ctx
 from app.memory.archive import verify_raw_archive

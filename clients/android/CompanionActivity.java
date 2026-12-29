@@ -1367,6 +1367,10 @@ public final class CompanionActivity extends Activity {
         addTool(extra, "记忆核验", "settings", () -> openConsole("packets"));
         addTool(extra, "手机闹钟", "action", () -> dayClock.show(true));
         addTool(extra, "Live2D 模型", "together", this::openLive2dMenu);
+        LinearLayout diagnostics = momentRow(grid, 4);
+        addTool(diagnostics, "自主记录", "records", () -> openConsole("proactive"));
+        addTool(diagnostics, "回忆盲测", "settings", () -> openConsole("packets?tab=blind"));
+        addTool(diagnostics, "现场画面", "photo", () -> openConsole("image-gen"));
     }
 
     private void addTool(LinearLayout row, String label, String icon, Runnable action) {

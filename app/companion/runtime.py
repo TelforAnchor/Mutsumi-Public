@@ -34,6 +34,7 @@ from app.companion.capabilities import (
 )
 from app.companion.recollection import GUIDANCE as MEMORY_GUIDANCE
 from app.companion.recollection import asks_for_amount, recollect, record_recollection, wants_original
+from app.life.reminder_delivery import PENDING
 from app.life.semantic_review import PlanReview, Review
 from app.llm.client import ChatResult
 
@@ -356,8 +357,8 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
                 "agreements": [dict(row) for row in stack.db.query(
                     "SELECT id,title,status,revision FROM plans WHERE world_id=? ORDER BY id DESC LIMIT 40", (stack.world_id,))],
                 "reminders": [dict(row) for row in stack.db.query(
-                    "SELECT id,text,at FROM reminders WHERE world_id=? AND conversation_id=?"
-                    " AND sent=0 AND cancelled_at='' ORDER BY at LIMIT 20", (stack.world_id, conversation))]}
+                    "SELECT id,text,at FROM reminders r WHERE world_id=? AND conversation_id=?"
+                    f" AND {PENDING} ORDER BY at LIMIT 20", (stack.world_id, conversation))]}
     if isinstance(value, LifeDetail):
         from app.companion.autonomy import prepare_life_detail
 
@@ -411,7 +412,8 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
             # A separate request in the same turn must not inherit a wake-up exception.
             requests = re.findall(r"提醒|叫我|喊我|(?:叫醒|喊醒|唤醒)我", source_text)
             wake = explicit_wakeup(value.quote if len(requests) > 1 else source_text)
-            reminder_id = add_reminder(stack.db, stack.world_id, conversation, at, value.text, now=now, wake=wake)
+            reminder_id = add_reminder(stack.db, stack.world_id, conversation, at, value.text, now=now, wake=wake,
+                                       timezone=getattr(getattr(stack, "settings", None), "timezone", "Asia/Shanghai"))
             stack.db.set_meta(key, str(reminder_id))
         return {"status": "remembered", "id": reminder_id, "at": at.isoformat(), "text": value.text, "wake": wake}
     if isinstance(value, Scene):

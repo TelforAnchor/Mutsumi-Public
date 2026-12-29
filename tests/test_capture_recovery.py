@@ -36,7 +36,7 @@ def test_audio_backoff_keeps_screen(tmp_path, monkeypatch):
         clock.monotonic.return_value += 9
     record = Mock(side_effect=blocked)
     monkeypatch.setattr("app.media_listen.capture_loopback", record)
-    for i in range(2):
+    for _ in range(2):
         with pytest.raises(ValueError):
             edge.collect({"kind": "watch_audio", "seconds": 4})
         assert edge.collect({"kind": "watch_screen"}) == "ZnJlc2g="

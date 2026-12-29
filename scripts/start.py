@@ -169,13 +169,13 @@ def main() -> None:
         from app.main import app
 
         while True:
-            restore_requests: list[Path] = []
+            restore_requests: list[tuple[Path, str]] = []
             server = uvicorn.Server(uvicorn.Config(app, host=settings.admin_host, port=settings.admin_port, log_level="info"))
             app.state.request_exit = lambda current_server=server: setattr(current_server, "should_exit", True)
 
-            def request_restore(path: Path, requests=restore_requests, current_server=server) -> None:
+            def request_restore(path: Path, scope: str, requests=restore_requests, current_server=server) -> None:
                 if not requests:
-                    requests.append(path)
+                    requests.append((path, scope))
                     current_server.should_exit = True
 
             app.state.request_restore = request_restore
@@ -186,7 +186,10 @@ def main() -> None:
             from app.main import create_app
             from app.restore import restore_stopped
 
-            result = restore_stopped(settings, restore_requests[0])
+            path, scope = restore_requests[0]
+            result = restore_stopped(settings, path, expected_bundle=scope)
+            if result.get("requiresManualRecovery"):
+                _fail(str(result["message"]))
             print(result["message"])
             get_settings.cache_clear()
             settings = load_runtime_settings(get_settings())

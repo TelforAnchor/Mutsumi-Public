@@ -247,11 +247,12 @@ def resolve(rows, topic, here, now):
         direct = max((len(n) for n in (name, r.get("alias")) if n and n in target), default=0)
         kind = any(k in name for k in kinds)
         detail = max(_hint(target, r["detail"]), _hint(target, r["spot"])) if ref or kind or direct else 0
-        if not (direct or kind or detail):
-            if (not ref or kinds or not re.search("把它|刚才那|刚刚的|放哪|放在哪|放到哪|还剩", target)
-                    or r["state"] in _CLOSED or access(r, here, now) != "眼前"
-                    or (now - datetime.fromisoformat(r["at"])).total_seconds() > 300):
-                continue
+        if not (direct or kind or detail) and (
+            not ref or kinds or not re.search("把它|刚才那|刚刚的|放哪|放在哪|放到哪|还剩", target)
+            or r["state"] in _CLOSED or access(r, here, now) != "眼前"
+            or (now - datetime.fromisoformat(r["at"])).total_seconds() > 300
+        ):
+            continue
         scored.append((100 * bool(direct) + 5 * direct + 12 * kind + detail, r))
     best = max((score for score, _ in scored), default=-1)
     return [r for score, r in scored if score == best]

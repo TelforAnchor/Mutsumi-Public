@@ -71,9 +71,23 @@ def save_files(data_dir: Path, backup: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def stage_files(data_dir: Path, backup: Path, stage: Path) -> list[tuple[Path, Path]]:
+def bundle_status(backup: Path) -> str:
+    manifest = Path(str(backup) + ".manifest.json").is_file()
+    archive = Path(str(backup) + ".files.zip").is_file()
+    if manifest and archive:
+        return "complete"
+    return "incomplete" if manifest or archive else "database_only"
+
+
+def stage_files(data_dir: Path, backup: Path, stage: Path, *,
+                expected_bundle: str | None = None) -> list[tuple[Path, Path]]:
     manifest_path = Path(str(backup) + ".manifest.json")
-    if not manifest_path.exists():
+    status = bundle_status(backup)
+    if expected_bundle and expected_bundle != status:
+        raise ValueError("备份配套文件已变化，请重新确认恢复范围")
+    if status == "incomplete":
+        raise ValueError("备份配套文件不完整，请同时提供清单和压缩包")
+    if status == "database_only":
         return []  # 兼容旧数据库备份；恢复不删除当前冷库。
     try:
         manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))

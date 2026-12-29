@@ -348,8 +348,8 @@ async def cycle(ctx, *, now=None):
 
 async def check(ctx, *, now=None, lane="combined"):
     """Run an opportunity against the shared snapshot, preserving legacy scheduling."""
-    from app.life.timeline import settle
     from app.companion import interaction
+    from app.life.timeline import settle
 
     settings, stack = ctx.settings, ctx.memory
     if not settings.companion_enabled or ctx._stopping or ctx.gateway.busy:
@@ -384,7 +384,10 @@ async def check(ctx, *, now=None, lane="combined"):
         due_defer = 0 < last.get("defer_until", 0) <= now.timestamp()
         cooling = (not rhythm.changed(signature, last.get("signature"))
                    and not due_defer and not (retry and last.get("next", 0) <= now.timestamp()))
-    meal = False
+    meal = revisit = False
+    if lane == "private" and 0 < last.get("return_at", 0) <= now.timestamp():
+        cooling = False
+        revisit = True
     if lane == "contact" and rhythm.active(settings):
         visit = interaction.opportunity(role, now, settings)
         meal = interaction.meal_together(role, visit)
@@ -402,7 +405,6 @@ async def check(ctx, *, now=None, lane="combined"):
         target, contact, chain, followups = None, {}, {}, []
     else:
         target, contact, chain, followups = _contact_option(ctx, now, cooling=cooling, meal=meal)
-    revisit = False
     if rhythm.active(settings) and not target and cooling and chain and last.get("contact_at"):
         # A specific return chosen during contact can be considered once.
         when = last["contact_at"]
@@ -426,6 +428,35 @@ async def check(ctx, *, now=None, lane="combined"):
             return "自主检定暂缓"
         return await _decide(ctx, now, stack, role, key, last, signature, target, contact, chain, followups,
                              revisit=revisit, lane=lane)
+
+
+def _activity_options(ctx, stack, now, lane, hooks, target):
+    """Build the options and source material from the same schedule and quota checks."""
+    from app.companion import initiative, learning
+
+    settings = ctx.settings
+    reading_block = learning._browse_block(stack, now) if settings.life_schedule_enabled else "生活作息已暂停"
+    moment_block = ctx.moments._posting_block(now)
+    if initiative.enabled(ctx) and not rhythm.active(settings):
+        if settings.initiative_read_checks:
+            reading_block = "由独立阅读窗口调度"
+        if settings.initiative_post_checks:
+            moment_block = "由独立动态窗口调度"
+    options = {"pass", "defer"}
+    if not settings.resource_game_mode and settings.schedule_free_moment_enabled and settings.life_schedule_enabled:
+        options.add("capture_note")
+        if hooks:
+            options.add("close_note")
+    if not settings.resource_game_mode and not reading_block:
+        options.update(("read_glance", "read_full"))
+    materials = ctx.moments.autonomy_material(now) if lane == "combined" and not (moment_block or settings.resource_game_mode) else {}
+    if materials.get("life") or materials.get("reading"):
+        options.add("post_brief")
+        if materials.get("image_budget_available") and materials.get("life"):
+            options.add("post_image")
+    if target:
+        options.update(("contact_brief", "contact_full"))
+    return options, materials, reading_block, moment_block
 
 
 async def _decide(ctx, now, stack, role, key, last, signature, target, contact, chain, followups, *, revisit=False, lane="combined"):
@@ -457,6 +488,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
     opportunity = interaction.opportunity(role, now, settings) if lane == "contact" else None
     reflection = None
     practice = ""
+    reading_block = ""
+    read_result = {}
     inspected_phase = last.get("inspected_phase", "")
     options = set()
     action = ""
@@ -484,27 +517,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             contact["scene"] = (getattr(role, "scene", {}) or {}).get("scene")
             contact["mood"] = role.character.mood_text()
             contact["sent_today"] = stack.store.proactive_sent_today(ctx.clock.day_start_epoch(now))
-        reading_block = learning._browse_block(stack, now) if settings.life_schedule_enabled else "生活作息已暂停"
-        moment_block = ctx.moments._posting_block(now)
-        if initiative.enabled(ctx) and not rhythm.active(settings):
-            if settings.initiative_read_checks:
-                reading_block = "由独立阅读窗口调度"
-            if settings.initiative_post_checks:
-                moment_block = "由独立动态窗口调度"
-        options = {"pass", "defer"}
-        if not settings.resource_game_mode and settings.schedule_free_moment_enabled and settings.life_schedule_enabled:
-            options.add("capture_note")
-            if hooks:
-                options.add("close_note")
-        if not settings.resource_game_mode and not reading_block:
-            options.update(("read_glance", "read_full"))
-        materials = ctx.moments.autonomy_material(now) if lane == "combined" and not (moment_block or settings.resource_game_mode) else {}
-        if materials.get("life") or materials.get("reading"):
-            options.add("post_brief")
-            if materials.get("image_budget_available") and materials.get("life"):
-                options.add("post_image")
-        if target:
-            options.update(("contact_brief", "contact_full"))
+        options, materials, reading_block, moment_block = _activity_options(ctx, stack, now, lane, hooks, target)
         attention = {}
         if rhythm.active(settings):
             from app.companion import desk
@@ -550,7 +563,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             cues = [cue for cue in cues if cue["op"] == "album_recall"]
             if cues:
                 attention["共同照片线索"] = cues
-        if revisit:
+        if revisit and lane != "private":
             # One contact check, never an automatic second round of browsing or posting.
             options.intersection_update({"pass", "contact_brief", "contact_full"})
             contact["revisit"] = last.get("reason", "")[:120]
@@ -741,6 +754,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             linked = type(revision) is int and any(g["revision"] == revision for g in goals)
             result = await learning.autonomous_read(stack, role, topic, glance=action == "read_glance", ticket=ticket,
                                                     **({"goal_revision": revision} if linked else {}))
+            read_result = {k: result.get(k) for k in ("ok", "status")}
+            read_result["id"] = (result.get("reading") or {}).get("id")
             if result["ok"] and attention:
                 desk.close_thought(stack, decision.get("task_id"), current, "done")
             if not result["ok"]:
@@ -854,6 +869,10 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 if reflection and status not in {"execution_failed", "decision_failed"}:
                     db.set_meta(f"review-offered:{stack.world_id}", str(reflection["source_id"]))
                 extra = {}
+                if lane == "private":
+                    # Honour an explicit one-shot return even after a pass.
+                    requested = action == "pass" and not revisit and _explicit_return(decision, now)
+                    extra["return_at"] = next_at.timestamp() if requested else 0
                 if frame:
                     wish = interaction.retain(frame, decision, target.key, now)
                     if status in {"decision_failed", "execution_failed"}:
@@ -862,14 +881,18 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                                  and (not revisit or wish))
                     extra = dict(opportunity=opportunity, wish=wish,
                                  return_at=next_at.timestamp() if scheduled else 0)
-                trace = {"practice": practice, "privateCue": bool(reflection), "at": now.isoformat(timespec="seconds"), "offered": "contact_brief" in options,
+                trace = {"lane": lane, "options": sorted(options), "read": read_result,
+                         "readingBlock": reading_block or ("游戏中" if settings.resource_game_mode else ""),
+                         "phase": str((role.phase or {}).get("label") or "")[:48],
+                         "decision": reason[:120], "execution": execution_reason[:120],
+                         "practice": practice, "privateCue": bool(reflection), "at": now.isoformat(timespec="seconds"), "offered": "contact_brief" in options,
                          "block": contact.get("blocked", ""), "action": action, "status": status,
                          "reason": (execution_reason or reason)[:160], "revisit": revisit,
                          "scope": frame.get("scope", ""), "edge": frame.get("edge", ""),
                          "elapsed": frame.get("last_user_min"), "form": (plan or {}).get("form", ""),
                          "expectsReply": (plan or {}).get("expects_reply"),
                          "sent": bool(handled_contact and outcome.sent)}
-                recent_checks = [*last.get("checks", [])[-23:], trace]
+                recent_checks = [*last.get("checks", [])[-63:], trace]
                 db.set_meta(key, json.dumps({**extra, "checks": recent_checks, "inspected_phase": inspected_phase,
                                              "reviewed_phase": reviewed, "contact_at": contact_at, "defer_until": deferred, "signature": signature, "next": next_at.timestamp(), "action": action,
                                              "next_evaluation_at": evaluation, "idle_checks": idle,

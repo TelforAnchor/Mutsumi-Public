@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.logging import get_logger
+from app.life.reminder_delivery import PENDING
 from app.life.time import local_time
 from app.memory.db import Database
 
@@ -141,7 +142,7 @@ def summary(db: Database, *, now: datetime | None = None) -> dict[str, Any]:
         "proactiveSent": _count(db, "SELECT COUNT(*) FROM messages WHERE role='assistant' AND is_proactive=1"),
         "resurfaces": _count(db, "SELECT COUNT(*) FROM resurface_log"),
         "plans": _count(db, "SELECT COUNT(*) FROM plans WHERE status = 'active'"),
-        "reminders": _count(db, "SELECT COUNT(*) FROM reminders WHERE sent = 0 AND cancelled_at=''"),
+        "reminders": _count(db, f"SELECT COUNT(*) FROM reminders r WHERE {PENDING}"),
         "features": {
             str(row["feature"]): int(row["count"])
             for row in db.query(

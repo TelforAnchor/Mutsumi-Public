@@ -361,10 +361,12 @@ def test_dynamic_residence_and_dorm_departure(rig):
 
 
 async def test_director_shortlist_and_joint_proposal_do_not_call_another_model(rig):
-    from test_adaptation import _payload
-    from app.memory.adaptation import AdaptationStore
-    from app.life import journey
     from datetime import timedelta
+
+    from test_adaptation import _payload
+
+    from app.life import journey
+    from app.memory.adaptation import AdaptationStore
 
     store = AdaptationStore(rig.stack.db, rig.stack.world_id)
     item = store.create_manual({**_payload([]), "trigger": "一起出门", "behavior": "先问清时间"}, activate=True)

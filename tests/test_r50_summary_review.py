@@ -177,6 +177,7 @@ async def test_pinned_episode_needs_a_cue(store, profile, state):
 
 async def test_monthly_outing_prefers_visit_and_keeps_plans_queryable(store, db, profile, state):
     from test_recollection import CONVERSATION, NOW, episode, memory
+
     from app.companion.recollection import recollect
 
     stack = memory(db, store, profile, state)

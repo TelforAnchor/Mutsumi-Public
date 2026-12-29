@@ -79,6 +79,17 @@ async function undoReview() {
 }
 
 const recallQuery = ref('')
+const blind = ref(null)
+const revealed = ref(false)
+const openBlind = window.location.hash.includes('tab=blind')
+async function startBlind(mode) {
+  const query = recallQuery.value.trim()
+  if (!query || loading.value) return
+  preview.value = blind.value = null
+  revealed.value = false
+  const data = await run(() => api.blindRecall(query, mode))
+  if (data && query === recallQuery.value.trim()) blind.value = data
+}
 const preview = ref(null)
 async function previewRecall(mode) {
   const query = recallQuery.value.trim()
@@ -293,7 +304,8 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
             <n-button size="small" :loading="loading" @click="setRepair()">保存整理计划</n-button>
             <n-button size="small" :disabled="!repair.enabled" @click="setRepair(true)">保存并重试异常</n-button>
           </n-space>
-          <details><summary>预览候选 · 前十条</summary>
+          <details>
+<summary>预览候选 · 前十条</summary>
             <n-button v-for="id in reviews.organizer.sample" :key="id" text style="margin:6px" @click="open({ id }, false)">#{{ id }}</n-button>
             <span v-if="!reviews.organizer.queue">没有需要处理的草稿</span>
           </details>
@@ -342,15 +354,31 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
         </div>
       </div>
     </details>
-    <details style="margin-bottom:16px" @toggle="loadBenchmark">
+    <details style="margin-bottom:16px" :open="openBlind" @toggle="loadBenchmark">
       <summary class="muted" style="cursor:pointer">检索诊断</summary>
       <n-card size="small" title="回忆预览" style="margin-top:8px">
         <p class="page-hint" style="margin-top:0">使用近期对话线索模拟混合召回或主动回想。可能调用向量 API，不发送消息，不增加记忆包参考次数。</p>
-        <n-input v-model:value="recallQuery" maxlength="500" placeholder="输入一句日常对话或追问" @update:value="preview = null" @keyup.enter="!loading && previewRecall('hybrid')" />
+        <n-input v-model:value="recallQuery" maxlength="500" placeholder="输入一句日常对话或追问" @update:value="preview = blind = null" @keyup.enter="!loading && previewRecall('hybrid')" />
         <n-space style="margin-top:10px">
           <n-button size="small" :disabled="loading || !recallQuery.trim()" @click="previewRecall('hybrid')">自然想起</n-button>
           <n-button size="small" :disabled="loading || !recallQuery.trim()" @click="previewRecall('deliberate')">仔细回想</n-button>
         </n-space>
+        <details :open="openBlind" style="margin:12px 0">
+          <summary>回忆盲测 · 对比有无记忆依据</summary>
+          <p class="muted">只提供问题和一组检索依据，不带完整聊天历史。每次最多两次聊天请求及向量查询，可能计费。不会发给伴侣、录入记忆或修改引用次数。</p>
+          <n-space>
+            <n-button size="small" :disabled="loading || !recallQuery.trim()" @click="startBlind('hybrid')">盲测自然联想</n-button>
+            <n-button size="small" :disabled="loading || !recallQuery.trim()" @click="startBlind('deliberate')">盲测仔细回想</n-button>
+          </n-space>
+          <p v-if="blind?.empty">没有可用的回忆引用，已跳过两次生成。</p>
+          <template v-else-if="blind">
+            <p v-for="(answer, i) in blind.answers" :key="i" style="white-space:pre-wrap;overflow-wrap:anywhere">
+              <b>{{ i ? 'B' : 'A' }} {{ revealed ? (i === blind.withMemory ? ' · 带回忆' : ' · 无回忆') : '' }}</b> {{ answer }}
+            </p>
+            <n-button v-if="!revealed" size="small" @click="revealed = true">揭晓并查看依据</n-button>
+            <div v-else style="white-space:pre-wrap;overflow-wrap:anywhere">{{ blind.block }}</div>
+          </template>
+        </details>
         <template v-if="preview">
           <p>{{ preview.debug.reason }} · {{ preview.debug.semantic == null ? '无需向量' : preview.debug.semantic ? '向量已参与' : '未用向量' }} · 候选 {{ preview.debug.candidate_ids.length }} 包 · {{ preview.debug.elapsedMs }} ms</p>
           <div v-if="preview.block" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ preview.block }}</div>

@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-from app.companion import rhythm
 import asyncio
 import json
 import random
@@ -19,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from app.companion import rhythm
 from app.config import Settings
 from app.core.clock import Clock
 from app.core.logging import get_logger, perspective

@@ -18,10 +18,10 @@ from typing import Any
 import httpx
 
 from app import monitor
-from app.companion.modes import activity, cloud_only, game_budget, video_voice
 from app.access import AccessControl
 from app.asr import ASRService
 from app.audio_tags import AudioTagger
+from app.companion.modes import activity, cloud_only, game_budget, video_voice
 from app.companion.moments import MomentsService
 from app.companion.watch import CompanionWatchService
 from app.config import Settings, get_settings
@@ -528,6 +528,7 @@ class AppContext:
         from app.companion.state import commit_reply, contact_scene
         from app.life.plan_lifecycle import reminder_is_pending
         from app.life.plans import due_reminders, mark_reminder_sent, wake_allowed
+        from app.life.reminder_delivery import record_uncertain
 
         if self._stopping:
             return "正在停机"
@@ -538,13 +539,12 @@ class AppContext:
             return "没有已绑定的私聊"
         from app.companion import desk
         desk.reconcile(self.memory, partner.key, self.clock.now())
-        due = due_reminders(self.memory.db, now=self.clock.now(), owner=(partner.world_id, partner.key))
+        due = due_reminders(self.memory.db, now=self.clock.now(), owner=(partner.world_id, partner.key),
+                            timezone=self.settings.timezone)
         if not due:
             return "没有到期提醒"
         sent = 0
         for item in due:
-            if self.memory.db.get_meta(f"reminder:unknown:{item.id}"):
-                continue
             try:
                 owner = self.access.owner()
                 if not owner or item.conversation_id != owner.key or item.world_id != owner.world_id:
@@ -624,7 +624,10 @@ class AppContext:
                         monitor.bump(self.memory.db, "reminder_sent")
                         sent += 1
                     elif delivery.status in ("partial", "unknown"):
-                        stack.db.set_meta(f"reminder:unknown:{item.id}", self.clock.now().isoformat())
+                        attempted = self.clock.now()
+                        record_uncertain(stack.db, item.id, attempted, delivery.status, getattr(delivery, "delivered", []))
+                        # Persist the anti-replay marker first, even if rescheduling is interrupted.
+                        desk.reconcile(stack, item.conversation_id, attempted)
             except Exception:  # noqa: BLE001 - 提醒失败留到下一分钟重试
                 log.exception("发送提醒失败: id=%s", item.id)
         return f"提醒 {sent}/{len(due)}"
@@ -754,7 +757,6 @@ class AppContext:
         if not current() or self._dialog_lock.locked():
             return "对话或观察设置已变化，放弃旧画面"
         self._game_observation["result"] = "已看见画面，正在考虑发言"
-        now = self.clock.now()
         recent = []
         for message in stack.recent_history(owner.key, limit=15):
             content = clean_game_text(message["content"]) if message["role"] == "assistant" else message["content"]
@@ -891,9 +893,8 @@ class AppContext:
                 log.exception("本次实践回顾暂缓，保留待处理事件")
         now = self.clock.now()
         from app.life import shared
-        if not self.coordinator.blocked("主动联系"):
-            if result := await shared.review(self, now):
-                return result
+        if not self.coordinator.blocked("主动联系") and (result := await shared.review(self, now)):
+            return result
         ready = advance(self.memory.db, now, world_id=self.memory.world_id)
         from app.companion.autonomy import cycle
 

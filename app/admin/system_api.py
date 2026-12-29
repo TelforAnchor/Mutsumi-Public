@@ -17,6 +17,10 @@ router = APIRouter(prefix="/api/system", tags=["system"])
 
 class RestoreIn(BaseModel):
     name: str
+    databaseOnly: bool = False
+
+
+_RESTORE_HELP = "该服务未启用停机恢复。请先完整备份数据目录，再用项目启动器在同一档案上执行恢复。"
 
 
 @router.post("/console")
@@ -33,8 +37,10 @@ async def open_log_console(context: Ctx) -> dict[str, Any]:
 
 
 @router.get("/backups")
-async def list_backups(context: Ctx) -> dict[str, Any]:
-    return context.memory.backup.overview()
+async def list_backups(context: Ctx, request: Request) -> dict[str, Any]:
+    supported = callable(getattr(request.app.state, "request_restore", None))
+    return {**context.memory.backup.overview(), "canRestore": supported,
+            "restoreHint": "" if supported else _RESTORE_HELP}
 
 
 @router.post("/backups")
@@ -58,18 +64,23 @@ async def restore_backup(context: Ctx, payload: RestoreIn, request: Request, bac
             status_code=400,
             detail="只能恢复 .db.gz 数据库备份；.json 镜像不是数据库，不能用来恢复",
         )
+    callback = getattr(request.app.state, "request_restore", None)
+    if not callable(callback):
+        raise HTTPException(status_code=409, detail=_RESTORE_HELP)
     try:
-        await asyncio.to_thread(context.memory.backup.check_restore, target)
+        check = await asyncio.to_thread(context.memory.backup.check_restore, target)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"恢复失败: {exc}") from exc
-    callback = getattr(request.app.state, "request_restore", None)
-    if callback is None:
-        raise HTTPException(status_code=409, detail="请使用项目启动器启动；恢复需要安全排空任务并自动重启")
+    if check["includesColdArchive"] and payload.databaseOnly:
+        raise HTTPException(status_code=409, detail="备份配套文件已变化，请重新确认恢复范围")
+    if not check["includesColdArchive"] and not payload.databaseOnly:
+        raise HTTPException(status_code=409, detail="缺少备份配套文件，请确认仅恢复数据库")
+    scope = "complete" if check["includesColdArchive"] else "database_only"
     if context._stopping:
         raise HTTPException(status_code=409, detail="应用正在停机，请稍后重试")
-    background.add_task(callback, target)
+    background.add_task(callback, target, scope)
     return {"ok": True, "restarting": True, "note": "备份校验通过，正在安全停机、恢复并重新启动"}
 
 

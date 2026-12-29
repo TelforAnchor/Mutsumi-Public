@@ -209,13 +209,7 @@ def _consolidation_check(context: Any, now: datetime) -> dict[str, Any]:
                   evidence=f"pendingMessages={pending} / lastChatEpisode={last_chat or '—'} / lastScreenEpisode={last_screen or '—'}")
 
 
-def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
-    from app.life.time import local_time
-
-    moment = local_time(now)
-    db = context.memory.db
-    checks: list[dict[str, Any]] = []
-
+def _check_connection(context, db, checks):
     # ------------------------------------------------------------ 基础链路
     try:
         onebot = context.client.stats()
@@ -284,7 +278,10 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
                 detail=f"{type(exc).__name__}: {exc}",
             )
         )
+    return jobs, connected
 
+
+def _check_model(context, moment, db, checks):
     # ------------------------------------------------------------ 模型
     try:
         chat_slot = context.models.slot("chat")
@@ -363,6 +360,8 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
             )
         )
 
+
+def _check_memory(context, moment, db, checks):
     # ------------------------------------------------------------ 记忆
     checks.append(_consolidation_check(context, moment))
 
@@ -386,6 +385,8 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
         )
     )
 
+
+def _check_voice(context, db, checks):
     # ------------------------------------------------------------ 语音
     try:
         tts = context.tts.status()
@@ -512,6 +513,8 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
             )
         )
 
+
+def _check_media(context, moment, db, checks):
     # ------------------------------------------------------------ 视觉/屏幕/媒体/视频
     try:
         vision = context.vision.snapshot()
@@ -661,6 +664,8 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
             )
         )
 
+
+def _check_companion(context, moment, db, checks, connected):
     # ------------------------------------------------------------ 主动/生活/桌宠
     try:
         proactive = context.proactive.snapshot()
@@ -744,6 +749,21 @@ def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
                 detail=f"{type(exc).__name__}: {exc}",
             )
         )
+
+
+def collect(context: Any, *, now: datetime | None = None) -> dict[str, Any]:
+    from app.life.time import local_time
+
+    moment = local_time(now)
+    db = context.memory.db
+    checks: list[dict[str, Any]] = []
+
+    jobs, connected = _check_connection(context, db, checks)
+    _check_model(context, moment, db, checks)
+    _check_memory(context, moment, db, checks)
+    _check_voice(context, db, checks)
+    _check_media(context, moment, db, checks)
+    _check_companion(context, moment, db, checks, connected)
 
     from app.health_runtime import collect_current
 

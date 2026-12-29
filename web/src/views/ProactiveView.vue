@@ -15,6 +15,12 @@ const log = ref([])
 const stickers = ref(null)
 const preview = ref(null)
 const interaction = computed(() => status.value?.interaction)
+const report = computed(() => status.value?.activityReport)
+const journal = ref('全部')
+const journalRows = computed(() => (report.value?.timeline || []).filter(row =>
+  journal.value === '全部' || row.group === journal.value ||
+  (journal.value === '阅读' && (row.action?.startsWith('read_') || row.options?.includes('read_full') || row.readingBlock)) ||
+  (journal.value === '兴趣' && (row.action === 'interest' || row.options?.includes('interest')))))
 const trial = ref(null)
 const interactionKeys = {
   contact_life_enabled: '饭前和出行前考虑招呼',
@@ -376,18 +382,58 @@ onUnmounted(() => {
       <section v-if="status && (status.mode === 'contact_chain' || chain?.next_at)" class="proactive-section">
         <h3>下次联系 <small v-if="chain?.source === 'manual'" class="muted">后台设定</small></h3>
         <dl class="summary-grid">
-          <div v-if="status.initiative?.eventMode && chain?.source !== 'manual'"><dt>下次判断</dt><dd>随新经历或挂念</dd></div>
+          <div v-if="status.initiative?.eventMode && chain?.source !== 'manual'"><dt>下次判断</dt><dd>{{ report?.trigger || '随新经历或挂念' }} {{ report?.next ? entryTime(report.next) : '' }}</dd></div>
           <div v-else><dt>下次联系时间</dt><dd>{{ chain?.next_at ? entryTime(status.nextAt || chain.next_at) : '等待建立主链' }}</dd></div>
           <div><dt>理由</dt><dd>{{ chain?.reason || status.nextReason || '—' }}</dd></div>
           <div><dt>上次主动发出时间</dt><dd>{{ entryTime(chain?.last_sent) }}</dd></div>
           <div><dt>连续未回</dt><dd>{{ chain?.unanswered ?? status.unanswered ?? 0 }} 次</dd></div>
         </dl>
-        <p v-if="status.contactWaiting" class="entry-text muted">已到点 · {{ status.contactWaiting }}</p>
+        <p v-if="status.contactWaiting" class="entry-text muted">{{ status.initiative?.eventMode && chain?.source !== 'manual' ? '联系条件' : '已到点' }} · {{ status.contactWaiting }}</p>
         <p v-if="chain?.last_decision" class="entry-text muted">最近判断 · {{ chain.last_decision }}</p>
         <p v-if="status.mode === 'contact_chain'" class="entry-text muted">联系由她自行决定，仍会顾及睡眠和未回复的消息。</p>
         <p v-else-if="status.minimumIntervalMinutes" class="entry-text muted">两次联系至少间隔 {{ status.minimumIntervalMinutes }} 分钟，未回复会逐渐放缓。</p>
       </section>
 
+      <section v-if="report" class="proactive-section">
+        <h3>自主活动记录</h3>
+        <div class="contact-toolbar">
+          <n-tag v-for="(on, label) in report.settings" :key="label" :type="on ? 'success' : 'default'" size="small">{{ label }} · {{ on ? '开' : '关' }}</n-tag>
+        </div>
+        <p class="muted">首次问候、晚安和阅读可在本页调整。<a href="#image-gen">生图与现场画面</a> · <a href="#moments">空间动态</a></p>
+        <p v-if="report.pause" class="entry-text">{{ report.pause }}</p>
+        <p v-if="!report.settings['现场画面'] || !report.settings['生图总开关']" class="muted">现场补图已暂停。生图总开关和主世界现场画面需同时开启。</p>
+        <dl class="summary-grid">
+          <div><dt>可选阅读</dt><dd>{{ report.readingOffered }}</dd></div>
+          <div><dt>决定去读</dt><dd>{{ report.readingSelected }}</dd></div>
+          <div><dt>取得资料编号</dt><dd>{{ report.readingSaved }}</dd></div>
+          <div><dt>个人活动再看</dt><dd>{{ report.privateReturn ? entryTime(report.privateReturn) : '等新线索' }}</dd></div>
+        </dl>
+        <small class="muted">阅读数字只统计今日保留的自主判断，旧记录可能缺字段。重新考虑的时间不保证发言。</small>
+        <div class="contact-toolbar">
+          <n-button v-for="name in ['全部', '联系', '自主生活', '兴趣', '阅读', '空间', '现场补图']" :key="name" size="small"
+                    :type="journal === name ? 'primary' : 'default'" @click="journal = name">
+            {{ name }}
+          </n-button>
+        </div>
+        <div class="journal-list">
+          <template v-if="journal === '现场补图'">
+            <p v-if="!report.scenes.length" class="muted">暂无现场补图任务</p>
+            <p v-for="(row, i) in report.scenes" :key="i">{{ entryTime(row.at) }} · {{ ({ done: '已附回', waiting: '等待', running: '生成中', cancelled: '已取消', unknown: '待核对', ready: '待附回', failed: '失败' })[row.state] || row.state }} {{ row.reason }}</p>
+          </template>
+          <template v-else>
+            <p v-if="!journalRows.length" class="muted">尚无符合条件的记录</p>
+            <article v-for="(row, i) in journalRows" :key="i" class="entry-text">
+              <b>{{ entryTime(row.at) }} · {{ row.group }} · {{ row.sent ? '已发出' : autonomyActions[row.action] || row.action || row.status }}</b>
+              <small> {{ row.phase }} {{ row.edge }} {{ row.action ? autonomyStatusLabel(row.status) : '' }}</small>
+              <div>{{ row.decision || row.reason }}</div>
+              <div v-if="row.execution" class="muted">执行 · {{ row.execution }}</div>
+              <small v-if="row.readId">阅读记录 #{{ row.readId }}</small>
+              <small v-else-if="row.group === '自主生活'"> {{ row.readingBlock || (row.options?.includes('read_full') ? '本次可阅读' : '本次未提供阅读') }}
+                {{ row.options?.includes('interest') ? ' · 可发展兴趣' : '' }}</small>
+            </article>
+          </template>
+        </div>
+      </section>
       <section v-if="status?.coordination" class="proactive-section">
         <h3>后台发言协调</h3>
         <p class="entry-text">
@@ -974,4 +1020,10 @@ onUnmounted(() => {
 .care-view label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .care-view select { max-width: 100%; padding: 5px; }
 .care-view input[type="checkbox"] { width: auto; }
+</style>
+
+<style scoped>
+.journal-list { max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.journal-list article { padding: 10px 4px; border-bottom: 1px solid #819b8426; }
+.journal-list small { opacity: .78; }
 </style>

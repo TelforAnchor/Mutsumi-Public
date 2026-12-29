@@ -9,6 +9,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from app.life.reminder_delivery import PENDING
 from app.life.time import local_time
 
 if TYPE_CHECKING:
@@ -238,7 +239,7 @@ def context_line(db: Database, world_id: str, query: str = "", *, include_active
 def reminder_is_pending(db: Database, reminder_id: int) -> bool:
     return db.query_one(
         "SELECT r.id FROM reminders r LEFT JOIN plans p ON p.id=r.plan_id AND p.world_id=r.world_id"
-        " WHERE r.id=? AND r.sent=0 AND r.cancelled_at=''"
+        f" WHERE r.id=? AND {PENDING}"
         " AND (r.plan_id IS NULL OR (p.status='active' AND p.check_enabled=1))", (reminder_id,),
     ) is not None
 

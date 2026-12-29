@@ -447,7 +447,8 @@ class CompanionWatchService:
                       "。值得开口才设为 true，reply_bubbles 仅放一句短台词。\n" + stack.render_block(memory))
             from app.companion.visual import guidance
             prompt += "\n" + guidance(ctx.sender, watch_scene, proactive=True)
-            from app.core.time_awareness import guidance as time_guidance, guard
+            from app.core.time_awareness import guard
+            from app.core.time_awareness import guidance as time_guidance
 
             prompt += "\n" + time_guidance(self.clock,self.clock.now(),role=role,since=self.session_start(now))
             prompt += "采样时间仅说明画面采集时刻。影片进度、字幕和历史报时都不是当前时间。"

@@ -120,17 +120,22 @@ async def test_draft_invalidation(rig, invalid):  # noqa: F811
     assert not rig.moments.db.get_meta(rig.moments._draft_key)
 
 
-async def test_feed_tone_and_photo_flag(rig):  # noqa: F811
+@pytest.mark.parametrize("review", [True, False])
+async def test_feed_tone_and_photo_flag(rig, review):  # noqa: F811
+    rig.settings.moments_caption_review = review
     enable(rig)
     first = add_event(rig, "personal_moment", "收了琴谱", DAY)
     second = add_event(rig, "personal_moment", "听见雨声", DAY, photo_worthy=False)
     choices = {row["id"]: row for row in rig.moments.autonomy_material(DAY)["life"]}
     assert "photo_worthy" not in choices[first] and choices[second]["photo_worthy"] is False
     caption = "今早把旧琴谱一张一张放回了原来的夹子里。" * 4 + "\n才发现少了一页。"
-    rig.models.chat.side_effect = [response(action="text", id=first), response(text=caption)]
+    rig.models.chat.side_effect = [response(action="text", id=first), response(text=caption),
+                                   response(keep=[1, 2, 3, 4, 5])]
     assert (await initiative.share(rig, DAY, None))[0] == "已发文字"
     assert rig.moments.list_posts()[0]["text"] == caption
-    prompt = rig.models.chat.await_args.args[1][0]["content"]
+    requests = [call.args[1] for call in rig.models.chat.await_args_list]
+    prompt, = (messages[0]["content"] for messages in requests if "写一条朋友圈动态" in messages[0]["content"])
+    assert sum("独立校对一条朋友圈动态" in messages[0]["content"] for messages in requests) == int(review)
     assert all(t in prompt for t in ("朋友圈", "催回复", "收件人", "纯景物", "局部实拍"))
     assert "只写一行" not in prompt
 

@@ -75,8 +75,9 @@ def foreground_window() -> tuple[str, str]:
 
 
 def _grab_region(box):
-    from PIL import Image, ImageGrab
     import sys
+
+    from PIL import Image, ImageGrab
 
     if sys.platform == "win32":
         try:

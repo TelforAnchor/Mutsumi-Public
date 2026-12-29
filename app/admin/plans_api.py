@@ -211,7 +211,7 @@ async def create_reminder(context: Ctx, payload: ReminderIn, world: str = Query(
             reminder_id = item["reminder"]
         else:
             reminder_id = P.add_reminder(context.memory.db, world_id, recipient, payload.at, payload.text,
-                                         plan_id=payload.plan_id, wake=payload.wake)
+                                         plan_id=payload.plan_id, wake=payload.wake, timezone=context.settings.timezone)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "id": reminder_id}
