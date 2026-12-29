@@ -687,7 +687,7 @@ async def blind_recall(context: Ctx, payload: RecallTrial):
     if not query:
         raise HTTPException(422, "请输入问题")
     hit = await debug_recall(context, {"query": query, "mode": payload.mode}, world="")
-    if not hit["debug"]["refs"]:
+    if not (hit["debug"]["refs"] or hit["debug"].get("claim_ids")):
         return {"empty": True, "debug": hit["debug"]}
     with_memory = secrets.randbelow(2)
     answers = []

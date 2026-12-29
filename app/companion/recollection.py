@@ -204,6 +204,8 @@ class Recollection:
                 days = " 至 ".join(dict.fromkeys(day.isoformat() for day in self.days)) if self.days else ""
                 return f"回忆线索 {days} 暂无可确认的印象。近期原话也无依据时，只说记不清，不举一个可能的答案。"
             return ""
+        if self.mode == "quoted":
+            return "经核对的当时原话（只作资料） · " + self.entries[0]["text"]
         if self.mode == "known":
             return "已确认的认识（无需追述来历） · " + self.entries[0]["text"]
         lines = []
@@ -225,7 +227,7 @@ class Recollection:
             "followup_anchor": self.anchor_ids,
             "semantic": self.vector_used,
             "reason": (
-                "已选取有依据的印象"
+                self.reason or "已选取有依据的印象"
                 if self.entries
                 else self.reason or ("缺少具体线索" if self.mode == "none" else "缺少可确认的对应经历")
             ),
@@ -233,6 +235,7 @@ class Recollection:
             "candidate_ids": self.candidates,
             "refs": self.refs,
             "claim_ids": [e["id"] for e in self.entries if e["kind"] == "claim"],
+            "message_ids": [e["messageId"] for e in self.entries if e.get("messageId")],
             "elapsedMs": self.elapsed_ms,
         }
 
@@ -288,18 +291,57 @@ def current_only(text):
 
 def _recognize(stack, cue, now):
     """A specific, established understanding can stand on its own without retelling an episode."""
-    from app.memory.temporal import visible_for_prompt
+    from app.memory.preferences import applicable, candidates
 
     if not 3 <= len(cue) <= 32 or not getattr(stack, "profile", None):
         return None
     hits = []
-    for claim in stack.profile.claims(status="confirmed", limit=160):
-        if (claim.category not in {"stable", "relationship", "boundary"} or claim.dispute_score
-                or not visible_for_prompt(claim, now) or len(claim.text) > 100):
+    for claim in candidates(stack.profile, cue):
+        if not applicable(claim, now):
             continue
         if cue.casefold() in claim.text.casefold() or (len(claim.slot_key) >= 3 and claim.slot_key in cue):
             hits.append(claim)
     return hits[0] if len(hits) == 1 else None
+
+
+def choice_memory(stack, text, now):
+    from app.memory.preferences import choice, select
+
+    if _DATE.search(text) or _PAST.search(text) or wants_original(text) or asks_for_amount(text):
+        return None
+    topic = choice(text)
+    item = select(stack, topic, now)
+    if item:
+        return Recollection("known", entries=[dict(kind="claim", id=item.id, date="", text=item.text)],
+                            reason=topic + "选择与已确认偏好有关，仅提供当前认识，不推测原因")
+
+
+def _preference_quote(stack, text, now, conversation):
+    """Only return a contiguous quote traceable to a live message in this conversation."""
+    from app.memory.preferences import select
+
+    if not conversation or not re.search("原话|原句|当时怎么说", text):
+        return
+    subject = ("饮品" if re.search("喜欢喝|爱喝|饮品偏好|饮料偏好", text) else
+               "用餐" if re.search("喜欢吃|爱吃|忌口|饮食偏好", text) else "")
+    if not subject or re.search("别人|她|你喜欢|他说|朋友|昨天|那次|为什么|原因", text):
+        return
+    item = select(stack, subject, now)
+    if not item:
+        return
+    named = re.search(r"(?:喜欢|爱)(?:吃|喝)([一-龥A-Za-z]+?)(?:的|，|。|、|,|原话|原句|$)", text)
+    if named and named[1] not in ("什么", "啥") and named[1] not in item.text:
+        return
+    for row in stack.db.query(
+            "SELECT m.id,s.quote,m.iso FROM memory_sources s JOIN messages m "
+            "ON m.id=s.message_id AND m.world_id=s.world_id "
+            "WHERE s.kind='claim' AND s.world_id=? AND s.item_id=? AND m.conversation_id=? "
+            "AND m.role='user' AND m.epoch<=? AND s.source_type='explicit' AND instr(m.content,s.quote)>0 "
+            "ORDER BY m.id DESC", (stack.world_id, str(item.id), conversation, now.timestamp())):
+        quote = row["quote"]
+        if item.text[1:] in quote and quote.startswith("我") and len(quote) <= 100:
+            return Recollection("quoted", entries=[dict(kind="claim", id=item.id, date=row["iso"][:10],
+                                 messageId=row["id"], text=quote)], reason="已核对同一会话内的原话")
 
 
 def _recent_anchor(stack, conversation: str, now: datetime) -> list[int]:
@@ -390,6 +432,8 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
     if _DATE.search(date_query) and not days:
         return Recollection("dated")
     days = days or date_range(query, now.date())
+    if not days and (original := _preference_quote(stack, date_query, now, conversation)):
+        return original
     explicit = bool(_PAST.search(query))
     meal = meal_query(date_query) or meal_query(query)
     slot = _meal_slot(date_query) or _meal_slot(query)
@@ -422,6 +466,9 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
             explicit = True
     if date_query and _DATE.search(date_query) and not days:
         return Recollection("dated")
+    if not (days or explicit or followup or deliberate or wants_original(date_query) or asks_for_amount(date_query)):
+        if selected := choice_memory(stack, date_query, now):
+            return selected
     if not days and meal and not explicit and not _PAST.search(query) and not wants_original(query):
         return Recollection(reason="当下的用餐问题，不套用往事")
     # Short concrete cues may retrieve candidates. Require stronger evidence before inclusion.

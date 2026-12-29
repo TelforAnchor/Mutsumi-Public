@@ -382,6 +382,11 @@ onUnmounted(() => { loadVersion += 1; detailVersion += 1; pageVersion += 1; wind
         <template v-if="preview">
           <p>{{ preview.debug.reason }} · {{ preview.debug.semantic == null ? '无需向量' : preview.debug.semantic ? '向量已参与' : '未用向量' }} · 候选 {{ preview.debug.candidate_ids.length }} 包 · {{ preview.debug.elapsedMs }} ms</p>
           <div v-if="preview.block" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ preview.block }}</div>
+          <p v-if="preview.debug.claim_ids?.length" class="muted">
+            {{ preview.debug.claim_ids.map(id => '画像 #' + id).join('、') }}
+            <span v-if="preview.debug.message_ids?.length"> · 原话 #{{ preview.debug.message_ids.join('、') }}</span>
+            <span v-else> · 当前认识，未展开往事</span>
+          </p>
           <p v-if="preview.debug.refs.length" class="muted">引用 {{ preview.debug.refs.map(r => (r.kind === 'episode' ? '记忆包' : '事实') + ' #' + r.id).join('、') }}</p>
         </template>
       </n-card>

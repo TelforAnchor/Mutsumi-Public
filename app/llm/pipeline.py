@@ -693,7 +693,13 @@ class DialogPipeline:
         turn.diagnostics["perceive_ms"] = elapsed_ms(turn.started_at)
         recall_start = time.perf_counter()
         recalled = ""
-        if mode == "legacy":
+        from app.companion.recollection import choice_memory
+        known = (choice_memory(stack, message.text or "", frame.now)
+                 if mode != "hybrid" and isinstance(stack, MemoryStack) else None)
+        if known:
+            recalled = known.prompt()
+            frame.recall = known.diagnostic()
+        elif mode == "legacy":
             from app.companion.recollection import current_only
 
             query = (turn.user_content if self.settings.resource_game_mode or current_only(turn.user_content)
@@ -840,6 +846,8 @@ class DialogPipeline:
         # 「关于他」固定块：名字/备注/关系/城市等，不依赖检索命中。
         # 放在回忆块最前面——先知道他是谁，再看这次想起了什么。
         key_info = self._key_info(stack=stack, decision=decision, message=message, include_habits=False)
+        if (frame.recall or {}).get("mode") == "known" and recalled.partition(" · ")[2] in key_info:
+            recalled = ""
         from app.life.plan_lifecycle import context_line as plan_context
 
         plans_info = plan_context(stack.db, stack.world_id, message.text) if stack is not None else ""

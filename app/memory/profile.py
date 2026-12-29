@@ -393,6 +393,20 @@ class ProfileStore:
             or visible_for_prompt(row, stamp)
         ][: limit if limit >= 0 else None]
 
+    def recognition_candidates(self, cue=""):
+        """Filter before materializing claims. No ranking cutoff or wall-clock expiry here."""
+        query = ("SELECT * FROM claims WHERE world_id=? AND status='confirmed' AND dispute_score=0 "
+                 "AND category IN ('stable','boundary','relationship') AND length(text)<=100 "
+                 "AND COALESCE(context_key,'')='' AND COALESCE(subject_key,'') IN ('','user','me')")
+        args = [self.world_id]
+        if cue:
+            query += " AND (instr(lower(text),lower(?)) OR (length(slot_key)>=3 AND instr(?,slot_key)))"
+            args.extend([cue, cue])
+        else:
+            query += " AND category!='relationship' AND (pinned OR confirmed_reason='explicit_user_statement')"
+        for row in self.db.query(query, args):
+            yield self._row_to_claim(row)
+
     def get_claim(self, claim_id: str) -> Claim | None:
         row = self.db.query_one(
             "SELECT * FROM claims WHERE world_id = ? AND claim_id = ?", (self.world_id, claim_id)

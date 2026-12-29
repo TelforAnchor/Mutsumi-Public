@@ -543,6 +543,7 @@ class Consolidator:
             report.titles.append(title)
 
             from app.memory.hygiene import explicit_statement, factual, unsupported_home
+            from app.memory.preferences import stated
 
             original = "。".join(m.content for m in batch if m.role == "user")
             for vector_offset, row in enumerate(fact_rows, 1):
@@ -591,9 +592,15 @@ class Consolidator:
                 if len(quote) < 4 or not any(quote in original for original in user_evidence):
                     continue
                 message = next(m for m in batch if m.role == "user" and quote in m.content)
-                if not factual(message.content, quote) or unsupported_home(text, quote):
+                preference = stated(message.content, quote, text) if category in ("stable", "boundary") else None
+                if preference is False or unsupported_home(text, quote):
                     continue
-                explicit = explicit_statement(row, message.content, quote)
+                if preference is True:
+                    explicit = row.get("explicit") is True
+                else:
+                    if not factual(message.content, quote):
+                        continue
+                    explicit = explicit_statement(row, message.content, quote)
                 outcome = self.profile.upsert_claim(
                     message_id=message.id,
                     anchor_now=message.epoch,
