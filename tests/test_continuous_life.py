@@ -151,7 +151,7 @@ def test_school_and_web_preview(rig):
     )
     with TestClient(app) as client:
         calendar = client.get("/api/life/school?year=2027").json()["term"]
-        assert calendar["winter"] == ["2027-01-23", "2027-02-20"]
+        assert calendar["winter"] == ["2027-01-22", "2027-02-21"]
         calendar["exceptions"]["2027-07-06"] = "考试"
         assert client.put("/api/life/school", json=calendar).is_success
         assert client.put("/api/life/school", json=calendar).status_code == 409

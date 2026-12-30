@@ -360,7 +360,9 @@ async def edit_today(context: Ctx, payload: TodayBody) -> dict[str, Any]:
 @router.get("/school")
 async def read_term(context: Ctx, year: int | None = Query(None, ge=2000, le=2199)):
     now = aware(context.clock.now(), context.settings.timezone)
-    return {"term": school.term(context.memory.db, year or now.year), "now": now.isoformat(),
+    selected = year or now.year
+    return {"term": school.term(context.memory.db, selected), "now": now.isoformat(),
+            "knowledge": school.knowledge(context.memory.db, now.date(), year=selected),
             "zone": context.settings.timezone,
             "trip": journey.view(context.memory.db, now, context.memory.world_id)}
 

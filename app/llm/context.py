@@ -26,6 +26,16 @@ def daily_context(stack, role):
             + outline)
 
 
+def current_detail(stack, role):
+    """One observed, still active outline line. Do not expose proposed outcomes."""
+    phase_id = (role.phase or {}).get("phase_id")
+    if phase_id and role.availability in {"free", "break"}:
+        from app.life.timeline import life_outline
+        return next((line for line in life_outline(stack, role).splitlines()
+                     if line.startswith(f"{phase_id} ") and "进行中" in line), "")
+    return ""
+
+
 def role_context(role, conversation: str) -> str:
     """对话与主动联系共用同一份已结算的角色事实。"""
     facts = role.public()

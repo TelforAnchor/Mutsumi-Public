@@ -332,8 +332,10 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
         from app.life.templates import get_plan, plan_revision
 
         day = date.fromisoformat(value.day) if value.day else now.date()
-        if not now.date() <= day <= now.date() + timedelta(days=1):
-            raise ValueError("日程读取支持今天和明天")
+        if value.calendar or not now.date() <= day <= now.date() + timedelta(days=1):
+            from app.life.school import GUIDANCE, knowledge
+            return {"school": knowledge(stack.db, now.date(), focus=value.calendar,
+                                        day=day if value.day else None) + GUIDANCE}
         from app.life.adaptive import model_view
         from app.life.timeline import effective_day, resolve
         role = stack.role_snapshot(now) if hasattr(stack, "role_snapshot") else None

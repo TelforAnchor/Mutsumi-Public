@@ -7,6 +7,7 @@ const props = defineProps({ plan: { type: Object, default: null } })
 const emit = defineEmits(['updated'])
 const { run, loading, notify } = useAsync()
 const term = ref()
+const knowledge = ref('')
 const clock = ref('')
 const zone = ref('')
 const trip = ref({})
@@ -23,7 +24,8 @@ async function load(year) {
   const id = ++requestId
   const data = await run(() => api.lifeTemplates.school(year))
   if (!data || id !== requestId) return
-  term.value = data.term
+  term.value = { ...data.term, announced: { ...data.term.announced } }
+  knowledge.value = data.knowledge
   exceptions.value = Object.entries(data.term.exceptions).map(([day, type]) => ({ day, type }))
   if (year) return
   trip.value = data.trip
@@ -38,6 +40,10 @@ async function load(year) {
 watch(() => props.plan, value => { if (value) load() }, { immediate: true })
 watch(form, () => { preview.value = null }, { deep: true })
 
+function setNotice(key, day) {
+  if (day) term.value.announced[key] = day
+  else delete term.value.announced[key]
+}
 async function save() {
   const entries = Object.fromEntries(exceptions.value.map(row => [row.day, row.type]))
   if (entries[''] || Object.keys(entries).length !== exceptions.value.length) {
@@ -46,10 +52,13 @@ async function save() {
   const data = await run(() => api.lifeTemplates.saveSchool({ ...term.value, exceptions: entries }),
     { success: '校历已保存，今天已排定的内容保留' })
   if (data) {
-    term.value = data
+    term.value = { ...data, announced: { ...data.announced } }
     preview.value = null
     const current = await run(() => api.lifeTemplates.school(data.year))
-    if (current) trip.value = current.trip
+    if (current && term.value.year === current.term.year) {
+      trip.value = current.trip
+      knowledge.value = current.knowledge
+    }
   }
 }
 async function submit(action, inspect = false) {
@@ -84,17 +93,23 @@ async function submit(action, inspect = false) {
               <strong>{{ term.year }} 学年</strong>
               <n-button size="tiny" :disabled="loading || term.year >= 2199" @click="load(term.year + 1)">下一年</n-button>
             </n-space>
-            <p class="muted">起止日期均包含。预设寒假围绕春节，暑假在七八月，可按学校通知调整。已排定的今天和人工日程保留。</p>
+            <p class="muted">起止均包含。默认寒假从春节前 15 天到节后 15 天，暑假在七八月。保存后保留今天与手动日程。</p>
             <div v-for="(label, key) in periods" :key="key" class="row">
-              <span>{{ label }}</span>
+              <strong>{{ label }}</strong>
               <template v-if="term[key]">
                 <input v-model="term[key][0]" type="date" :aria-label="label + '开始'">
                 至
                 <input v-model="term[key][1]" type="date" :aria-label="label + '结束'">
-                <n-button text @click="term[key] = null">清除</n-button>
+                <n-button text @click="term[key] = null; setNotice(key, '')">清除</n-button>
+                <label class="notice-date">
+                  学校通知日期
+                  <input type="date" :aria-label="label + '通知日期'" :max="term[key][1]"
+                         :value="term.announced[key] || ''" @change="setNotice(key, $event.target.value)">
+                </label>
               </template>
               <n-button v-else size="small" @click="term[key] = ['', '']">未设置，补录日期</n-button>
             </div>
+            <p class="muted">通知日期可留空。填未来日期时，睦在那天前只按惯例估计。返校、考试等例外始终优先。</p>
             <div v-for="(row, i) in exceptions" :key="i" class="row">
               <input v-model="row.day" type="date" aria-label="例外日期">
               <select v-model="row.type" aria-label="当天安排">
@@ -106,6 +121,10 @@ async function submit(action, inspect = false) {
               <n-button size="small" @click="exceptions.push({ day: '', type: '返校' })">添加例外日期</n-button>
               <n-button size="small" :loading="loading" @click="save">保存校历</n-button>
             </n-space>
+            <div v-if="knowledge" class="knowledge">
+              <strong>睦现在知道的校历 · 已保存</strong>
+              <p>{{ knowledge }}</p>
+            </div>
           </section>
           <section>
             <strong>共同出行</strong>
@@ -140,6 +159,9 @@ async function submit(action, inspect = false) {
 
 <style scoped>
 .term-card { margin-bottom: 16px }
+.notice-date { flex-basis: 100%; color: var(--text-color-2); font-size: 13px }
+.knowledge { padding: 12px 14px; margin-top: 14px; border-left: 3px solid #779a87; background: #779a8710; line-height: 1.7 }
+.knowledge p { margin: 5px 0 0 }
 .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 24px }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 }
 input, select { border: 1px solid #8a998666; border-radius: 7px; padding: 5px 8px; color: inherit; background: var(--n-color, transparent); font: inherit; max-width: 100% }

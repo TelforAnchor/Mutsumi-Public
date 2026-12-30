@@ -120,11 +120,25 @@ def brief(stack, recent=(), *, planning=False):
     return goals[:2 if planning else 5]
 
 
-def relevant(stack, query):
+def foreground(goals, role, detail=""):
+    """Only match the ongoing activity, never infer work from a goal or a future step."""
+    if role.availability not in {"free", "break"}:
+        return None
+    activity = str(role.character.activity or "")
+    confirmed = detail.partition("（已确认：")[2]
+    for g in goals:
+        if g["state"] != "active" or g["manual_pause"] or g["stalls"] >= 2:
+            continue
+        if any(_matches(g["title"], source) for source in (activity, confirmed) if source):
+            return {k: g[k] for k in ("revision", "title", "next", "motive", "view") if g.get(k)}
+    return None
+
+
+def relevant(stack, query, *, goals=None):
     from app.companion.recollection import _DATE
     if not query or not enabled(stack) or _DATE.search(query):
         return ""
-    candidates = [g for g in snapshot(stack) if _matches(g["title"], query)]
+    candidates = [g for g in (goals if goals is not None else snapshot(stack)) if _matches(g["title"], query)]
     if len(candidates) == 1:
         g = candidates[0]
         info = [f'{g["title"]}（{g["at"][:10]}，{g["status"]}）', "实践记录：" + (g["result"] or "暂无结果")]

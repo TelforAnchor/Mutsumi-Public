@@ -66,6 +66,7 @@ class WebResearch(Arguments):
 
 class LifeRead(Arguments):
     day: str = ""
+    calendar: Literal["", "寒假", "暑假", "假期", "校历"] = ""
 
 
 class LifeDetail(Arguments):
@@ -235,7 +236,7 @@ _CATALOG = (
         "current_life",
         LifeRead,
         "read",
-        "查看当前生活、相处场景、有效约定和习惯，以及日程版本。day 可指定今天或明天的 YYYY-MM-DD，用于安排。",
+        "今天明天查完整日程。远期 day 填 YYYY-MM-DD 查校历，calendar 查假期与例外。已有 working_card.school 时不重复查。",
     ),
     Capability(
         "remember_reminder",

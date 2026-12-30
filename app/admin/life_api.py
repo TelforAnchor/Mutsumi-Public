@@ -209,6 +209,9 @@ async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, An
     now = context.clock.now()
     role = stack.role_snapshot(now)
     slot = role.slot
+    goals = interests.snapshot(stack)
+    from app.llm.context import current_detail
+    detail = current_detail(stack, role) if goals else ""
     threads = [_thread_payload(stack.db, thread) for thread in T.list_threads(stack.db, include_done=True)]
     for thread in threads:
         if thread["progression_mode"] == "schedule":
@@ -234,7 +237,8 @@ async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, An
             "end": slot.end.strftime("%H:%M"),
         },
         "threads": threads,
-        "interests": interests.snapshot(stack),
+        "interests": goals,
+        "foreground": interests.foreground(goals, role, detail) if interests.enabled(stack) else None,
         "interestEnabled": interests.enabled(stack),
         "pendingShares": pending,
         "events": events,

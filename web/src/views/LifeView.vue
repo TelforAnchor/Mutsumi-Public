@@ -203,6 +203,12 @@ onMounted(load)
         <n-input v-model:value="motivation" maxlength="100" placeholder="为什么想做（可选）" />
         <n-button size="small" :disabled="loading || interestName.trim().length < 2" @click="changeInterest('start')">添加兴趣</n-button>
       </n-space>
+      <p v-if="data?.foreground" class="page-hint">
+        与此刻活动相关 · <strong>{{ data.foreground.title }}</strong>。她能在普通交流中考虑这件事，无须主动提起。
+      </p>
+      <p v-else-if="data?.interestEnabled && data?.interests?.length" class="page-hint">
+        当前活动与已有兴趣没有明确关联。暂不把以后的打算当作正在做的事。
+      </p>
       <p v-if="!data?.interests?.length" class="muted">暂时没有记录。</p>
       <div v-for="g in data?.interests" :key="g.id" style="margin-top:14px;border-top:1px solid #8883;padding-top:10px">
         <n-space align="center">
