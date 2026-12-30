@@ -328,7 +328,8 @@ onUnmounted(() => {
           </label>
           <span class="muted">只影响她的倾向。安静动作和随口分享不累计待回复。</span>
         </div>
-        <p v-if="interaction.wish">还想说的事 · {{ interaction.wish }} <small>最晚保留到 {{ entryTime(interaction.expires) }}</small></p>
+        <p v-if="interaction.wish">{{ interaction.wishKind === 'personal' ? '想了解你的事' : '还想说的事' }} · {{ interaction.wish }}
+          <small v-if="interaction.wishWhen">机会 · {{ interaction.wishWhen }}</small> <small>最晚保留到 {{ entryTime(interaction.expires) }}</small></p>
         <p v-if="interaction.returnAt">她想在 {{ entryTime(interaction.returnAt) }} 再考虑一次</p>
         <div class="contact-toolbar">
           <n-button size="small" :loading="loading" @click="tryInteraction">预演此刻的选择</n-button>

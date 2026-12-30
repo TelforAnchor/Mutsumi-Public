@@ -40,6 +40,16 @@ async def runtime_policy(context: Ctx):
     return {**policy(context.settings), **({"reaction": reaction} if reaction else {}), "ready": state.get("owner") == "pc" and state.get("phase") == "ready"}
 
 
+@router.get("/history-preview")
+async def viewing_history(context: Ctx):
+    from app.companion.viewing_history import replay
+
+    owner = context.access.owner()
+    if not owner:
+        raise HTTPException(409, "未找到伴侣会话")
+    return replay(context.memory.for_world(owner.world_id), owner.key, context.clock.now())
+
+
 @router.get("/status")
 async def status(context: Ctx):
     return context.watch.status()

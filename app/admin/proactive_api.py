@@ -157,6 +157,7 @@ async def status(context: Ctx, conversationId: str = Query(default="")) -> dict[
         payload["interaction"] = {
             "scope": interaction.scope(role, conversation_id), "edge": visit[-2],
             "wish": wish.get("text", ""), "expires": wish.get("expires"),
+            "wishKind": wish.get("kind", ""), "wishWhen": wish.get("when", ""),
             "returnAt": autonomy.get("return_at"), "forms": interaction.FORMS,
             "settings": {k: getattr(context.settings, k) for k in (
                 "contact_life_enabled", "contact_gesture_enabled", "contact_wish_enabled", "contact_near", "contact_remote")},

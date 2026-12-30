@@ -215,6 +215,7 @@ onMounted(load)
             </n-popconfirm>
           </template>
         </n-space>
+        <p v-if="g.view">她目前的看法 · {{ g.view }} <small>经历 #{{ g.view_source }}</small></p>
         <p v-if="g.motive">最初的动机 · {{ g.motive }}</p>
         <p v-if="g.research">查过的资料 · {{ g.research }}</p>
         <p v-if="g.result">实际经历 · {{ g.result }}</p>

@@ -11,6 +11,10 @@ import { useAsync } from '../useAsync'
 
 const { run, notify } = useAsync()
 const live = ref(null)
+const pattern = ref(null)
+async function previewHistory() {
+  await run(async () => { pattern.value = await api.watch.history() })
+}
 const config = computed(() => live.value?.config)
 const capture = computed(() => store.status?.localCapture)
 const local = ref(null)
@@ -249,6 +253,15 @@ onUnmounted(() => {
       <NButton size="small" @click="run(refresh)">刷新</NButton>
     </div>
     <template v-if="config">
+      <details style="margin-bottom: 14px">
+        <summary>一起看视频的习惯 · 仅回放</summary>
+        <p>看过去 28 天同类校历的晚上。只统计有观看凭据或明确说不看的日子，已说明有事的晚上另计。没有回执视为未知。</p>
+        <NButton size="small" @click="previewHistory">查看近期规律</NButton>
+        <p v-if="pattern">{{ pattern.dayType }} · 可比较 {{ pattern.comparable }} 晚，其中 {{ pattern.seen }} 晚一起观看。
+          {{ pattern.time ? '常见记录时间约 ' + pattern.time : '证据还不够判断时间' }}。{{ pattern.status }}。
+          {{ pattern.difference ? '这次与近期规律有区别。' : '' }}</p>
+        <small>这里看的是共同活动记录，不代表她一定期待。不会改变心情、设置约定或主动发消息。</small>
+      </details>
       <NCard size="small" class="main">
         <div class="row">
           <div>

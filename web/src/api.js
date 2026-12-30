@@ -95,6 +95,7 @@ export const api = {
   watch: {
     player: body => request('/api/watch/player', { method:'POST', body }),
     status: () => request('/api/watch/status'),
+    history: () => request('/api/watch/history-preview'),
     update: (body) => request('/api/watch/config', { method: 'PUT', body }),
     tick: () => request('/api/watch/tick', { method: 'POST' }),
     clear: () => request('/api/watch/clear', { method: 'POST' }),

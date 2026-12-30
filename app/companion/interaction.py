@@ -119,6 +119,56 @@ def active_wish(last, now, setting, conversation, visit):
     return {}
 
 
+_DECLINE = re.compile(r"不想(?:谈|说|聊|回答|解释)|别(?:再)?(?:问|提)|不用(?:再)?(?:问|猜)|不要(?:再)?(?:问|提)|保密|到此为止")
+_PHYSICAL = re.compile(r"递给|递过|身边|旁边|看着他|碰一下|伸手|坐到|眼前|这顿|桌上|屋里|走过去|靠近|抱一下")
+
+
+def declines_question(text):
+    return bool(_DECLINE.search(text))
+
+
+def personal(stack, conversation, now):
+    if not getattr(stack.settings, "contact_wish_enabled", False):
+        return {}
+    last = json.loads(stack.db.get_meta("autonomy:" + stack.world_id) or "{}")
+    item = active_wish(last, now, True, conversation, [])
+    return item if item.get("kind") == "personal" else {}
+
+
+def remember_question(stack, conversation, now, text, proposal, *, outgoing=""):
+    """One unasked question in the existing wish slot. No reminder or search side effect."""
+    if not text or not isinstance(proposal, dict):
+        return
+    enabled = getattr(stack.settings, "contact_wish_enabled", False)
+    release = declines_question(text) or proposal.get("release") is True
+    if not release and not enabled:
+        return
+    def field(k):
+        raw = proposal.get(k)
+        return raw.strip() if isinstance(raw, str) else ""
+    quote, question, when = field("quote"), field("text"), field("when")
+    if not release and (not 3 <= len(quote) <= 72 or quote not in text or not 4 <= len(question) <= 96
+                        or not 2 <= len(when) <= 64 or _PHYSICAL.search(question + when)
+                        or re.search(r"他一定|他肯定|可能是|我猜|大概是|其实是|如果|假设|举例|比如", question + text)
+                        or not re.search(r"为什么|想知道|好奇|想问|想了解|怎么|什么|哪|是否|吗|[？?]", question)
+                        or re.search(r"[？?]|为什么|怎么会", outgoing)):
+        return
+    with stack.db.write():
+        key = "autonomy:" + stack.world_id
+        state = json.loads(stack.db.get_meta(key) or "{}")
+        old = state.get("wish") or {}
+        if release:
+            if old.get("kind") != "personal" or old.get("conversation") != conversation:
+                return
+            state["wish"] = {}
+        else:
+            if old.get("expires", 0) > now.timestamp():
+                return
+            state["wish"] = dict(kind="personal", conversation=conversation, text=question, cue=quote, when=when,
+                                 created=now.isoformat(), visit=[], expires=(now+timedelta(days=3)).timestamp())
+        stack.db.set_meta(key, json.dumps(state, ensure_ascii=False))
+
+
 def context(stack, role, conversation, now, settings, last):
     scene = role.scene or {}
     phase = role.phase or {}
@@ -161,7 +211,8 @@ def context(stack, role, conversation, now, settings, last):
                 preference=settings.contact_remote if where == "线上" else settings.contact_near,
                 life=settings.contact_life_enabled, allow_action=where == "同室" and settings.contact_gesture_enabled,
                 allow_invite=not bool(stack.db.get_meta(f"invitation-off:{stack.world_id}")),
-                allow_wish=settings.contact_wish_enabled, wish=wish.get("text", ""))
+                allow_wish=settings.contact_wish_enabled, wish=wish.get("text", ""),
+                question=wish if wish.get("kind") == "personal" else {})
 
 
 GROUND = (
@@ -197,6 +248,9 @@ async def decide(models, frame, contact, attention, options):
     info = {k: v for k, v in contact.items() if k not in ("reason", "revisit", "relationship")}
     info["relationship"] = {k: v for k, v in contact.get("relationship", {}).items() if k != "recent"}
     direction = DIRECTION
+    if frame.get("question"):
+        direction += ("question 是还没问过他的事。只有适合才问，不自己编原因，不搜索私事。"
+                      "若已回答、他不愿谈或你不再想问，填 release_question=true。选择问这件事时填 form=ask、use_question=true。")
     if frame.get("commitment"):
         direction += ("commitment 是已经答应他的事。判断是否该兑现、交代困难或暂缓。时间到了不说明已经完成。"
                       "有结果或想交代时选 contact_full，附 resume_id 为该事项 id。无关联系不填。"
@@ -214,12 +268,20 @@ def intention(frame, decision):
     commitment = frame.get("commitment")
     if not commitment or commitment["id"] != decision.get("resume_id") or form == "action":
         commitment = None
-    return dict(frame=frame, form=form, commitment=commitment, expects_reply=form != "action" and
+    return dict(frame=frame, form=form, commitment=commitment,
+                use_question=decision.get("use_question") is True and form == "ask", expects_reply=form != "action" and
                 decision.get("expects_reply", form == "ask") is True)
 
 
 def retain(frame, decision, conversation, now):
     value = decision.get("wish")
+    if frame.get("question") and frame["allow_wish"]:
+        if decision.get("release_question") is True:
+            return {}
+        if (decision.get("use_question") is True and decision.get("form") == "ask"
+                and decision.get("action") in ("contact_full", "contact_brief")):
+            return {}
+        return frame["question"]
     if (not frame["allow_wish"] or decision.get("action") not in ("pass", "defer")
             or not isinstance(value, str) or not value.strip()):
         return {}
@@ -238,6 +300,8 @@ def guidance(plan):
     specific = ("只在 action 字段写一个短小、可见且自然的动作，text、reply_bubbles、表情、图片和语音都留空。"
                 "不写心理、引语、台词、他的反应。" if plan["form"] == "action" else
                 "用自己的话表达，不需要回答就不用刻意收尾提问。")
+    if plan.get("use_question") and (question := frame.get("question")):
+        specific += ("此前私下想问他的事（没有答案，不能推定原因，未必现在合适）：" + question["text"])
     if ref := plan.get("commitment"):
         specific += ("回应先前的承诺。仅用已发生的事实和证据，阅读无正文不得假称查到了，没有结果可说明困难。"
                      "若这次给出结果，在 contact 里填 resolution=result；明确交代无法完成填 explain；"

@@ -569,6 +569,13 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 frame["commitment"] = pending
             options.intersection_update({"contact_brief", "contact_full", "pass", "defer"})
             attention = {k: v for k, v in attention.items() if k in ("倾向1到5", "挂念和待办")}
+            if not goals and role.availability in ("free", "break") and interests.enabled(stack):
+                goals = interests.brief(stack, recent)
+            if goals:
+                selected = next((g for g in goals if g.get("evidence") or g.get("view")), None)
+                if selected:
+                    attention["自己的近况"] = {k: selected[k] for k in ("title", "motive", "result", "view", "next")
+                                            if selected.get(k)}
             goals, hooks = [], []
             cues = [cue for cue in cues if cue["op"] == "album_recall"]
             if cues:
@@ -892,7 +899,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                     extra["return_at"] = next_at.timestamp() if requested else 0
                 if frame:
                     wish = interaction.retain(frame, decision, target.key, now)
-                    if status in {"decision_failed", "execution_failed"}:
+                    if status in {"decision_failed", "execution_failed"} or (
+                            frame.get("question") and decision.get("use_question") is True
+                            and not (handled_contact and outcome.sent)):
                         wish = last.get("wish", {})
                     scheduled = (action in ("pass", "defer") and _explicit_return(decision, now)
                                  and (not revisit or wish))

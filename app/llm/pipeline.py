@@ -189,6 +189,7 @@ class Turn:
     fresh_mood: bool = False
     appraised_tension: bool = False
     actor_profile: str = ""
+    personal_question: dict = field(default_factory=dict)
     started_at: float = field(default_factory=time.perf_counter)
     diagnostics: dict[str, Any] = field(default_factory=turn_metrics)
     tool_receipts: list[dict[str, Any]] = field(default_factory=list)
@@ -402,6 +403,9 @@ class DialogPipeline:
                     if not received_at or (received_at <= role.now and received_at.date() == role.now.date()
                                            and (not role.phase or received_at.strftime("%H:%M") >= role.phase["start"])):
                         turn.scene_evidence = raw_text
+                        from app.companion import interaction
+                        if interaction.declines_question(raw_text):
+                            interaction.remember_question(stack, message.conversation_id, role.now, raw_text, {})
                     from app.companion.runtime import available
 
                     turn.dual_mode = (self.settings.dual_pass_mode if available(self.models, stack)
@@ -788,7 +792,7 @@ class DialogPipeline:
                 current_detail = next((line for line in daily_context(stack, director_role).splitlines()
                                        if line.startswith(f"{phase_id} ") and "进行中" in line), "")
             from app.companion import desk
-            card = compiler.director_view(stack.db, stack.world_id, self.clock.now())
+            card = compiler.director_view(stack.db, stack.world_id, self.clock.now()) or {}
             if getattr(self.settings, "day_assistant_enabled", False):
                 from app.companion.affairs import pending_questions
                 card = {**(card or {}), "daybook": desk.brief(stack, self.clock.now(), topic=message.text or "")}
@@ -798,8 +802,16 @@ class DialogPipeline:
                     turn.context_manifest["question_ids"] = [q["id"] for q in questions]
             from app.memory import habit_selection
             if turn.dual_mode == "active":
-                from app.companion import invitations
+                from app.companion import invitations, interaction
+                from app.life import interests
                 from app.life.journey import director_card
+                if question := interaction.personal(stack, turn.conversation_id, frame.now):
+                    card["pending_question"] = {k: question[k] for k in ("text", "when", "cue")}
+                if interests.enabled(stack) and re.search(r"一起|陪我|想不想|愿不愿意|打算|你想|要不要|改天|想做", message.text or ""):
+                    goals = interests.brief(stack, planning=True)
+                    if goals:
+                        card["interests"] = [{k: g[k] for k in ("title", "motive", "view", "next") if g.get(k)}
+                                             for g in goals]
                 offers = invitations.recent(stack, turn.conversation_id, frame.now)
                 if offers:
                     card = {**(card or {}), "invitations": offers[:3]}
@@ -834,6 +846,8 @@ class DialogPipeline:
             else:
                 habits = await _pick_habits()
             plan = await self._settle_director_plan(turn, stack, message, frame, mode, raw_plan)
+            if plan and turn.dual_mode == "active":
+                turn.personal_question = getattr(plan, "personal_question", {})
             if (plan and turn.dual_mode == "active" and getattr(self.settings, "life_objects_enabled", False) and "objects" in card
                     and not plan.scene.hypothetical and not turn.context_manifest.get("director", {}).get("scene_rejected")
                     and message.message_id and turn.scene_evidence):
@@ -1591,9 +1605,11 @@ class DialogPipeline:
 
         turn.persisted = True
         if isinstance(stack, MemoryStack) and turn.delivered:
-            from app.companion import promises
+            from app.companion import interaction, promises
             try:
                 text = "\n".join(turn.delivered)
+                interaction.remember_question(stack, turn.conversation_id, self.clock.now(),
+                                              turn.scene_evidence, turn.personal_question, outgoing=text)
                 ref = turn.context_manifest.get("desk_pending")
                 proposal = getattr(turn.reply, "promise", {})
                 words = proposal.get("words")
