@@ -6,6 +6,7 @@ from app.companion import desk
 
 _NUM = r"(?:\d{1,3}|[一二两三四五六七八九十]{1,3})"
 _WAIT = re.compile(rf"(?:再等(?:我)?|等我)(?:一?小?会儿?|一下|一阵|(?P<n>{_NUM})分钟)(?:啊|吧|哦)?$")
+_WAIT_FOLLOW = re.compile(r"^(?:我(?:先|再|把|这|马上|就)|(?:画|接|收|写|看|读|忙|做|练|弄|吃|跑|弹|整理)完)")
 _TELL = r"(?:再|就|会|我|来|跟你|和你|回来|给你)*(?:告诉你|找你|跟你说|和你说|回你|发给你|给你看|给你发|说一声)"
 _AFTER = re.compile(rf"(?:(?P<min>{_NUM})分钟[以后之]*|(?P<h>\d{{1,2}})[:：](?P<m>\d{{2}})|"
                     rf"(?P<read>查完|查到后?|看完资料|看完这篇)|(?P<back>等你回来|你回来后)|"
@@ -36,7 +37,11 @@ def parse(text, now):
             continue
         m = _AFTER.search(quote)
         if not m:
-            wait = _WAIT.fullmatch(re.split(r"[，,]", quote)[-1].strip(" …"))
+            parts = [p.strip(" …") for p in re.split(r"[，,…]+", quote) if p.strip()]
+            wait = _WAIT.fullmatch(parts[-1]) if parts else None
+            if (not wait and len(parts) > 1 and _WAIT_FOLLOW.match(parts[-1])
+                    and not re.search("先走|自己去|先去吧|不去|改天", parts[-1])):
+                wait = _WAIT.fullmatch(parts[-2])
             if not wait:
                 continue
             minutes = _minutes(wait["n"])
@@ -153,7 +158,8 @@ def due(stack, conversation, now, *, include_future=False):
                                     (stack.world_id, conversation, p["user_id"])) or ""
         return dict(id=row["id"], revision=row["revision"], words=p["words"], since=p["start"],
                     check_at=row["at"], topic=topic, purpose=row["title"],
-                    event=event, occurred=ready if event != "time" else True, evidence=evidence)
+                    event=event, occurred=ready if event != "time" else now >= datetime.fromisoformat(row["at"]),
+                    evidence=evidence)
 
 
 def _item(rows, ref):

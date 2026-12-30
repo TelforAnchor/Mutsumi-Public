@@ -196,6 +196,50 @@ def correct(text, now, *, direct=False):
     return "".join(sentences)
 
 
+# Only a single, affirmative reference to an imminent booked activity is eligible.
+_SLOT = re.compile(
+    rf"(?:^|[，,。…\n）])(?:还有|赶不上|会错过|我们|晚上|今晚)?"
+    rf"(?P<stamp>(?P<h>{_NUMBER})点(?:(?P<m>{_NUMBER})分?)?)"
+    r"(?:的|有|要看|要去|要一起看)(?P<name>[\u4e00-\u9fff]{2,10})(?=[，,。…\n！!]|$)"
+)
+_UNCERTAIN = re.compile(r"改到|改成|改约|改天再约|推迟|提前|不如|要不|好像|也许|大概|大约|可能|听说|转述|取消|本来|原来|改期|我说|我记得|后天")
+
+
+def guard_booking(reply, now, bookings, user_text):
+    """Keep the clock on a named activity, never infer which appointment a bare hour means."""
+    text = "\n".join(reply.bubbles) or reply.text
+    if not text or _CONTEXT.search(text) or _UNCERTAIN.search(text) or _CLAIM.search(user_text):
+        return
+    matches = list(_SLOT.finditer(text))
+    if len(matches) != 1 or len(_CLAIM.findall(text)) != 1:
+        return
+    match = matches[0]
+    if re.match(r"[^。！!\n]*[?？]", text[match.end():]):
+        return
+    name = match["name"].removesuffix("了")
+    slots = [s for s in bookings if len(name) >= 2 and name in s["activity"]]
+    if len(slots) != 1:
+        return
+    start = datetime.fromisoformat(slots[0]["start"]).replace(tzinfo=now.tzinfo)
+    if start.date() != now.date() or not 0 < minutes(now, start) <= 60:
+        return
+    hour = number(match["h"])
+    minute = number(match["m"] or "零")
+    same_hour = hour == start.hour or (1 <= hour <= 12 and hour % 12 == start.hour % 12)
+    # A leading digit occasionally drops out of a Chinese hour while minutes stay exact.
+    lost_digit = spoken(start.hour)[1:] == match["h"] and start.hour >= 13 and not same_hour
+    if not ((same_hour and not match["m"] and start.minute)
+            or (lost_digit and minute == start.minute and minute)):
+        return
+    stamp = match["stamp"]
+    correct_stamp = spoken(start.hour) + "点" + ("零" if start.minute < 10 else "") + spoken(start.minute) + "分"
+    reply.text = reply.text.replace(stamp, correct_stamp, 1)
+    reply.bubbles = [s.replace(stamp, correct_stamp, 1) for s in reply.bubbles]
+    reply.text_ja = ""
+    reply.memory_note = ""
+    reply.warnings.append("appointment_time_corrected")
+
+
 def guard(reply, now, settings, *, user_text=""):
     if (
         not getattr(settings, "clock_report_guard", True)

@@ -71,6 +71,7 @@ class DirectorPlan:
     answered_question: int = 0
     noticed: str = ""
     inclination: str = ""
+    priority: str = ""
     personal_question: dict = field(default_factory=dict)
 
 
@@ -123,6 +124,8 @@ def parse_plan(raw: str) -> DirectorPlan:
         data.pop("answered_question", None)
     if data.get("inclination") not in ("accept", "decline", "counter", "ask", "guess", "keep"):
         data.pop("inclination", None)
+    if data.get("priority") not in ("ongoing", "agreed", "new"):
+        data.pop("priority", None)
     if not isinstance(data.get("personal_question"), dict):
         data.pop("personal_question", None)
     if not isinstance(data.get("noticed"), str) or len(data["noticed"]) > 56:
@@ -218,7 +221,12 @@ async def direct(models, settings, turn, *, clock=None, **inputs):
         if getattr(inputs["role"], "scene", {}).get("presence") == "together":
             rule += ("\n同处时，若有细微、明确且值得稍后留意的线索，可在顶层 noticed 原样摘录本轮他的一小段原话。"
                      "不推测情绪和动机，不安排回应。通常省略。")
-        if facts["working_card"].get("ongoing_interest"):
+        card = facts["working_card"]
+        if getattr(settings, "dialog_choice_enabled", True) and (card.get("ongoing_interest") or card.get("agreed")):
+            rule += ("\n有实际取舍才填 inclination 和 priority。ongoing 表示想保住手头的事，agreed 表示优先原约，"
+                     "new 表示愿意先做新提议。比较具体打断损失、所需时长、距 agreed 开始的余量和她的意愿。"
+                     "有安排不代表冲突，能随时放下也可以欣然接受。改约需双方确认。追问时核对上轮决定、实际经过的时间与新证据。")
+        elif card.get("ongoing_interest"):
             rule += ("\n正在投入自己的活动。若这轮需要取舍，结合手上的事能否随时停下、打断的实际代价和她的意愿，"
                      "用 inclination 明确选择。普通招呼无需作决定。")
         if "objects" in facts["working_card"]:
@@ -286,6 +294,21 @@ def appraise(stack, proposal, now, conversation):
 
 
 _COACHING = re.compile(r"以免|负担|缓冲|安慰|休息建议|心理")
+
+
+def choice_hint(plan, *, ongoing, booked, changed):
+    """Carry only a supported preference, never a generated reason or an execution receipt."""
+    if plan.inclination not in ("accept", "counter", "decline", "keep"):
+        return ""
+    if changed:
+        return "\n手头情况已变，忽略先前倾向，按最新日程和活动重新判断。"
+    focus = {"ongoing": "想先保住手头的事" if ongoing else "",
+             "agreed": "想守住原约" if booked else "",
+             "new": "愿意优先考虑新提议"}.get(plan.priority)
+    if not focus:
+        return ""
+    return (f"\n这次取舍，{focus}。让实际答复与选择一致，话可以很短。"
+            "核对耗时和已经答应的事。没到时间或没新依据，别把打算当成果。")
 
 
 def snapshot(plan, role, conversation):

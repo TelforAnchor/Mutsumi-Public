@@ -73,6 +73,7 @@ class Proposal(BaseModel):
     day: str = ""
     replace: str = ""
     slots: list[Slot] = Field(default_factory=list, max_length=8)
+    user_agreement: str = ""
 
 
 def enabled(stack):
@@ -107,6 +108,23 @@ def groups(rows):
         )
         for r in rows
     ]
+
+
+def upcoming(db, now):
+    """Same effective bookings for both passes, without private row identifiers."""
+    return [{k: r[k] for k in ("start", "end", "activity", "location")}
+            for r in groups(active(db, now)[:8])]
+
+
+def time_left(agreed, now):
+    """Wall-clock minutes, recomputed for each pass. Do not count down an ongoing slot."""
+    minute = now.replace(second=0, microsecond=0, tzinfo=None)
+    for slot in agreed:
+        start = datetime.fromisoformat(slot["start"])
+        if start > minute:
+            left = (start - minute) // timedelta(minutes=1)
+            return f"距 {slot['start']} 开始还有 {left} 分钟" if left < 1440 else ""
+    return ""
 
 
 def retire(db, rows, group, now):
@@ -313,7 +331,7 @@ def dialogue(stack, conversation, uid, aid, now):
     return result
 
 
-async def reconcile(stack, models, conversation, uid, aid, *, seen=""):
+async def reconcile(stack, models, conversation, uid, aid, *, seen="", verify_timing=False):
     if (not uid and not seen) or (uid and uid < 0) or not enabled(stack):
         return
     now = stack.clock.now()
@@ -388,10 +406,15 @@ async def reconcile(stack, models, conversation, uid, aid, *, seen=""):
                 locked=bool(role.scene.get("locked")),
                 activity=role.character.activity,
             )
+        rule = _RULE
+        if verify_timing:
+            rule += ("\n这轮可能在商量替代时间。根据已送达原话复核。新建 book 时必须另填 user_agreement，"
+                     "从本轮用户原话逐字摘录提出或接受这一时间安排的部分。只追问进展，或她另提时间而他还没答应，"
+                     "返回 none。不能把对原时间的邀约当成对新时间的同意。")
         result = await asyncio.wait_for(
             models.chat_director(
                 [
-                    {"role": "system", "content": _RULE},
+                    {"role": "system", "content": rule},
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
                 ],
                 **({"escalate": True} if pending or rows else {}),
@@ -406,6 +429,11 @@ async def reconcile(stack, models, conversation, uid, aid, *, seen=""):
             (aid or last_input, stack.world_id, conversation),
         ):
             return
+        if verify_timing and proposal.op == "book" and not proposal.replace:
+            confirmation = proposal.user_agreement.strip()
+            if (not confirmation or confirmation not in question
+                    or re.fullmatch(r"(?:那|还|那么)?(?:现在|这会儿|然后|接下来|好了吗)(?:呢|怎么样)?[？?。… ]*", question)):
+                return
         if proposal.op == "book" and (
             _REFUSE.search(response)
             or re.search("去不了|不去[了啦]|不要去", question)

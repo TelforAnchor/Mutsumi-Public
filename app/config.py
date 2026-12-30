@@ -156,6 +156,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField('dual_pass_mode', '对话导演', type='select',
                         options=(('active', '双阶段'), ('shadow', '影子观察'), ('off', '关闭')),
                         hint='影子模式只记录判断，异常自动回到原对话。'),
+            ConfigField('dialog_choice_enabled', '邀约与手头安排', type='bool',
+                        hint='双阶段对话时，导演结合手头活动和已约时间做选择。不会额外调用模型或直接改期。关闭后沿用原有判断。'),
             ConfigField('llm_director_model', '导演模型', hint='沿用聊天服务和密钥，留空沿用聊天模型。'),
             ConfigField('llm_director_escalation_model', '导演复核模型', hint='低置信或高风险时复核一次，留空仅提高回复思考预算。'),
             ConfigField('llm_companion_chat_model', '陪伴模式回复模型',
@@ -800,7 +802,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField("debounce_seconds", "消息合并等待(秒)", type="float", minimum=0.0, maximum=15.0,
                         hint="他连发几条时，等这么久再一起回。0 = 不合并。"),
             ConfigField("clock_report_guard", "发送前校对当前报时", type="bool",
-                        hint="只校正明确的当前报时，保留约定、历史和作品台词。与作息、时区设置独立。"),
+                        hint="校对明确的当前报时。开启邀约与手头安排时，也核对一小时内能唯一匹配的约定时刻。保留引用和改约建议。"),
             ConfigField("sleep_start", "通常就寝时间", type="time"),
             ConfigField("night_grace_minutes", "交谈或陪看最多推迟入睡（分钟，0 为到点睡）", type="number", minimum=0, maximum=180),
             ConfigField("sleep_end", "睡眠结束", type="time",
@@ -1326,6 +1328,7 @@ class Settings(BaseSettings):
     system_summary_enabled: bool = True
     companion_enabled: bool = True
     dual_pass_mode: Literal["off", "shadow", "active"] = "active"
+    dialog_choice_enabled: bool = True
     llm_director_model: str = ""
     llm_director_escalation_model: str = ""
     llm_companion_chat_model: str = ""
