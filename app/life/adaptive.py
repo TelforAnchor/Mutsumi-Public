@@ -42,10 +42,23 @@ def effective(db: Any, plan: dict | None) -> dict | None:
         return plan
     ensure_schema(db)
     result = deepcopy(plan)
-    for row in db.query("SELECT * FROM life_adjustments WHERE date=? AND status='active' ORDER BY id", (plan["date"],)):
+    rows = db.query("SELECT * FROM life_adjustments WHERE date=? AND status='active' ORDER BY id", (plan["date"],))
+    bookings = [r for r in rows if r["source"].startswith("agreement:")]
+    for row in rows:
         start, end = row["start"][11:16], row["end"][11:16]
         if row["end"][:10] > plan["date"]:
             end = "24:00"
+        personal = row["source"].startswith("interest:")
+        interrupted = False
+        if personal:
+            # A confirmed shared plan preempts the rest of a voluntary slot. Keep the original
+            # layer intact so cancelling a future booking can still restore it.
+            cut = min((b["start"] for b in bookings if b["id"] > row["id"]
+                       and b["start"] < row["end"] and b["end"] > row["start"]), default=None)
+            if cut:
+                if cut <= row["start"]:
+                    continue
+                end, interrupted = cut[11:16], True
         phases = []
         for phase in result["phases"]:
             if phase["end"] <= start or phase["start"] >= end:
@@ -65,7 +78,9 @@ def effective(db: Any, plan: dict | None) -> dict | None:
                        **{k: payload[k] for k in ("is_free", "reply_delay_mult") if k in payload},
                        "location": payload["location"], "custom_outcome": True,
                        "result_text": "这段安排的时间已结束，实际结果尚未确认",
-                       "adjustment": {"id": row["id"]}, "mood_label": "", "mood_text": ""})
+                       **({"interrupted": True} if interrupted else {}),
+                       "adjustment": {"id": row["id"], **({"personal": True} if personal else {})},
+                       "mood_label": "", "mood_text": ""})
         result["phases"] = sorted(phases, key=lambda item: item["start"])
     return result
 
@@ -206,7 +221,8 @@ def shift(stack, role, now, decision):
     from app.life.templates import plan_revision
 
     activity, minutes = decision.get("activity"), decision.get("minutes")
-    if not can_shift(role) or type(minutes) is not int or minutes <= 0:
+    if (not getattr(stack.settings, "autonomy_activity_enabled", True)
+            or not can_shift(role) or type(minutes) is not int or minutes <= 0):
         raise ValueError("当前没有可用的活动时段")
     from app.life.arrangements import classify_arrangement
     from app.life.director import _private_text
@@ -226,4 +242,6 @@ def shift(stack, role, now, decision):
     value = LifeChange(phase_id=role.phase["phase_id"], expected_revision=plan_revision(role.plan),
                        start=start.isoformat(), end=end.isoformat(), activity=activity.strip(),
                        location=role.character.location, reason=decision.get("reason") or "想换件事做")
-    return change(stack, value, source="interest:" + role.key, source_text="", now=now, conversation="")
+    result = change(stack, value, source="interest:" + role.key, source_text="", now=now, conversation="")
+    result["until"] = end
+    return result

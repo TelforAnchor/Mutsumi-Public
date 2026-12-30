@@ -145,7 +145,9 @@ def retire(db, rows, group, now):
 
 
 def available(phase):
-    if any(phase.get(k) for k in ("adjustment", "journey", "manual_fixed")):
+    if phase.get("adjustment") and not phase["adjustment"].get("personal"):
+        return False
+    if phase.get("journey") or phase.get("manual_fixed"):
         return False
     event = phase["event"]
     if shared.required(phase) or phase.get("sleeping") or re.search("熟睡|睡眠|睡觉", event):

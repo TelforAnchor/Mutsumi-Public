@@ -119,6 +119,11 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
           <strong>{{ data.pace.energy }}</strong>
         </header>
         <div class="activity">{{ data.pace.activity || '活动待同步' }}</div>
+        <p v-if="data.privateSlot">
+          她的安排 · {{ data.privateSlot.start }}–{{ data.privateSlot.end }} {{ data.privateSlot.activity }}
+          · {{ data.privateSlot.state }}
+        </p>
+        <p v-if="data.privateReturn">她想在 {{ date(data.privateReturn * 1000) }} 再考虑。若正忙，等有空再看。</p>
         <progress v-if="progress != null" max="100" :value="progress" aria-label="当前时段进度" />
         <small>{{ data.pace.stage || '手动安排' }}</small>
         <p v-if="data.pace.stage">时段已过 {{ duration(data.pace.elapsed) }}，还剩 {{ duration(data.pace.left) }}</p>
@@ -242,6 +247,8 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
           <label><input v-model="prefs.event_autonomy_enabled" type="checkbox">随经历自主决定</label>
           <p>{{ prefs.event_autonomy_enabled ? '对话结束、生活有变化或挂念到期时可以再考虑。长空档也可中途调整。' : '沿用原来的独立窗口与每日限制。' }}</p>
           <template v-if="prefs.event_autonomy_enabled">
+            <label><input v-model="prefs.autonomy_activity_enabled" type="checkbox">自主安排眼前的空闲</label>
+            <p>她可以换件事做，或留在原处休息。已有约定优先，时间到了也不会自动记为做完。关闭后保留已排日程。</p>
             <label><input v-model="prefs.autonomy_continuity" type="checkbox">空闲时回想经历与延续兴趣</label>
             <p>在新的空闲时段，睦可以回读已有摘录，记下想法或放下。合适时再尝试，是否联系单独判断。可能增加模型费用。关闭后保留已有记录。</p>
             <p>私人活动、发动态和主动联系分开判断。她可以不打扰你，自己读点东西。一起玩游戏或看视频时暂停独立活动。</p>
@@ -264,7 +271,9 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
               <summary>私人活动判断 · 最近 {{ data.privateChecks.length }} 次</summary>
               <article v-for="row in data.privateChecks" :key="row.at">
                 <small>{{ date(row.at) }} · {{ ({ pass: '留白', defer: '稍后再看', read_glance: '浏览', read_full: '细读', interest: '兴趣', shift: '调整活动', capture_note: '记录', keep_photo: '留影' })[row.action] || '个人活动' }}</small>
+                <small v-if="row.previous">上次安排 · {{ row.previous.activity }} · {{ row.previous.state }}</small>
                 <p>{{ row.reason }}</p>
+                <p v-if="row.action === 'shift' && row.decision && row.decision !== row.reason">{{ row.decision }}</p>
               </article>
             </details>
             <details v-if="data.continuity?.length">

@@ -335,7 +335,11 @@ async def cycle(ctx, *, now=None):
         return result
     role, _ = settle(ctx.memory, current)
     phase = role.phase or {}
-    if role.availability not in {"free", "break"} or phase.get("journey") or phase.get("interrupted"):
+    if role.availability not in {"free", "break"} or phase.get("journey"):
+        return result
+    # An upcoming booking trims the preceding phase. Its remaining minutes are still usable.
+    if (phase.get("adjustment") and not phase["adjustment"].get("personal")
+            or phase.get("interrupted") and phase.get("autonomous")):
         return result
     # Alternate expensive work across heartbeats when possible. A long image call
     # must not starve the next private opportunity, even if a draft needs resuming.
@@ -343,7 +347,7 @@ async def cycle(ctx, *, now=None):
     if (ctx.gateway.busy or ctx._stopping or ctx.clock.moment(ctx.clock.now()).is_sleeping
             or ctx.memory.role_snapshot(ctx.clock.now()).key != role.key):
         return result
-    if private not in ("read_glance", "read_full", "keep_photo", "shift", "自主检定进行中", "自主检定暂缓"):
+    if not phase.get("interrupted") and private not in ("read_glance", "read_full", "keep_photo", "shift", "自主检定进行中", "自主检定暂缓"):
         await share_event(ctx, ctx.clock.now(), role)
     return result
 
@@ -374,6 +378,8 @@ async def check(ctx, *, now=None, lane="combined"):
         " AND json_extract(details_json,'$.world_id')=?", (stack.world_id,),
     )
     signature = [role.key, cursor, []]
+    if lane == "private" and last.get("signature") and rhythm.same_private_window(role, last):
+        signature[0] = last["signature"][0]
     cooling = signature == last.get("signature") and max(last.get("next", 0), last.get("next_evaluation_at", 0)) > now.timestamp()
     if rhythm.active(settings):
         signature[-1] = rhythm.signals(stack, now)
@@ -488,6 +494,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
     stamp = input_stamp(stack, target.key) if target else None
     handled_contact = False
     requested_return = False
+    slot = last.get("slot") if lane == "private" and rhythm.private_slot(role, last) else None
+    prior_slot = None
     frame, plan, decision = {}, {}, {}
     opportunity = interaction.opportunity(role, now, settings) if lane == "contact" else None
     reflection = None
@@ -556,11 +564,16 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             options.add("interest")
             goals = interests.brief(stack, recent)
         from app.life.adaptive import can_shift
-        if attention and not settings.resource_game_mode and settings.life_schedule_enabled and can_shift(role):
+        if (attention and not settings.resource_game_mode and settings.life_schedule_enabled and can_shift(role)
+                and getattr(settings, "autonomy_activity_enabled", True)
+                and not learning.practice_in_progress(stack, role)):
             options.add("shift")
         if lane == "private":
             from app.companion.continuity import prompt_sparks
             attention["近期好奇"] = prompt_sparks(stack, now)
+            if slot and getattr(settings, "autonomy_activity_enabled", True):
+                prior_slot = rhythm.private_slot(role, last)
+                attention["私人安排"] = prior_slot
             attention.pop("近几条动态", None)
             attention["上次选择"] = [last.get("action"), last.get("reason")]
         if lane == "contact":
@@ -635,6 +648,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 return "时机已变更"
         else:
             count, last_read_at = learning.reading_activity(stack, now)
+            private_stamp = rhythm.private_version(stack, role) if lane == "private" else None
             decision = await ask(
                 ctx.models,
                 ("你是若叶睦。这段空闲只考虑自己想做的事。无需考虑他是否需要回应。可以查具体问题、尝试新事物，"
@@ -672,6 +686,12 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                  **({} if lane == "private" else {"moments": {"block": moment_block, **materials}, "contact": contact}), "options": sorted(options)},
                 timeout=30, max_tokens=720, raise_errors=True,
             )
+        if lane == "private":
+            live = stack.role_snapshot(ctx.clock.now())
+            if (ctx._stopping or ctx.gateway.busy or settings.resource_game_mode or settings.companion_watch_enabled
+                    or ctx.clock.moment(live.now).is_sleeping or rhythm.private_version(stack, live) != private_stamp):
+                superseded = True
+                return "时机已变更"
         if ticket and not ticket.valid():
             superseded = True
             return "时机已变更"
@@ -723,7 +743,15 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         elif action == "shift":
             from app.life.adaptive import shift
             try:
-                shift(stack, role, current, decision)
+                ref = decision.get("goal_revision")
+                if ref is not None and (type(ref) is not int or not any(
+                        g["revision"] == ref and g["status"] != interests.LABELS["pause"]
+                        and not g.get("method_hint") for g in goals)):
+                    raise ValueError("兴趣依据已变化")
+                change = shift(stack, role, current, decision)
+                if lane == "private":
+                    slot = dict(id=change["id"], date=now.date().isoformat(), parent=phase["phase_id"])
+                    next_at = max(next_at, change["until"])
                 execution_reason = decision["activity"]
             except ValueError:
                 status, execution_reason = "execution_skipped", "当前意向与可用时间或场景不符"
@@ -894,9 +922,15 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                     db.set_meta(f"review-offered:{stack.world_id}", str(reflection["source_id"]))
                 extra = {}
                 if lane == "private":
-                    # Honour an explicit one-shot return even after a pass.
-                    requested = action == "pass" and not revisit and _explicit_return(decision, now)
+                    # A voluntary return is private. Never wake the contact lane or re-arm a return by itself.
+                    personal_plan = status == "completed" and (action == "shift" or (
+                        action == "interest" and decision["goal"].get("op") in {"start", "resume", "redirect"}))
+                    requested = (action == "pass" or personal_plan) and not revisit and _explicit_return(decision, now)
                     extra["return_at"] = next_at.timestamp() if requested else 0
+                    if slot and (action == "shift" or not prior_slot or prior_slot["state"] in ("待开始", "安排中")):
+                        extra["slot"] = slot
+                    else:
+                        signature[0] = role.key
                 if frame:
                     wish = interaction.retain(frame, decision, target.key, now)
                     if status in {"decision_failed", "execution_failed"} or (
@@ -918,6 +952,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                          "elapsed": frame.get("last_user_min"), "form": (plan or {}).get("form", ""),
                          "expectsReply": (plan or {}).get("expects_reply"),
                          "sent": bool(handled_contact and outcome.sent)}
+                if prior_slot:
+                    trace["previous"] = prior_slot
                 recent_checks = [*last.get("checks", [])[-63:], trace]
                 db.set_meta(key, json.dumps({**extra, "checks": recent_checks, "inspected_phase": inspected_phase,
                                              "reviewed_phase": reviewed, "contact_at": contact_at, "defer_until": deferred, "signature": signature, "next": next_at.timestamp(), "action": action,
