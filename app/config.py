@@ -480,6 +480,10 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         hint="按键、网页、电脑、手机和已启用的 QQ 语音统一交百炼标准接口，按量计费。覆盖游戏及离线设置，失败不改用电脑。本开关不控制语音合成。"),
             ConfigField("voice_cloud_model", "语音输入 · 云端转写模型",
                         hint="使用非实时、支持音频输入和文本输出的 Omni 模型。使用百炼标准 API，不消耗 Token Plan。"),
+            ConfigField("voice_hint_terms", "语音输入 · 转写词表（实验）",
+                        hint="留空停用。只填愿意随语音发给云模型的专名或读音，逗号分隔，最多 16 个，每个 24 字内。纠错后可在这里手动增删。"),
+            ConfigField("voice_hint_watch", "语音输入 · 附带当前陪伴标题（实验）", type="bool",
+                        hint="只在伴侣云转写时带上正在陪看的视频或游戏名称（前 36 字），不带聊天记录。关闭可单独使用词表。"),
             ConfigField("companion_voice_cloud_fallback", "电脑离线时允许云端转写", type="bool", hint="仅在关闭全云转写后生效。离线时使用云端转写模型，可能计费。"),
             ConfigField("omni_acoustic_cues", "音乐 · 辅助测量音轨变化", type="bool", hint="从实际音频提取明显的频率和音量变化，供模型对照，详情在分享笔记的调用回执中。"),
             ConfigField("omni_share_model", "音乐与视频 · Omni 模型", hint="使用支持音视频输入的百炼模型。"),
@@ -1228,6 +1232,8 @@ class Settings(BaseSettings):
     companion_media_upload_mb: int = Field(384, ge=0, le=384)
     companion_voice_enabled: bool = True
     voice_cloud_only: bool = False
+    voice_hint_terms: str = ""
+    voice_hint_watch: bool = False
     voice_cloud_model: str = "qwen3.8-omni-flash"
     companion_voice_cloud_fallback: bool = True
     omni_share_model: str = "qwen3.8-omni-flash"
@@ -1463,6 +1469,9 @@ class Settings(BaseSettings):
                 continue
             try:
                 value = _coerce(field, raw)
+                if key == "voice_hint_terms":
+                    from app.companion.voice_input import hint_terms
+                    value = "、".join(hint_terms(value))
                 if key == "companion_watch_title" and len(value) > 120:
                     raise ValueError("视频或游戏名称最多 120 字")
                 if key == "timezone":

@@ -9,7 +9,7 @@ from app.life.locations import area
 from app.llm.output import _extract_json_object
 
 POSITIONS = {"visit": "去找她", "near": "坐到身旁", "away": "暂时离开", "back": "回到身边", "leave": "已分开"}
-KINDS = {*POSITIONS, "observe", "action", "wake"}
+KINDS = {*POSITIONS, "observe", "action", "gesture", "wake"}
 MOVES = {
     "visit": r"(?:我)?(?:推门走进(?:她的)?房间|已经到你身边了|来到你身边|走进她的房间|已经到你家了)",
     "near": r"(?:我)?(?:坐到|坐在|走到)(?:你|她)(?:的)?(?:身边|旁边|身旁)(?:了)?",
@@ -184,12 +184,20 @@ async def receive(ctx, stack, conv, kind, text, source):
         if stack.role_snapshot().availability == "sleeping":
             return Outcome("她还在睡。")
         return Outcome(seen="你在身旁叫醒了她")
-    if kind != "action" or role.availability == "sleeping":
+    if kind == "gesture":
+        from app.companion.interaction import scope
+        if scope(role, conv) != "同室":
+            return Outcome("还不能确认在同一房间，这次小动作没有传达。")
+        if not text.strip() or len(text) > 100 or re.search(r"[（）()\r\n]|内心|心里|心想|暗自|打算", text):
+            return Outcome("只写一个看得见的动作，不加对白或内心。")
+    if kind not in {"action", "gesture"} or role.availability == "sleeping":
         return Outcome("她还在睡。动作不会作为留言补发。")
     match = re.fullmatch(r"[（(]([^（）()]+)[）)]\s*(.*)", text.strip(), re.S)
     action, speech = (match[1], match[2]) if match else (text, "")
     data = dict(activity=role.character.activity, location=role.character.location,
                 proximity=role.scene.get("proximity"), action=action)
+    if kind == "gesture":
+        data["attention"] = attention(stack, role).get("focus", "不确定")
     answer = await ctx.models.chat_director([{"role":"system", "content":PERCEIVE},
                                              {"role":"user", "content":json.dumps(data, ensure_ascii=False)}])
     facts = json.loads(_extract_json_object(answer.text) or answer.text)
@@ -197,6 +205,8 @@ async def receive(ctx, stack, conv, kind, text, source):
     if seen and (seen not in action or len(seen) > 140 or re.search("偷偷|悄悄|没发现|心想|心里|打算|暗自|不让她|瞒着|内心|计划", seen)):
         seen = ""
     current = stack.role_snapshot()
+    if kind == "gesture" and scope(current, conv) != "同室":
+        return Outcome("视线变了，这次小动作没有传达。")
     if (not visible(current, conv) or _visit(role) != _visit(current) or current.availability == "sleeping"
             or current.scene["revision"] != role.scene["revision"]):
         return Outcome("刚才的位置或状态变了，这次动作没有继续。")

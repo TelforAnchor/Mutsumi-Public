@@ -65,10 +65,11 @@ async def test_cloud_bridge_only_on_offline_no_implicit_send(tmp_path, monkeypat
 
 
 async def test_cloud_uses_pcm_wav_and_accounts_for_usage(monkeypatch):
+    sample = wav_bytes(base64.b64encode(b"\x12\x00\xee\xff" * 800).decode())
     async def call(self, url, **kwargs):
         data = kwargs["json"]["messages"][0]["content"][0]["input_audio"]
         assert data["format"] == "wav"
-        assert base64.b64decode(data["data"].split(",")[1]) == wav_bytes(PCM)
+        assert base64.b64decode(data["data"].split(",")[1]) == sample
         return httpx.Response(200, request=httpx.Request("POST", url), json={
             "usage":{"prompt_tokens": 12, "completion_tokens": 5},
             "choices":[{"message":{"content": '{"transcript":"测试"}'}}]})
@@ -76,7 +77,9 @@ async def test_cloud_uses_pcm_wav_and_accounts_for_usage(monkeypatch):
     monkeypatch.setattr(voice_input, "_connection", lambda *_a, **_kw: N(base_url="https://example.invalid", api_key="test"))
     calls = []
     usage = N(record=lambda name, **kw: calls.append((name, kw["prompt_tokens"])))
-    assert await voice_input.cloud_text(N(omni_share_model="test"), usage, wav_bytes(PCM)) == "测试"
+    assert await voice_input.cloud_text(N(omni_share_model="test"), usage, wav_bytes(PCM)) == ""
+    assert calls == []
+    assert await voice_input.cloud_text(N(omni_share_model="test"), usage, sample) == "测试"
     assert calls == [("voice_input", 12)]
 
 

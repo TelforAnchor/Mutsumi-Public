@@ -1306,6 +1306,33 @@ public final class CompanionActivity extends Activity {
         } catch(Exception e) { notice("现场操作未发送"); }
     }
 
+    private void gestureDialog() {
+        String[] options = {"垂下眼睛", "轻轻抿了抿唇", "指尖停了停", "把杯子往她那边推近了一点", "自己写一个动作"};
+        dialogBuilder().setTitle("选个动作，再决定是否发出")
+                .setNegativeButton("什么都不表现", null)
+                .setItems(options, (dialog, index) -> {
+                    EditText action = new EditText(this);
+                    action.setSaveEnabled(false);
+                    action.setSingleLine();
+                    action.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
+                    action.setHint("只写能看见的动作");
+                    if (index < options.length - 1) action.setText(options[index]);
+                    AlertDialog preview = dialogBuilder().setTitle("她可能看到的动作")
+                            .setMessage("只发下方动作。内心留在本页。同室时她也可能没看见。")
+                            .setView(action).setNegativeButton("取消", null)
+                            .setPositiveButton("只发这个动作", null).show();
+                    preview.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                        String value = action.getText().toString().trim();
+                        if (value.isEmpty() || value.matches("(?s).*(?:[（）()\\r\\n]|内心|心里|心想|暗自|打算).*")) {
+                            action.setError("只写动作，不加对白、括号或心理描述");
+                            return;
+                        }
+                        preview.dismiss();
+                        submitEncounter("gesture", value);
+                    });
+                }).show();
+    }
+
     private void encounterDialog(String label) {
         if ("位置".equals(label)) {
             String[] choices = {"去找她","坐到身旁","暂时离开","回到身边","已分开","叫醒她"};
@@ -1317,9 +1344,19 @@ public final class CompanionActivity extends Activity {
         boolean thought = "内心".equals(label), observe = "观察".equals(label);
         EditText entry = new EditText(this);
         entry.setHint(thought ? "只留在当前页面，不发送" : observe ? "留空看看此刻的她" : "递给她一杯水，或（递过水）喝一点？");
-        if (thought) entry.setText(privateThought);
+        if (thought) {
+            entry.setSaveEnabled(false);
+            entry.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            entry.setImeOptions(entry.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            entry.setText(privateThought);
+        }
         entry.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(600)});
-        dialogBuilder().setTitle(label).setView(entry).setNegativeButton("取消",null)
+        AlertDialog.Builder prompt = dialogBuilder().setTitle(label).setView(entry).setNegativeButton("取消",null);
+        if (thought) prompt.setNeutralButton("让她有机会注意到", (d,i) -> {
+            privateThought = entry.getText().toString();
+            gestureDialog();
+        });
+        prompt
                 .setPositiveButton(thought ? "仅本页保留" : label, (d,i) -> {
                     String value = entry.getText().toString().trim();
                     if (thought) { privateThought = value; return; }
@@ -1998,7 +2035,7 @@ public final class CompanionActivity extends Activity {
             caption.setGravity(Gravity.CENTER);
             caption.setTextSize(14);
             String kind = b.optString("interaction");
-            String prefix = mine ? ("observe".equals(kind) ? "观察 · " : "action".equals(kind) ? "动作 · " : "位置 · ") : "";
+            String prefix = mine ? ("observe".equals(kind) ? "观察 · " : "gesture".equals(kind) ? "小动作 · " : "action".equals(kind) ? "动作 · " : "位置 · ") : "";
             String status = Peer.SEND_FAILED.equals(rowState) ? "（未执行，需在线重试）" :
                     "queued".equals(rowState) ? "（待处理）" : "interrupted".equals(rowState) ? "（未完成）" : "";
             caption.setText(prefix + rawText + status);

@@ -1135,8 +1135,9 @@ input[type="checkbox"] {
 }
 #encounterDialog { width: min(410px, 88vw); padding: 20px; border-radius: 18px; }
 #encounterDialog textarea { width: 100%; margin: 12px 0; min-height: 88px; padding: 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-soft); }
-#positionOps { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
-#positionOps[hidden] { display: none; }
+#positionOps, #gestureOps { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+#encounterDialog [hidden] { display: none; }
+#encounterDialog button { margin: 3px 0; }
 .encounter-line {
   font-size: 13px;
   text-align: center;
@@ -1325,7 +1326,16 @@ input[type="checkbox"] {
         <button data-op="away">暂时离开</button><button data-op="back">回到身边</button>
         <button data-op="leave">已分开</button><button data-op="wake">叫醒她</button>
       </div>
-      <textarea id="encounterText" maxlength="600" rows="3"></textarea>
+      <textarea id="encounterText" maxlength="600" rows="3" autocomplete="off" spellcheck="false"></textarea>
+      <button id="showGesture" hidden>让她有机会注意到…</button>
+      <div id="gesturePreview" hidden>
+        <small>内心已留在本页。只发送下方动作。同室时她可能留意到，也可能没看见。</small>
+        <div id="gestureOps">
+          <button>垂下眼睛</button><button>轻轻抿了抿唇</button>
+          <button>指尖停了停</button><button>把杯子往她那边推近了一点</button>
+        </div>
+        <textarea id="gestureText" maxlength="100" rows="2" autocomplete="off" placeholder="选一个或自己写，只写看得见的动作"></textarea>
+      </div>
       <div><button id="cancelEncounter">取消</button> <button class="primary" id="applyEncounter"></button></div>
       <small role="status" id="encounterError"></small>
     </dialog>
@@ -2370,7 +2380,7 @@ function assistantText(body) {
 function message(event, date, today) {
   const body = event.body, mine = body.role === "user";
   if (body.interaction || body.source === "scene_result") {
-    const label = body.interaction === "observe" ? "观察 · " : body.interaction === "action" ? "动作 · " : "位置 · ";
+    const label = body.interaction === "observe" ? "观察 · " : body.interaction === "gesture" ? "小动作 · " : body.interaction === "action" ? "动作 · " : "位置 · ";
     const line = node("div","encounter-line"), foot = node("span"), badge = node("small");
     const value = (mine ? label : "") + body.text, caption = node("span","",value);
     foot.append(badge); line.append(caption,foot);
@@ -3287,6 +3297,9 @@ el("encounter").onclick = e => {
   const kind = e.target.dataset.kind;
   if (!kind) return;
   encounterKind = kind;
+  el("gesturePreview").hidden = true;
+  el("showGesture").hidden = kind !== "thought";
+  el("cancelEncounter").textContent = "取消";
   el("encounterLabel").textContent = kind === "thought" ? "内心 · 只留在本页，不发送" : e.target.textContent;
   encounterText.value = kind === "thought" ? privateThought : "";
   encounterText.placeholder = kind === "action" ? "递给她一杯水，或（递过水）喝一点？" : kind === "observe" ? "留空看看此刻的她" : "离开本页后清除";
@@ -3297,17 +3310,50 @@ el("encounter").onclick = e => {
   panel.showModal();
 };
 el("cancelEncounter").onclick = () => panel.close();
-panel.onclose = () => {encounterText.value = "";};
+panel.onclose = () => {
+  if (panel.open) return;
+  encounterText.value = "";
+  el("gestureText").value = "";
+};
+window.addEventListener("pagehide", () => {
+  privateThought = "";
+  if (panel.open) panel.close();
+  encounterText.value = "";
+  el("gestureText").value = "";
+});
+el("showGesture").onclick = () => {
+  if (encounterKind !== "thought") return;
+  privateThought = encounterText.value;
+  encounterText.value = "";
+  encounterText.hidden = el("showGesture").hidden = true;
+  encounterKind = "gesture";
+  el("encounterLabel").textContent = "她可能看到的动作";
+  el("gestureText").value = "";
+  el("gesturePreview").hidden = false;
+  el("cancelEncounter").textContent = "什么都不表现";
+  el("applyEncounter").textContent = "只发这个动作";
+};
+el("gestureOps").onclick = e => {
+  if (e.target.tagName === "BUTTON") {
+    el("gestureText").value = e.target.textContent;
+    el("gestureText").focus();
+  }
+};
 async function submitEncounter(kind, text) {
   if (kind === "thought") { privateThought = text; panel.close(); return; }
   if (scene !== "together") {panel.close(); return;}
+  if (kind === "gesture" && /[（）()\r\n]|内心|心里|心想|暗自|打算/.test(text)) {
+    el("encounterError").textContent = "只写动作，不加对白、括号或心理描述";
+    return;
+  }
   if (!text && kind !== "observe") {el("encounterError").textContent = "请先填写动作"; return;}
   const input = {id:crypto.randomUUID(), scene:"together", interaction:kind, text:text || "看看她", at:Math.floor(Date.now()/1000)};
   queueOutgoing({kind:"input", input, id:input.id, text:input.text});
   panel.close();
 }
 el("positionOps").onclick = e => {if (e.target.dataset.op) void submitEncounter(e.target.dataset.op,e.target.textContent);};
-el("applyEncounter").onclick = () => submitEncounter(encounterKind,encounterText.value.trim());
+el("applyEncounter").onclick = () => submitEncounter(encounterKind,
+  (encounterKind === "gesture" ? el("gestureText") : encounterText).value.trim());
 action("send", () => {
   const draft = el("draft"), text = draft.value.trim(), picture = stagedPicture, quote = activeQuote;
   if (!text && !picture) return;
