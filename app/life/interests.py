@@ -45,7 +45,7 @@ def snapshot(stack):
 
     rows = stack.db.query(
         "SELECT g.id,g.at,g.details_json,v.id AS view_id,v.details_json AS view_data FROM life_events g"
-        " LEFT JOIN life_events v ON v.event_key='interest-view:'||?||':'||g.id AND v.kind='interest_view'"
+        " LEFT JOIN life_events v ON v.event_key<>'' AND v.event_key='interest-view:'||?||':'||g.id AND v.kind='interest_view'"
         " WHERE g.kind='personal_goal' AND json_valid(g.details_json)"
         " AND json_extract(g.details_json,'$.world_id')=? ORDER BY g.id", (stack.world_id, stack.world_id))
     muted = interest_views.muted(stack) if rows else set()
@@ -80,7 +80,7 @@ def snapshot(stack):
         group.update(revision=row["id"], title=data["title"], at=row["at"], status=LABELS[op],
                      state="closed" if op in CLOSED else "paused" if op == "pause" else "active",
                      next=data["next"], manual_pause=op == "pause" and data["manual"])
-        group["history"].append({"op": op, "at": row["at"], "view": data.get("view", ""), "why": data.get("why", ""), "status": LABELS[op], "manual": data["manual"],
+        group["history"].append({"op": op, "source_id": data.get("source_id"), "at": row["at"], "view": data.get("view", ""), "why": data.get("why", ""), "status": LABELS[op], "manual": data["manual"],
                                  "evidence_id": data["evidence_id"], "note": data["evidence"], "next": data["next"]})
         if row["view_id"]:
             lesson = json.loads(row["view_data"])
@@ -92,7 +92,60 @@ def snapshot(stack):
             if interest_views.enabled(stack) and not lesson["muted"] and lesson["op"] != "drop":
                 group["view"] = f'{lesson["label"]} · 适用条件「{lesson["when"]}」 · {lesson["choice"]}'
                 group["view_source"] = lesson["source"]
+    if groups:
+        _annotate_sources(stack, groups.values())
     return sorted(groups.values(), key=lambda g: g["revision"], reverse=True)
+
+
+def _annotate_sources(stack, goals):
+    """Project receipts per source. A public post and a manual dismissal never prove a conversation."""
+    refs = {h["evidence_id"] or h["source_id"] for g in goals for h in g["history"]} - {None}
+    if not refs:
+        return
+    rows = stack.db.query(
+        "SELECT e.id,e.kind,e.note,json_extract(e.details_json,'$.reading_id') rid,t.at told "
+        "FROM json_each(?) ids CROSS JOIN life_events e ON e.id=ids.value "
+        "LEFT JOIN life_events t ON t.event_key<>'' AND t.event_key='told:'||e.id AND t.kind='material_delivered' "
+        "WHERE json_valid(e.details_json) AND json_extract(e.details_json,'$.world_id')=?",
+        (json.dumps(list(refs)), stack.world_id))
+    sources = {r["id"]: r for r in rows}
+    posted, articles = set(), set()
+    if stack.db.scalar("SELECT 1 FROM sqlite_master WHERE type='table' AND name='moments_posts'"):
+        for row in stack.db.query(
+                "SELECT p.reading_id,json_extract(e.details_json,'$.occurrence.event_id') eid "
+                "FROM life_events e JOIN moments_posts p ON p.id=json_extract(e.details_json,'$.post_id') "
+                "WHERE e.kind='moment_posted' AND json_valid(e.details_json) AND p.deleted=0 "
+                "AND p.author='assistant' AND p.world_id=? AND json_extract(e.details_json,'$.world_id')=p.world_id",
+                (stack.world_id,)):
+            if row["reading_id"]:
+                articles.add(row["reading_id"])
+            if row["eid"]:
+                posted.add(row["eid"])
+    for g in goals:
+        for h in g["history"]:
+            if h["op"] == "redirect":
+                g.pop("reading_id", None)
+            source = sources.get(h["evidence_id"] or h["source_id"])
+            if not source or h["op"] == "resume":
+                continue
+            reading = source["kind"] == "reading_found"
+            if reading:
+                g["reading_id"] = source["rid"]
+                g["research"] = source["note"][:240]
+            label = "对话已送达" if source["told"] else "无对话送达记录"
+            if (reading and source["rid"] in articles) or source["id"] in posted:
+                label = "已发动态 · " + label
+            h["sharing"] = label
+            if reading or h["op"] in OUTCOMES:
+                prefix = "research" if reading else "result"
+                g[prefix + "_sharing"] = label
+                g[prefix + "_delivered_at"] = source["told"]
+
+
+def selected(stack, revision):
+    if type(revision) is int and enabled(stack):
+        return next((g for g in snapshot(stack) if g["revision"] == revision and g["state"] == "active"
+                     and g["stalls"] < 2), None)
 
 
 def _eligible(goal, row):
@@ -121,6 +174,9 @@ def brief(stack, recent=(), *, planning=False):
         if goal["state"] == "paused" and not sparks:
             continue
         item = {k: goal[k] for k in ("revision", "title", "status", "at", "stalls", "next", "result")}
+        for key in ("result_sharing", "research_sharing"):
+            if goal.get(key):
+                item[key] = goal[key]
         if goal.get("research"):
             item["research"] = goal["research"][:160]
         if goal.get("view"):
@@ -150,10 +206,13 @@ def foreground(goals, role, detail=""):
         return None
     activity = str(role.character.activity or "")
     confirmed = detail.partition("（已确认：")[2]
+    bound = ((getattr(role, "phase", None) or {}).get("adjustment") or {}).get("goal_revision")
     for g in goals:
         if g["state"] != "active" or g["manual_pause"] or g["stalls"] >= 2:
             continue
-        if any(_matches(g["title"], source) for source in (activity, confirmed) if source):
+        matches = g["revision"] == bound if bound else any(
+            _matches(g["title"], source) for source in (activity, confirmed) if source)
+        if matches:
             return {k: g[k] for k in ("revision", "title", "next", "motive", "view") if g.get(k)}
     return None
 
@@ -167,11 +226,28 @@ def relevant(stack, query, *, goals=None, observation=False):
         g = candidates[0]
         if observation:
             return g["result"].partition(" 还想试试：")[0]
-        info = [f'{g["title"]}（{g["at"][:10]}，{g["status"]}）', "实践记录：" + (g["result"] or "暂无结果")]
+        def receipt(key, subject):
+            delivered = g.get(key + "_delivered_at")
+            if delivered:
+                return f"她已在对话中直接向他提过{subject}（{delivered[:16]} 发送成功，是否已读未知）"
+            return f"没有她向他直接提过{subject}的回执，不预设他听过或读过"
+
+        info = [f'{g["title"]}（{g["at"][:10]}，{g["status"]}）']
+        if g["result"]:
+            info.append("实践记录：" + g["result"].partition(" 还想试试：")[0])
+            info.append(receipt("result", "这次实践"))
+            if "已发动态" in g.get("result_sharing", ""):
+                info.append("这次实践也曾发过动态，动态没有已读记录")
+        else:
+            info.append("实践暂无结果")
         if g.get("view"):
             info.append("她上次的个人看法：" + g["view"])
         if g.get("research"):
             info.append("查过的资料：" + g["research"][:120])
+            if not g["result"] or g.get("research_delivered_at") or "已发动态" in g.get("research_sharing", ""):
+                info.append(receipt("research", "这篇资料"))
+                if "已发动态" in g.get("research_sharing", ""):
+                    info.append("资料曾发过动态，未确认他看过")
         if g["state"] == "active" and g["next"]:
             info.append("尚未做的打算：" + g["next"])
         return "。".join(info)
@@ -231,11 +307,15 @@ def apply(stack, now, request, *, manual=False, offered=(), source_id=None):
                     return False
                 row = stack.db.query_one(
                     "SELECT id,kind,note,at,json_extract(details_json,'$.outcome') AS outcome,"
-                    " json_extract(details_json,'$.result_scope') AS scope FROM life_events"
+                    " json_extract(details_json,'$.result_scope') AS scope,"
+                    " json_extract(details_json,'$.goal_revision') AS bound FROM life_events"
                     " WHERE id=? AND at<=? AND json_extract(details_json,'$.world_id')=?",
                     (eid, now.isoformat(), stack.world_id))
-                linked = (row and source_id and _anchored(g, source_id) and row["kind"] == "practice_finished"
+                linked = (row and row["kind"] == "practice_finished"
+                          and ((source_id and _anchored(g, source_id)) or row["bound"] == g["revision"])
                           and row["id"] > g["revision"] and row["at"] >= g["at"])
+                if row and row["bound"] is not None and row["bound"] != g["revision"]:
+                    return False
                 if not row or not (linked or _eligible(g, row)) or any(h["evidence_id"] == eid for x in groups for h in x["history"]):
                     return False
                 if row["kind"] == "practice_finished":
@@ -267,10 +347,17 @@ def link_practice(stack, ended, eid, note, state, step):
     if state not in OUTCOMES:
         return False
     row = {"kind": "practice_finished", "id": eid, "at": ended.isoformat(), "note": note}
+    attempt = stack.db.query_one(
+        "SELECT json_extract(details_json,'$.reading_id') rid,json_extract(details_json,'$.goal_revision') rev"
+        " FROM life_events WHERE id=? AND kind='practice_finished' AND json_valid(details_json)"
+        " AND json_extract(details_json,'$.world_id')=?", (eid, stack.world_id))
+    if not attempt:
+        return False
+    revision, reference = attempt["rev"], attempt["rid"]
+    if revision is not None:
+        return apply(stack, ended, dict(op=state, revision=revision, evidence_id=eid, next=step),
+                     offered=[dict(revision=revision, evidence=[dict(evidence_id=eid)])])
     goals = snapshot(stack)
-    reference = stack.db.scalar("SELECT json_extract(details_json,'$.reading_id') FROM life_events WHERE id=?"
-                                " AND kind='practice_finished' AND json_valid(details_json)"
-                                " AND json_extract(details_json,'$.world_id')=?", (eid, stack.world_id))
     if reference and enabled(stack):
         source = stack.db.scalar("SELECT id FROM life_events WHERE kind='reading_found' AND json_valid(details_json)"
                                  " AND json_extract(details_json,'$.world_id')=? AND json_extract(details_json,'$.reading_id')=?"

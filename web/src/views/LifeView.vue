@@ -110,7 +110,7 @@ async function addAnchor(thread) {
 }
 
 async function markShared(event) {
-  await run(() => api.life.share([event.id]), { success: '已标记讲过' })
+  await run(() => api.life.share([event.id]), { success: '已从待分享素材移除' })
   await load()
 }
 
@@ -217,7 +217,13 @@ onMounted(load)
       <p v-else-if="data?.interestEnabled && data?.interests?.length" class="page-hint">
         当前活动与已有兴趣没有明确关联。暂不把以后的打算当作正在做的事。
       </p>
-      <p v-if="!data?.interests?.length" class="muted">暂时没有记录。</p>
+      <p v-if="data?.interests?.length" class="page-hint">动态与对话分别记录。「对话已送达」只统计明确引用该素材并确认送达的消息，不代表已读。旧对话和未标注来源的表达可能没有记录。</p>
+      <p v-if="data?.readingTrial">
+        单次尝试 · 阅读 #{{ data.readingTrial.reading_id }} · {{ data.readingTrial.activity }}（至 {{ data.readingTrial.end }}）
+        <span v-if="data.readingTrial.practice"> · 正在尝试 {{ data.readingTrial.practice }}</span>
+        <small v-else> · 只有安排，尚无实践记录</small>
+      </p>
+      <p v-if="!data?.interests?.length && !data?.readingTrial" class="muted">暂时没有记录。</p>
       <div v-for="g in data?.interests" :key="g.id" style="margin-top:14px;border-top:1px solid #8883;padding-top:10px">
         <n-space align="center">
           <strong>{{ g.title }}</strong><n-tag size="small">{{ g.status }}</n-tag>
@@ -244,8 +250,13 @@ onMounted(load)
         </div>
         <p v-else-if="g.view">她目前的看法 · {{ g.view }} <small>经历 #{{ g.view_source }}</small></p>
         <p v-if="g.motive">最初的动机 · {{ g.motive }}</p>
-        <p v-if="g.research">查过的资料 · {{ g.research }}</p>
-        <p v-if="g.result">经历记录 · {{ g.result }}</p>
+        <p v-if="g.slot">
+          当前安排 · {{ g.slot.activity }}（至 {{ g.slot.end }}）
+          <span v-if="g.slot.practice"> · 正在尝试 {{ g.slot.practice }}</span>
+          <small v-else class="muted"> · 暂无开始实践的记录</small>
+        </p>
+        <p v-if="g.research">查过的资料 · {{ g.research }} <small class="muted">{{ g.research_sharing }}</small></p>
+        <p v-if="g.result">经历记录 · {{ g.result }} <small class="muted">{{ g.result_sharing }}</small></p>
         <p v-if="g.stalls >= 2 && g.state==='active'">连续 {{ g.stalls }} 次未有进展，等待新的做法。</p>
         <n-space v-if="g.state==='active'" align="center">
           <n-input v-model:value="nextStep[g.revision]" maxlength="100" placeholder="下次换个做法" />
@@ -257,6 +268,8 @@ onMounted(load)
           <p v-for="(h, index) in g.history" :key="index">
             {{ h.at.slice(0,16).replace('T',' ') }} · {{ h.manual ? '手动' : '自主' }}{{ h.status }}
             <span v-if="h.why"> · {{ h.why }}</span>
+            <span v-if="h.source_id"> · 起点 #{{ h.source_id }}</span>
+            <small v-if="h.sharing" class="muted"> · {{ h.sharing }}</small>
             <span v-if="h.note"> · 来源 #{{ h.evidence_id }} {{ h.note }}</span>
             <span v-if="h.lesson"> · {{ h.lesson.label }} {{ h.lesson.when }} {{ h.lesson.choice }}{{ h.lesson.muted ? '（已撤销）' : h.lesson.superseded ? '（已更新）' : '' }}</span>
             <span v-else-if="h.view"> · 当时的看法 {{ h.view }}</span>
@@ -354,7 +367,7 @@ onMounted(load)
         <n-space v-else vertical>
           <n-space v-for="event in pending" :key="event.id" align="center" justify="space-between">
             <n-text style="font-size: 13px">{{ event.thread_title }}：{{ event.note }}</n-text>
-            <n-button size="tiny" quaternary @click="markShared(event)">已讲过</n-button>
+            <n-button size="tiny" quaternary @click="markShared(event)">移出待分享</n-button>
           </n-space>
         </n-space>
       </n-card>

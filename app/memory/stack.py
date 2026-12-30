@@ -223,7 +223,7 @@ class MemoryStack:
         from app.life.timeline import current
         return current(self, at)
 
-    def life_block(self, *, query: str = "", include_materials: bool = True) -> str:
+    def life_block(self, *, query: str = "", include_materials: bool = True, offered: list[int] | None = None) -> str:
         """她最近在忙什么 + 刚发生的生活进展（每轮注入一小块，≤120 字）。"""
         from app.life.templates import template_slot
         view = self.role_snapshot()
@@ -286,9 +286,11 @@ class MemoryStack:
             threads = [t for t in threads if query and t.title and t.title in query]
             shares = [event for event in shares if event.id != current_id and not event.kind.startswith("schedule_")]
         lines = [f"- {thread.title}：{view.character.activity if thread.progression_mode == 'schedule' else thread.stage}" for thread in threads[:4]]
-        lines += [f"- 素材 {event.id}，未分享的生活进展（{str(event.at)[:16]}）：{event.note[:180]}" for event in shares]
+        lines += [f"- 素材 {event.id}，可选生活进展（{str(event.at)[:16]}）：{event.note[:180]}" for event in shares]
         if shares:
-            lines.append("这些只是素材，先按人设理解，再决定是否表达；不要逐条播报。若实际说起，JSON 额外 material_ids 填对应编号；未提到则留空，编号不进入台词。")
+            if offered is not None:
+                offered.extend(event.id for event in shares)
+            lines.append("动态、阅读和个人经历都不能证明已经告诉他或他看过。这些只是素材，先按人设理解，再决定是否表达；不要逐条播报。若实际说起，JSON 额外 material_ids 填对应编号；未提到则留空，编号不进入台词。")
         parts = []
         if lines:
             parts.append("【你最近在忙】\n" + "\n".join(lines))

@@ -73,20 +73,26 @@ def effective(db: Any, plan: dict | None) -> dict | None:
                                "custom_outcome": True, "experience": "",
                                "result_text": "活动经过调整，后续实际结果尚未确认", "mood_label": "", "mood_text": ""})
         payload = json.loads(row["payload"])
+        adjustment = {"id": row["id"]}
+        if personal:
+            adjustment["personal"] = True
+            for key in ("goal_revision", "reading_id"):
+                if key in payload:
+                    adjustment[key] = payload[key]
         phases.append({"phase_id": "adjust_" + str(row["id"]), "start": start, "end": end,
                        "event": payload["activity"], "label": "",
                        **{k: payload[k] for k in ("is_free", "reply_delay_mult") if k in payload},
                        "location": payload["location"], "custom_outcome": True,
                        "result_text": "这段安排的时间已结束，实际结果尚未确认",
                        **({"interrupted": True} if interrupted else {}),
-                       "adjustment": {"id": row["id"], **({"personal": True} if personal else {})},
+                       "adjustment": adjustment,
                        "mood_label": "", "mood_text": ""})
         result["phases"] = sorted(phases, key=lambda item: item["start"])
     return result
 
 
 def change(stack: Any, value: Any, *, source: str, source_text: str, now: datetime,
-           conversation: str) -> dict:
+           conversation: str, goal_revision: int | None = None, reading_id: int | None = None) -> dict:
     from app.life.templates import get_plan, plan_revision, template_slot
 
     zone = str(getattr(getattr(stack, "settings", None), "timezone", "Asia/Shanghai"))
@@ -121,6 +127,11 @@ def change(stack: Any, value: Any, *, source: str, source_text: str, now: dateti
         if check.tzinfo is None or not now < check < end:
             raise ValueError("重新考虑时间必须带时区，在现在之后且本段结束之前")
     payload = value.model_dump()
+    if source.startswith("interest:"):
+        if goal_revision is not None:
+            payload["goal_revision"] = goal_revision
+        elif reading_id is not None:
+            payload["reading_id"] = reading_id
     operation = hashlib.sha256((source + json.dumps(payload, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
     ensure_schema(stack.db)
     with stack.db.write():
@@ -242,6 +253,7 @@ def shift(stack, role, now, decision):
     value = LifeChange(phase_id=role.phase["phase_id"], expected_revision=plan_revision(role.plan),
                        start=start.isoformat(), end=end.isoformat(), activity=activity.strip(),
                        location=role.character.location, reason=decision.get("reason") or "想换件事做")
-    result = change(stack, value, source="interest:" + role.key, source_text="", now=now, conversation="")
+    result = change(stack, value, source="interest:" + role.key, source_text="", now=now, conversation="",
+                    goal_revision=decision.get("goal_revision"), reading_id=decision.get("reading_id"))
     result["until"] = end
     return result

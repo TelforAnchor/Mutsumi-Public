@@ -250,6 +250,7 @@ onUnmounted(() => window.removeEventListener('hashchange', selectTab))
             <label><input v-model="prefs.autonomy_activity_enabled" type="checkbox">自主安排眼前的空闲</label>
             <p>她可以换件事做，或留在原处休息。已有约定优先，时间到了也不会自动记为做完。关闭后保留已排日程。</p>
             <label><input v-model="prefs.autonomy_continuity" type="checkbox">空闲时回想经历与延续兴趣</label>
+            <p v-if="prefs.autonomy_continuity && prefs.schedule_reading_enabled && prefs.autonomy_activity_enabled" class="page-hint">亲自安排的兴趣时段开始后，她可以取回相关原文，决定是否试一试。可在「个人兴趣」查看实践与分享记录。</p>
             <p>在新的空闲时段，睦可以回读已有摘录，记下想法或放下。合适时再尝试，是否联系单独判断。可能增加模型费用。关闭后保留已有记录。</p>
             <p>私人活动、发动态和主动联系分开判断。她可以不打扰你，自己读点东西。一起玩游戏或看视频时暂停独立活动。</p>
             <label><input v-model="prefs.autonomy_curiosity_traces" type="checkbox">近期好奇与阅读短记</label>

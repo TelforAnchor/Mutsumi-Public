@@ -354,7 +354,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
     from app.companion.runtime import chat
     from app.companion.state import commit_reply, finish_ready
     from app.life import shared
-    from app.life.threads import mark_shared, recent_materials
+    from app.life.threads import record_delivery, recent_materials
     from app.proactive.planner import Decision, ProactiveOutcome
     from app.qq.sender import Recipient
 
@@ -769,7 +769,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
                     notice(stack, role, action=reply.action)
                 if can_commit and input_stamp(stack, conversation) == stamp and scene_is_current():
                     commit_reply(stack, role, reply.state_update, planner.clock.now(), conversation=conversation)
-                mark_shared(stack.db, [event.id for event in events if event.id in used])
+                record_delivery(stack.db, [event.id for event in events if event.id in used], planner.clock.now())
             planner.stats["spoke"] += 1
             if planner.on_reply:
                 planner.on_reply(reply, conversation, stack.world_id, outcome.text)

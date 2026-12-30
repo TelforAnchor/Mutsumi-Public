@@ -215,6 +215,16 @@ async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, An
     role = stack.role_snapshot(now)
     slot = role.slot
     goals = interests.snapshot(stack)
+    from app.companion.learning import practice_in_progress
+    adjustment = (role.phase or {}).get("adjustment") or {}
+    trial = None
+    if adjustment.get("personal"):
+        current = dict(activity=role.phase["event"], end=role.phase["end"], practice=practice_in_progress(stack, role))
+        if adjustment.get("reading_id"):
+            trial = dict(current, reading_id=adjustment["reading_id"])
+        for goal in goals:
+            if goal["revision"] == adjustment.get("goal_revision"):
+                goal["slot"] = current
     from app.llm.context import current_detail
     detail = current_detail(stack, role) if goals else ""
     threads = [_thread_payload(stack.db, thread) for thread in T.list_threads(stack.db, include_done=True)]
@@ -243,6 +253,7 @@ async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, An
         },
         "threads": threads,
         "interests": goals,
+        "readingTrial": trial,
         "foreground": interests.foreground(goals, role, detail) if interests.enabled(stack) else None,
         "interestEnabled": interests.enabled(stack),
         "interestViewsEnabled": interest_views.enabled(stack),

@@ -548,6 +548,30 @@ def mark_shared(db: Database, event_ids: list[int]) -> int:
     return int(cursor.rowcount or 0)
 
 
+def record_reply_materials(db: Database, turn, outgoing: str, now: datetime) -> None:
+    if (turn.delivery_meta.get("delivery_status") != "confirmed" or not outgoing
+            or outgoing != "\n".join(turn.reply.outgoing_bubbles())):
+        return
+    offered = turn.context_manifest.get("offered_materials", ())
+    record_delivery(db, [eid for eid in turn.reply.material_ids if eid in offered], now)
+
+
+def record_delivery(db: Database, event_ids: list[int], now: datetime) -> None:
+    """Only for explicit material references in fully confirmed deliveries."""
+    if not event_ids:
+        return
+    at = now.isoformat()
+    with db.write():
+        mark_shared(db, event_ids)
+        db.execute(
+            "INSERT OR IGNORE INTO life_events(at,kind,note,shareable,shared,created_at,event_key,details_json) "
+            "SELECT ?,'material_delivered','已在对话中引用',0,1,?,'told:'||id,"
+            "json_object('world_id',json_extract(details_json,'$.world_id'),'source_id',id) "
+            "FROM life_events WHERE id IN (SELECT value FROM json_each(?)) AND shareable=1 "
+            "AND kind IN ('reading_found','practice_finished','personal_moment') AND json_valid(details_json)",
+            (at, at, json.dumps(event_ids)))
+
+
 def _pieces(note: str) -> set[str]:
     """把一句进展拆成可匹配的短语：标题、阶段名、关键词。"""
     import re

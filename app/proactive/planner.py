@@ -23,7 +23,7 @@ from app.config import Settings
 from app.core.clock import Clock
 from app.core.logging import get_logger, perspective
 from app.core.ratelimit import Cooldown
-from app.life.threads import LifeEvent, mark_shared, mark_shared_for_text, pending_shares
+from app.life.threads import LifeEvent, mark_shared_for_text, pending_shares, record_delivery
 from app.llm.context import build_frame, role_context
 from app.llm.guard import autofix, inspect
 from app.llm.output import CharacterReply, _extract_json_object
@@ -640,7 +640,7 @@ class ProactivePlanner:
                 mark_checked(active.db, selected_check, now=self.clock.now())
             mark_shared_for_text(active.db, [event for event in shares if event.kind != "reading_found"], text)
             if article:
-                mark_shared(active.db, [article.id])
+                record_delivery(active.db, [article.id], self.clock.now())
             self.stats["spoke"] += 1
             self.cooldown.touch(COOLDOWN_NAME, self.settings.proactive_cooldown_min * 60)
             # 她自己说的话也要进历史，否则下一轮"她"会不知道自己说过什么

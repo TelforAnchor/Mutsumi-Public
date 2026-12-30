@@ -619,7 +619,8 @@ async def _study_question(stack, models, phase, mood, *, autonomous_outcomes, ca
     })
 
 
-async def _try_method(stack, role, identity, domain, query, reading, *, ticket=None, from_review=False):
+async def _try_method(stack, role, identity, domain, query, reading, *, ticket=None, from_review=False,
+                      goal=None, valid=None):
     phase = role.phase
     from app.life.interests import relevant
     pages = [p["extract"][:2200] for p in reading_pages(reading)[:2]]
@@ -637,7 +638,8 @@ async def _try_method(stack, role, identity, domain, query, reading, *, ticket=N
             "location": getattr(role.character, "location", phase.get("location")),
             "detail": phase.get("experience", "") if not getattr(stack.settings, "life_autonomous_outcomes", True) else "",
             "question": query,
-            "personal_goal": relevant(stack, query),
+            "personal_goal": ({k: goal[k] for k in ("title", "next", "view") if goal.get(k)}
+                              if goal else relevant(stack, query)),
             "pages": pages,
         },
     )
@@ -647,6 +649,8 @@ async def _try_method(stack, role, identity, domain, query, reading, *, ticket=N
     now = stack.clock.now()
     current = stack.role_snapshot(now)
     if ticket and not ticket.valid():
+        return
+    if valid and not valid():
         return
     if from_review:
         from app.companion import continuity
@@ -670,6 +674,8 @@ async def _try_method(stack, role, identity, domain, query, reading, *, ticket=N
         "source": "role_schedule_simulation",
         "world_id": stack.world_id,
         "started_at": at.isoformat(),
+        **({"goal_revision": goal["revision"]} if goal else {}),
+        **({"single_trial": True} if (phase.get("adjustment") or {}).get("reading_id") else {}),
         "from_review": from_review,
         "domain": domain,
         "reading_id": reading["reading_id"],
@@ -693,7 +699,8 @@ def finish(db, identity, phase, at, recent):
     if phase.get("interrupted") or not _same_phase(data, phase):
         return
     result = phase.get("result_text")
-    if data.get("from_review") or not result or result == "具体经历未记录" or "具体进展未确认" in result:
+    if (data.get("from_review") or not result or result == "具体经历未记录"
+            or "具体进展未确认" in result or "实际结果尚未确认" in result):
         if data.get("started_at"):
             # No network calls while settle() holds a write transaction.
             _insert(db, identity + ":practice:pending", "practice_pending", at, data["action"],
@@ -775,7 +782,8 @@ async def reflect_practice(stack, now, *, coordinator=None):
                         {**details, "phase_result": result.strip(), "outcome": state, "next_step": next_step,
                          "result_scope": "role_simulation" if report and result == report.get("experience") else "unconfirmed",
                          "duration_seconds": seconds}, shareable=recent)
-        linked = saved.rowcount and link_practice(stack, ended, saved.lastrowid, note, state, next_step)
+        linked = (saved.rowcount and not details.get("single_trial")
+                  and link_practice(stack, ended, saved.lastrowid, note, state, next_step))
     if linked:
         from app.life import interest_views
         await interest_views.review(stack, saved.lastrowid, now, coordinator)

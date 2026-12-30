@@ -477,7 +477,9 @@ class MomentsService:
         return self.settings.moments_enabled and rhythm.limit(self.settings, self.settings.moments_daily_max) > 0
 
     def life_candidates(self, now: datetime) -> list[dict]:
-        return [{**dict(row), "highlight": bool(row["highlight"])} for row in self.db.query(
+        return [{**dict(row), "highlight": bool(row["highlight"]),
+                 "note": row["note"].partition(" 还想试试：")[0] if row["kind"] == "practice_finished" else row["note"]}
+                for row in self.db.query(
             """SELECT e.id,e.at,e.kind,e.note,
                       COALESCE(json_extract(e.details_json,'$.photo_cue'),'') AS photo_cue,
                       json_extract(e.details_json,'$.highlight') AS highlight,
@@ -494,6 +496,7 @@ class MomentsService:
                  AND substr(e.at,1,19) BETWEEN ? AND ?
                  AND e.kind IN ('personal_moment','meal_detail','practice_started','practice_finished')
                  AND (e.shareable=1 OR e.kind='meal_detail')
+                 AND NOT (e.kind='practice_finished' AND COALESCE(json_extract(e.details_json,'$.result_scope'),'')='unconfirmed')
                  AND NOT EXISTS (
                       SELECT 1 FROM life_events p WHERE p.kind='moment_posted'
                         AND json_extract(p.details_json,'$.world_id')=?
@@ -781,7 +784,7 @@ class MomentsService:
                     item["expanded_details"] = details.get(key, []) if key[1] else []
             decision = await self._ask(
                 _PUBLIC_VOICE + "写一条朋友圈动态。"
-                "想法和日程只是线索，勿把计划说成经历。生活配图写成一个具体镜头：若画面拍到自己、手、手指、衣袖或穿在身上的衣服，请明确写「若叶睦出镜/局部实拍」以保持二次元2.5D形象一致；纯静物或纯景物只正向描写物体、环境与构图，省略排除词。"
+                "practice_started 只说明刚试，practice_finished 只参考当次体验。个人打算与私聊不公开。想法和日程只是线索，勿把计划说成经历。生活配图写成一个具体镜头：若画面拍到自己、手、手指、衣袖或穿在身上的衣服，请明确写「若叶睦出镜/局部实拍」以保持二次元2.5D形象一致；纯静物或纯景物只正向描写物体、环境与构图，省略排除词。"
                 "若采用一条已记录的经历，用 event_id 引用它，正文与配图沿用该经历的时间地点，不能与已确认的 expanded_details 冲突，不引用聊天原话。过去的事自然交代发生时间，如昨天、那天，无须固定写「补发」。image_idea 紧扣正文，勿照抄无关的 photo_cue。"
                 "如果你写的是此刻正在发生的事（current_scene），event_id 必须填 null；只有真正围绕 recent_events 里某一条已结束旧经历写回忆或补发时才填写其 event_id，严禁把无关旧经历的 event_id 混搭进此刻画面。"
                 "show_location 只决定是否显示发布时定位，地点由系统填写。"
@@ -826,6 +829,8 @@ class MomentsService:
                 )
                 keep_event = repost or (same_day and (matches or minimal_for_same_day))
                 if not keep_event:
+                    if event_id is not None and event["kind"] == "practice_finished":
+                        return {"ok": False, "reason": "正文与指定实践不符，保留原素材", "plan": plan}
                     if not idea or idea == event.get("photo_cue"):
                         decision["image_idea"] = text
                     event = None
