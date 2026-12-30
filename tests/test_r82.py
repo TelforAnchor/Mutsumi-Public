@@ -81,3 +81,12 @@ def test_quiet_digest_requires_more_than_a_single_frame(rig):
     result=replay(s,KEY,NOW)
     assert result["seen"] == 1 and not result["time"]
 
+
+
+@pytest.mark.parametrize("follow_up", ["临时要加班", "明天再一起看吧", "还是一起看吧", "今天太累了"])
+def test_cancel_then_explain_in_a_separate_message(rig, follow_up):
+    s = rig.memory
+    when = history(s)
+    sample(s, when, "今晚不一起看视频了")
+    sample(s, when + timedelta(minutes=1), follow_up)
+    assert not replay(s, KEY, NOW)["difference"]

@@ -21,7 +21,8 @@ def replay(stack, conversation, now):
             days[row["date"]] = kind
     watches = {}
     excuses = {}
-    skipped = set()
+    skipped = {}
+    reason = re.compile("改天|明天|下次|出差|旅行|加班|忙|累|有事|休息|生病|断网|改约|临时开会")
     for row in stack.db.query(
             "SELECT day,time_of_day,event_elements FROM episodes WHERE world_id=? "
             "AND day BETWEEN ? AND ? AND archived=0 AND source='companion_watch' "
@@ -42,7 +43,7 @@ def replay(stack, conversation, now):
             "SELECT role,epoch,content,meta_json FROM messages WHERE world_id=? AND conversation_id=? "
             "AND epoch BETWEEN ? AND ? AND json_valid(meta_json) AND ("
             "(role='assistant' AND json_extract(meta_json,'$.source')='companion_watch') OR "
-            "(role='user' AND content LIKE '%看%' AND length(content)<=100)) ORDER BY epoch,id",
+            "(role='user' AND length(content)<=100)) ORDER BY epoch,id",
             (stack.world_id, conversation, start.timestamp(), now.timestamp())):
         dt = datetime.fromtimestamp(row["epoch"], now.tzinfo)
         day = dt.date().isoformat()
@@ -60,19 +61,25 @@ def replay(stack, conversation, now):
             continue
         # Count only explicit changes, never anyone's silence or an unconfirmed plan.
         line = row["content"]
-        if (re.search(r"如果|听说|假如|比如|[？?「」“”]|不是|昨天|他说|她说|可能|也许|要是", line)
-                or not re.search("今晚|今天晚上|今夜", line)):
+        if re.search(r"如果|听说|假如|比如|[？?「」“”]|不是|昨天|他说|她说|可能|也许|要是", line):
             continue
-        if re.search(r"还是一起看|继续一起看|改成一起看", line):
-            skipped.discard(day)
+        # A reason or change of plan often arrives in the next message.
+        follow_up = day in skipped and 0 <= row["epoch"] - skipped[day] <= 1800
+        tonight = re.search("今晚|今天晚上|今夜", line)
+        if not tonight and not follow_up:
+            continue
+        if re.search(r"还是一起看|继续一起看|改成一起看", line) and not re.search("明天|下次|改天", line):
+            skipped.pop(day, None)
             excuses.pop(day, None)
             continue
-        if not re.search("不看(?:视频|电影|剧|动画|番)|不一起看|(?:视频|电影|剧|动画|番).{0,6}不看", line):
-            continue
-        if re.search("改天|明天|下次|出差|旅行|加班|忙|累|有事|休息|生病|断网", line):
+        if follow_up and reason.search(line):
             excuses[day] = "已有安排或说明"
-        else:
-            skipped.add(day)
+            continue
+        if not tonight or not re.search("不看(?:视频|电影|剧|动画|番)|不一起看|(?:视频|电影|剧|动画|番).{0,6}不看", line):
+            continue
+        skipped[day] = row["epoch"]
+        if reason.search(line):
+            excuses[day] = "已有安排或说明"
 
     kind = days.get(today)
     observed, weights, nights = [], [], []

@@ -76,3 +76,47 @@ async def test_inclination_reaches_actor_without_binding_the_schedule(dialog,inc
     manifest(dialog)
     assert cue in str(dialog.models.chat.await_args)
 
+
+
+async def test_drop_question_even_during_sleep_and_without_reply(dialog):
+    stack, now = dialog.stack, dialog.time.now
+    interaction.remember_question(stack, CONV, now, "我会收集旧车票", Q)
+    interaction.remember_question(stack, CONV, now, "不要再猜", {}, received_at=now-timedelta(minutes=1))
+    assert interaction.personal(stack, CONV, now)
+    dialog.time.now = chain.at(8, 1, 10)
+    await chain.say(dialog, "不要再猜这件事了。")
+    assert not interaction.personal(stack, CONV, dialog.time.now)
+    assert not dialog.models.chat.await_count
+
+
+@pytest.mark.parametrize("prefix", ["比如", "举例来说，", "你猜", "假装", "我猜"])
+def test_examples_and_guesses_are_not_profile_evidence(prefix):
+    from app.memory.hygiene import factual
+    assert not factual(prefix + "我收集旧车票", "我收集旧车票")
+    assert factual(prefix + "我收集旧车票。我喜欢蓝色。", "我喜欢蓝色")
+
+
+async def test_unsupported_guess_cannot_survive_review_and_reopen(db, store, profile, state):
+    from app.memory.db import Database
+    from test_r52_evidence_and_topics import Models, worker
+
+    quote = "我收集旧车票"
+    store.add_message("local", "user", "举例来说，" + quote)
+    store.add_message("local", "assistant", "我猜是因为想家。")
+    store.add_message("local", "user", "猜错了。换个话题。")
+    store.add_message("local", "assistant", "嗯。")
+    models = Models()
+    claim = dict(text="他因为想家而收集旧车票", evidenceQuote=quote)
+    models.payload = dict(episode=dict(summary="他说这是举例，并否认了猜想。"),
+                          facts=[claim], claims=[dict(claim, category="stable", explicit=True, slotKey="兴趣")])
+    models.reply["supported"] = ["claim0", "fact0"]
+    models.final = dict(decision="match", supported=["claim0", "fact0"])
+    report = await worker(store, profile, state, models).consolidate_pending(force=True)
+    assert report.ok and report.messages_consumed == 4
+    reopened = Database(db.path)
+    try:
+        assert reopened.scalar("SELECT COUNT(*) FROM messages") == 4
+        for table in ("facts", "claims", "candidates"):
+            assert not reopened.scalar("SELECT COUNT(*) FROM " + table)
+    finally:
+        reopened.close()

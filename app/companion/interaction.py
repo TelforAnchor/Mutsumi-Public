@@ -119,7 +119,7 @@ def active_wish(last, now, setting, conversation, visit):
     return {}
 
 
-_DECLINE = re.compile(r"不想(?:谈|说|聊|回答|解释)|别(?:再)?(?:问|提)|不用(?:再)?(?:问|猜)|不要(?:再)?(?:问|提)|保密|到此为止")
+_DECLINE = re.compile(r"不(?:太)?想(?:谈|说|聊|回答|解释)|(?:别|不用|不要)(?:再)?(?:问|提|猜)|保密|到此为止")
 _PHYSICAL = re.compile(r"递给|递过|身边|旁边|看着他|碰一下|伸手|坐到|眼前|这顿|桌上|屋里|走过去|靠近|抱一下")
 
 
@@ -135,7 +135,7 @@ def personal(stack, conversation, now):
     return item if item.get("kind") == "personal" else {}
 
 
-def remember_question(stack, conversation, now, text, proposal, *, outgoing=""):
+def remember_question(stack, conversation, now, text, proposal, *, outgoing="", received_at=None):
     """One unasked question in the existing wish slot. No reminder or search side effect."""
     if not text or not isinstance(proposal, dict):
         return
@@ -160,6 +160,13 @@ def remember_question(stack, conversation, now, text, proposal, *, outgoing=""):
         if release:
             if old.get("kind") != "personal" or old.get("conversation") != conversation:
                 return
+            # A stale offline decline cannot retire a newer, unrelated question.
+            if received_at and old.get("created"):
+                try:
+                    if received_at < datetime.fromisoformat(old["created"]).replace(microsecond=0):
+                        return
+                except (TypeError, ValueError):
+                    return
             state["wish"] = {}
         else:
             if old.get("expires", 0) > now.timestamp():

@@ -28,7 +28,8 @@ def factual(text, quote):
         and any(
             quote in clause
             and not re.search(
-                r"如果|假如|假设|打算|可能|以后|要是|希望|并未|不|没有|没在|并非|别|[?？]|的话", clause
+                r"如果|假如|假设|打算|可能|以后|要是|希望|并未|不|没有|没在|并非|别|[?？]|的话|"
+                r"举例|比如|例如|打比方|你猜|我猜|猜错|假装|扮演|只是个例子", clause
             )
             for clause in re.split(r"[。！!；;\n]", text)
         )

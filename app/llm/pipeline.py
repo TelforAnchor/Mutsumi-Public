@@ -393,6 +393,12 @@ class DialogPipeline:
                 entry = message.companion_meta.get("scene") or message.companion_meta.get("presence")
                 raw_text = ("".join(str(segment.data.get("text", "")) for segment in message.segments
                                     if segment.type == "text") if message.segments else message.text)
+                # A request to drop a question takes effect even if she is asleep.
+                from app.companion import interaction
+                if (not waking and not message.companion_meta.get("face_action")
+                        and interaction.declines_question(raw_text)):
+                    interaction.remember_question(stack, message.conversation_id, role.now, raw_text, {},
+                                                  received_at=received_at)
                 if not waking and self.clock.moment().is_sleeping and role.scene.get("shared_home"):
                     from app.companion.state import home_arrival
                     if home_arrival(raw_text):
@@ -403,9 +409,6 @@ class DialogPipeline:
                     if not received_at or (received_at <= role.now and received_at.date() == role.now.date()
                                            and (not role.phase or received_at.strftime("%H:%M") >= role.phase["start"])):
                         turn.scene_evidence = raw_text
-                        from app.companion import interaction
-                        if interaction.declines_question(raw_text):
-                            interaction.remember_question(stack, message.conversation_id, role.now, raw_text, {})
                     from app.companion.runtime import available
 
                     turn.dual_mode = (self.settings.dual_pass_mode if available(self.models, stack)
@@ -1609,7 +1612,9 @@ class DialogPipeline:
             try:
                 text = "\n".join(turn.delivered)
                 interaction.remember_question(stack, turn.conversation_id, self.clock.now(),
-                                              turn.scene_evidence, turn.personal_question, outgoing=text)
+                                              turn.scene_evidence, turn.personal_question, outgoing=text,
+                                              received_at=datetime.fromtimestamp(message.timestamp, self.clock.tz)
+                                              if message.timestamp > 0 else None)
                 ref = turn.context_manifest.get("desk_pending")
                 proposal = getattr(turn.reply, "promise", {})
                 words = proposal.get("words")
