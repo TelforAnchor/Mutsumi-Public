@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.admin.api import Ctx
 from app.life import boundaries as B
-from app.life import interests
+from app.life import interest_views, interests
 from app.life import threads as T
 from app.life.dashboard import director_view
 from app.life.time import local_time
@@ -181,7 +181,8 @@ def _thread_payload(db: Any, thread: T.LifeThread) -> dict[str, Any]:
 
 
 class InterestChange(BaseModel):
-    op: Literal["start", "pause", "resume", "stopped", "redirect", "enable", "disable"]
+    op: Literal["start", "pause", "resume", "stopped", "redirect", "enable", "disable", "mute_view", "restore_view"]
+    view_id: int | None = Field(default=None, gt=0, strict=True)
     next: str = Field(default="", max_length=100)
     why: str = Field(default="", max_length=100)
     revision: int | None = Field(default=None, gt=0, strict=True)
@@ -194,6 +195,10 @@ async def edit_interest(context: Ctx, payload: InterestChange, world: str = Quer
     now = local_time(context.clock.now(), context.settings.timezone)
     if payload.op in {"enable", "disable"}:
         stack.db.set_meta("interest-off:" + stack.world_id, "1" if payload.op == "disable" else "")
+        return {"ok": True}
+    if payload.op in {"mute_view", "restore_view"}:
+        if not interest_views.toggle(stack, payload.revision, payload.view_id, use=payload.op == "restore_view"):
+            raise HTTPException(409, "做法已经更新，请刷新后再试")
         return {"ok": True}
     if not interests.apply(stack, now, payload.model_dump(), manual=True):
         raise HTTPException(409, "名称过短、重复或状态已更新，请刷新后再试")
@@ -240,6 +245,7 @@ async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, An
         "interests": goals,
         "foreground": interests.foreground(goals, role, detail) if interests.enabled(stack) else None,
         "interestEnabled": interests.enabled(stack),
+        "interestViewsEnabled": interest_views.enabled(stack),
         "pendingShares": pending,
         "events": events,
         "duePlans": T.due_plans(stack.db, now=local_time(now, context.settings.timezone), world_id=stack.world_id),

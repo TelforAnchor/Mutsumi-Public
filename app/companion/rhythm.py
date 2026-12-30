@@ -89,8 +89,10 @@ def private_version(stack, role):
     return (role.key, role.availability, role.character.activity, role.character.location,
             role.scene.get("presence"), role.scene.get("revision"), role.scene.get("scene_source"),
             stack.db.scalar("SELECT MAX(id) FROM messages WHERE world_id=? AND role='user'", (stack.world_id,)),
-            stack.db.scalar("SELECT MAX(id) FROM life_events WHERE kind='personal_goal' "
+            stack.db.scalar("SELECT MAX(id) FROM life_events WHERE kind IN ('personal_goal','interest_view') "
                             "AND json_extract(details_json,'$.world_id')=?", (stack.world_id,)),
+            getattr(stack.settings, "interest_views_enabled", True),
+            stack.db.get_meta("muted-views:" + stack.world_id),
             stack.db.get_meta("interest-off:" + stack.world_id),
             getattr(stack.settings, "autonomy_activity_enabled", True))
 

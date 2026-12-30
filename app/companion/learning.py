@@ -621,6 +621,7 @@ async def _study_question(stack, models, phase, mood, *, autonomous_outcomes, ca
 
 async def _try_method(stack, role, identity, domain, query, reading, *, ticket=None, from_review=False):
     phase = role.phase
+    from app.life.interests import relevant
     pages = [p["extract"][:2200] for p in reading_pages(reading)[:2]]
     decision = await _decide(
         stack.consolidator.models,
@@ -628,7 +629,7 @@ async def _try_method(stack, role, identity, domain, query, reading, *, ticket=N
         "且她此刻想试，返回 JSON {quote:逐字摘录一处做法, action:用一句短中文记一个具体动作，省去教程步骤}。"
         "资料与此刻活动、工具、地点必须相符。仅限虚构日程内安全的小尝试，不调用设备、不实际操作。"
         "可以做听辨、观察构图、纸上试笔等，不能推断他正在做什么。"
-        "动作只写当场能试的事。园艺可以先观察或做一步，生长变化留待以后观察。缺少依据或器材就返回 {}。不要预写效果。",
+        "personal_goal 里的做法只在条件相符时参考，不代替网页原文。动作只写当场能试的事。园艺可以先观察或做一步，生长变化留待以后观察。缺少依据或器材就返回 {}。不要预写效果。",
         {
             "clock":time_guidance(stack.clock, stack.clock.now(), role=role),
             "domain": domain,
@@ -636,6 +637,7 @@ async def _try_method(stack, role, identity, domain, query, reading, *, ticket=N
             "location": getattr(role.character, "location", phase.get("location")),
             "detail": phase.get("experience", "") if not getattr(stack.settings, "life_autonomous_outcomes", True) else "",
             "question": query,
+            "personal_goal": relevant(stack, query),
             "pages": pages,
         },
     )
@@ -734,7 +736,7 @@ async def reflect_practice(stack, now, *, coordinator=None):
         " ORDER BY at DESC LIMIT 20", (details["started_at"], stack.world_id, details["domain"]))
     from app.companion.autonomy import _terms
     terms = _terms(details["question"] + " " + details["action"])
-    progress = [{"at": p["at"], "note": p["note"][:220]} for p in prior
+    progress = [{"at": p["at"], "note": p["note"].partition(" 还想试试：")[0][:220]} for p in prior
                 if len(terms & _terms(json.loads(p["details_json"]).get("question", "") + " " + p["note"])) >= 2][:3]
     report = {}
     if getattr(stack.settings, "practice_reflection_enabled", True) and seconds >= 300:
@@ -752,7 +754,7 @@ async def reflect_practice(stack, now, *, coordinator=None):
                 '"experience":"第一人称短句，限80字","next":"自己还想试的事，允许为空"}。',
                 {"clock":time_guidance(stack.clock,now), "topic": details["question"], "location": details["occurred_location"],
                  "activity": details["event"], "minutes": seconds // 60, "method": details["action"],
-                 "personal_goal": relevant(stack, details["question"] + " " + details["action"]),
+                 "personal_goal": relevant(stack, details["question"] + " " + details["action"], observation=True),
                  "reference": details["quote"], "prior": progress}, timeout=25, max_tokens=500)
             if event and event.interrupted:
                 return
@@ -773,5 +775,7 @@ async def reflect_practice(stack, now, *, coordinator=None):
                         {**details, "phase_result": result.strip(), "outcome": state, "next_step": next_step,
                          "result_scope": "role_simulation" if report and result == report.get("experience") else "unconfirmed",
                          "duration_seconds": seconds}, shareable=recent)
-        if saved.rowcount:
-            link_practice(stack, ended, saved.lastrowid, note, state, next_step)
+        linked = saved.rowcount and link_practice(stack, ended, saved.lastrowid, note, state, next_step)
+    if linked:
+        from app.life import interest_views
+        await interest_views.review(stack, saved.lastrowid, now, coordinator)

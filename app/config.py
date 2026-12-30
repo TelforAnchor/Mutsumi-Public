@@ -150,6 +150,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         hint="开启后日程只提供背景，不把模板预设心情与结果当成已发生的事实。关闭后沿用模板结算。与回忆方式独立。"),
             ConfigField("practice_reflection_enabled", "尝试后回顾实际体验", type="bool",
                         hint="仅对新结束、没有可靠结果的模拟实践调用模型。可以没有进展、失败或停下。"),
+            ConfigField("interest_views_enabled", "从实践调整个人做法", type="bool",
+                        hint="新结束的模拟实践与兴趣明确关联后，可额外调用一次模型。关闭后暂停回顾与采用，保留历程。"),
             ConfigField("schedule_free_moment_enabled", "自由时段自主小事记录", type="bool"),
             ConfigField("web_research_model", "联网搜索与网页阅读模型",
                         hint="使用已有百炼连接和密钥。默认 qwen3.7-plus，也可填写百炼支持网页抓取的 DeepSeek 模型。"),
@@ -1081,6 +1083,7 @@ class Settings(BaseSettings):
     schedule_reading_daily_max: int = Field(default=4, ge=0, le=10)
     life_autonomous_outcomes: bool = True
     practice_reflection_enabled: bool = True
+    interest_views_enabled: bool = True
     schedule_free_moment_enabled: bool = True
     web_research_model: str = "qwen3.7-plus"
     llm_chat_temperature: float = 1.02

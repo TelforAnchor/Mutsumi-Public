@@ -764,6 +764,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                            and interests.apply(stack, current, goal, offered=goals))
             if not applied:
                 status, execution_reason = "execution_skipped", "目标状态已变、重复或没有相符的经历"
+            elif goal.get("op") in interests.OUTCOMES:
+                from app.life import interest_views
+                await interest_views.review(stack, goal.get("evidence_id"), current, coordinator)
         elif action in {"capture_note", "close_note"}:
             ref = decision.get("continues_event_id")
             parent = next((r for r in hooks if type(ref) is int and r["id"] == ref), None)

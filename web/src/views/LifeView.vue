@@ -13,8 +13,12 @@ const motivation = ref('')
 onMounted(() => {
   if (location.hash.includes('section=interests')) document.getElementById('interests')?.scrollIntoView()
 })
-async function changeInterest(op, revision) {
-  const result = await run(() => api.life.interest({ op, revision, next: op === 'redirect' ? nextStep[revision] : '', why: op === 'start' ? motivation.value.trim() : '', title: op === 'start' ? interestName.value.trim() : '' }), { success: '已更新个人兴趣' })
+async function toggleViews(enabled) {
+  await run(() => api.config.save({ interest_views_enabled: enabled }))
+  await load()
+}
+async function changeInterest(op, revision, view_id) {
+  const result = await run(() => api.life.interest({ op, revision, view_id, next: op === 'redirect' ? nextStep[revision] : '', why: op === 'start' ? motivation.value.trim() : '', title: op === 'start' ? interestName.value.trim() : '' }), { success: '已更新个人兴趣' })
   if (result && op === 'start') { interestName.value = ''; motivation.value = '' }
   await load()
 }
@@ -197,6 +201,10 @@ onMounted(load)
 
     <n-card id="interests" size="small" title="个人兴趣与进展" style="margin-bottom: 16px">
       <label><input type="checkbox" :checked="data?.interestEnabled" :disabled="!data || loading" @change="changeInterest($event.target.checked ? 'enable':'disable')">允许睦自主发展兴趣并纳入空闲日程</label>
+      <div style="margin-top:8px">
+        <label><input type="checkbox" :checked="data?.interestViewsEnabled" :disabled="!data || loading" @change="toggleViews($event.target.checked)">从实践调整个人做法</label>
+        <p class="page-hint">一次体验可以试行。后来遇到不同的结果，她可以改主意。只在相关兴趣下参考，不写入相处习惯。每次符合条件的模拟实践最多多调用一次模型。关闭后保留历程。</p>
+      </div>
       <p class="page-hint">手动搁置须自行恢复。查资料与亲自尝试分开记录。反复受挫时先退出日程候选，仍可换方法、搁置或结束。关闭后保留历史与人工操作。</p>
       <n-space align="center">
         <n-input v-model:value="interestName" maxlength="60" placeholder="一件想慢慢做的小事" @keyup.enter="interestName.trim().length >= 2 && changeInterest('start')" />
@@ -221,10 +229,23 @@ onMounted(load)
             </n-popconfirm>
           </template>
         </n-space>
-        <p v-if="g.view">她目前的看法 · {{ g.view }} <small>经历 #{{ g.view_source }}</small></p>
+        <div v-if="g.lesson && !g.lesson.superseded" style="margin:10px 0;padding:10px 12px;border-left:3px solid #83a498;background:#83a49810;overflow-wrap:anywhere">
+          <n-space align="center">
+            <strong>{{ g.lesson.label }}</strong>
+            <small v-if="g.lesson.muted">已撤销</small>
+            <small v-else-if="g.lesson.op !== 'drop' && (!data.interestEnabled || !data.interestViewsEnabled || g.state !== 'active')">暂停采用</small>
+            <n-button v-if="g.lesson.op !== 'drop'" size="tiny" :disabled="loading"
+              @click="changeInterest(g.lesson.muted ? 'restore_view' : 'mute_view', g.revision, g.lesson.id)">
+              {{ g.lesson.muted ? '恢复采用' : '撤销采用' }}
+            </n-button>
+          </n-space>
+          <div v-if="g.lesson.choice">{{ g.lesson.when }} · {{ g.lesson.choice }}</div>
+          <small class="muted">模拟体验 #{{ g.lesson.source }}「{{ g.lesson.quote }}」<span v-if="g.lesson.prior"> · 对照 #{{ g.lesson.prior }}</span></small>
+        </div>
+        <p v-else-if="g.view">她目前的看法 · {{ g.view }} <small>经历 #{{ g.view_source }}</small></p>
         <p v-if="g.motive">最初的动机 · {{ g.motive }}</p>
         <p v-if="g.research">查过的资料 · {{ g.research }}</p>
-        <p v-if="g.result">实际经历 · {{ g.result }}</p>
+        <p v-if="g.result">经历记录 · {{ g.result }}</p>
         <p v-if="g.stalls >= 2 && g.state==='active'">连续 {{ g.stalls }} 次未有进展，等待新的做法。</p>
         <n-space v-if="g.state==='active'" align="center">
           <n-input v-model:value="nextStep[g.revision]" maxlength="100" placeholder="下次换个做法" />
@@ -237,6 +258,8 @@ onMounted(load)
             {{ h.at.slice(0,16).replace('T',' ') }} · {{ h.manual ? '手动' : '自主' }}{{ h.status }}
             <span v-if="h.why"> · {{ h.why }}</span>
             <span v-if="h.note"> · 来源 #{{ h.evidence_id }} {{ h.note }}</span>
+            <span v-if="h.lesson"> · {{ h.lesson.label }} {{ h.lesson.when }} {{ h.lesson.choice }}{{ h.lesson.muted ? '（已撤销）' : h.lesson.superseded ? '（已更新）' : '' }}</span>
+            <span v-else-if="h.view"> · 当时的看法 {{ h.view }}</span>
             <span v-if="h.next"> · 想试试 {{ h.next }}</span>
           </p>
         </details>
