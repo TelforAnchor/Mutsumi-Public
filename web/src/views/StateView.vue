@@ -133,7 +133,7 @@ onMounted(load)
     </div>
 
     <p class="page-hint" style="margin-top: 0; margin-bottom: 18px">
-      保存后立即生效。自动印象按话题选取，想确认某句话会带入什么，可以在下方预览。
+      保存后立即生效。按话题选取时，近期感受也可能轻微影响其他话题的语气，最多保留 72 小时。下方可预览。
     </p>
 
     <n-card v-if="current" size="small" title="实时连续状态" style="margin-bottom: 16px">

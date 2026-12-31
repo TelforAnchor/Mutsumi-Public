@@ -3659,12 +3659,19 @@ public final class CompanionActivity extends Activity {
 
         LinearLayout shortcuts = momentRow(body, 0);
         addShortcut(shortcuts, "手机闹钟", () -> dayClock.show(true));
-        addShortcut(shortcuts, "事务与提醒", () -> openConsole("desk?tab=tasks"));
-        LinearLayout more = momentRow(body, 4);
-        addShortcut(more, "共同相册", () -> openConsole("desk?tab=album"));
-        addShortcut(more, "兴趣与进展", () -> openConsole("life?section=interests"));
-        addShortcut(more, "物品与环境", () -> openConsole("desk?tab=objects"));
-        more.setPadding(0, 0, 0, dp(12));
+        if (!offline) {
+            addShortcut(shortcuts, "事务与提醒", () -> openConsole("desk?tab=tasks"));
+            LinearLayout more = momentRow(body, 4);
+            addShortcut(more, "共同相册", () -> openConsole("desk?tab=album"));
+            addShortcut(more, "兴趣与进展", () -> openConsole("life?section=interests"));
+            addShortcut(more, "物品与环境", () -> openConsole("desk?tab=objects"));
+            LinearLayout checks = momentRow(body, 4);
+            addShortcut(checks, "相处印象", () -> openConsole("state"));
+            addShortcut(checks, "对话与用量", () -> openConsole("conversation"));
+            checks.setPadding(0, 0, 0, dp(12));
+        } else {
+            scheduleLine(body, "离线显示上次同步内容，连接后可查看云端印象、兴趣与用量。", false);
+        }
 
         JSONObject current = view.optJSONObject("current");
         String minute = "";
@@ -3704,7 +3711,7 @@ public final class CompanionActivity extends Activity {
         if (!offline) {
             LinearLayout links = momentRow(body, 8);
             addShortcut(links, "生活节奏", () -> openConsole("desk?tab=today"));
-            addShortcut(links, "近况", () -> openConsole("proactive"));
+            addShortcut(links, "近况与关心", () -> openConsole("proactive"));
         }
         String dayTheme = view.optString("day_theme", "");
         if (!dayTheme.isEmpty()) {

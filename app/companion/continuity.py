@@ -20,6 +20,7 @@ PROMPT = (
     "只有确实愿意过几天再做，才附 goal 对象，title 写想做的具体事情，why 写自己的理由，next 写想试的一小步。"
     "recent 是前些日子的浏览印象。看看这次是否被以前的某个问题再次吸引，是否改变了原来的看法。"
     "读过相似资料不等于自己有长期目标。允许留下一个仍好奇的问题 question，不用当场决定做什么。"
+    "earlier_questions 是我留在心里的问题。若新体验让其中一件事变得更吸引我，可以提出一个自己想跨天做的小尝试；累了可留待以后。"
     "一次要求、约定和临时好奇不立项。与已有兴趣重叠不重复立项。可不填 goal。"
     "如果网页上有自己愿意留待合适场合尝试的方法，可另填 try_later 为 true，缺少做法就不填。"
 )
@@ -187,6 +188,8 @@ async def consider(ctx, role, now, valid):
         "recent": [s for s in prompt_sparks(stack, now) if s["id"] != data.get("reading_id")],
         "event": row["note"][:300], "when": row["at"], "kind": row["kind"], "extracts": pages,
         "activity": role.character.activity, "place": role.character.location,
+        "pace": getattr(role, "pace", {}), "tone": getattr(role, "tone", ""),
+        "earlier_questions": [q for q in open_questions(stack, now) if q["source_id"] != row["id"]],
         "interests": [g["title"] for g in goals[:8]], "depth": stack.settings.autonomy_depth,
     }, timeout=20, max_tokens=550)
     current = stack.clock.now()
@@ -225,6 +228,45 @@ async def consider(ctx, role, now, valid):
                        question=_text(answer.get("question"), 100),
                        try_later=bool(pages and answer.get("try_later") is True))
         learning._insert(db, f"reflection:{stack.world_id}:{row['id']}", "personal_review", current, thought, details)
+
+
+def open_questions(stack, now):
+    """Private reflection can inform a later choice even without an existing goal or article."""
+    if not active(stack) or not interests.enabled(stack):
+        return []
+    candidates = [x for x in journal(stack, now) if x.get("question") and not x.get("goal")
+                  and type(x.get("source_id")) is int and x.get("source_kind") in ("reading_found", "personal_moment", "practice_finished")
+                  and x["at"] >= (now - timedelta(days=7)).isoformat()]
+    if not candidates:
+        return []
+    used = {g.get("source_id") for g in interests.snapshot(stack)}
+    result = []
+    for item in candidates:
+        source = item["source_id"]
+        if source in used or item.get("reading_id") and not _article(stack, item["reading_id"]):
+            continue
+        if not stack.db.scalar("SELECT 1 FROM life_events WHERE id=? AND kind=? AND json_valid(details_json)"
+                               " AND json_extract(details_json,'$.world_id')=?",
+                               (source, item["source_kind"], stack.world_id)):
+            continue
+        result.append(dict(source_id=source, question=item["question"], note=item["note"][:100],
+                           day=item["at"][:10]))
+        if len(result) == 3:
+            break
+    return result
+
+
+def start_from_question(stack, now, goal, offered):
+    """A referenced thought is an option, never a claim of progress."""
+    ref = goal.get("source_id")
+    if (type(ref) is not int or "reading_id" in goal or goal.get("op") != "start"
+            or not all(_text(goal.get(k), 100) for k in ("title", "why", "next"))):
+        return False
+    with stack.db.write():
+        source = next((q for q in offered if q["source_id"] == ref), None)
+        if not source or source not in open_questions(stack, now):
+            return False
+        return interests.apply(stack, now, goal, source_id=ref)
 
 
 def sharing_cue(stack, now):

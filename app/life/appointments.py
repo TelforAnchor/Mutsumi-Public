@@ -21,7 +21,7 @@ _TIME = re.compile(
     r"今天|今晚|今早|明天|明早|明晚|明日|早上|午后|中午|上午|下午|晚上|傍晚|周[一二三四五六日天末]|放学|下课|下班|排练.{0,4}(?:后|完|结束)|[零一二三四五六七八九十两\d]点|\d[:：]\d|饭后|吃完|现在|待会|一会|等会"
 )
 _MEET = re.compile(
-    r"一起|一块|咱们|我们|去|出来|出去|出门|出发|过来|过去|走吧|来接|接我|接你|陪我|陪你|约|见面|碰面|碰头|会合|集合|等你|等我|等他|吃饭|晚饭|午饭|看电影|散步|逛|赴|音乐会|看.{0,4}(?:视频|电影|演出)|玩.{0,4}游戏|散步"
+    r"一起|一块|咱们|我们|去|出来|出去|出门|出发|过来|过去|走吧|来接|接我|接你|陪我|陪你|约|见面|碰面|碰头|会合|集合|等你|等我|等他|吃饭|晚饭|午饭|看电影|散步|逛|赴|音乐会|看.{0,4}(?:视频|电影|演出)|玩.{0,4}游戏"
 )
 _CHANGE = re.compile(r"取消|不去|去不了|不来|不出门|不约|改天|改到|改成|换到|改期|推迟|提前|延后|算了")
 _PROGRESS = re.compile(
@@ -140,7 +140,7 @@ def retire(db, rows, group, now):
             payload["end"] = cut
             db.execute(
                 "UPDATE life_adjustments SET end=?,payload=? WHERE id=?",
-                (cut, json.dumps(payload, ensure_ascii=False), r["id"]),
+                (cut, json.dumps(payload, ensure_ascii=False, separators=(",", ":")), r["id"]),
             )
 
 
@@ -333,7 +333,7 @@ def dialogue(stack, conversation, uid, aid, now):
     return result
 
 
-async def reconcile(stack, models, conversation, uid, aid, *, seen="", verify_timing=False):
+async def reconcile(stack, models, conversation, uid, aid, *, seen="", verify_timing=False, no_shared_change=False):
     if (not uid and not seen) or (uid and uid < 0) or not enabled(stack):
         return
     now = stack.clock.now()
@@ -354,6 +354,13 @@ async def reconcile(stack, models, conversation, uid, aid, *, seen="", verify_ti
         last_input = shared.message_id(stack, conversation) if seen else uid
         if not (rows or pending):
             if not aid or _DECLINE.search(latest) or _REFUSE.search(response):
+                return
+            # An old mention of going somewhere is not a fresh invitation.
+            # Preserve short answers, tentative plans, gesture replies and changes.
+            if no_shared_change and not (_MEET.search(latest) or _TIME.search(latest) or _CHANGE.search(latest)
+                    or _PROGRESS.search(latest) or verify_timing or seen
+                    or re.search(r"行|好|可以|约|等|来|走|那就|说定|点头|嗯|行程|蒸|煮|下厨|吃|做饭", latest)
+                    or len(question.strip()) <= 5):
                 return
             if not (
                 _MEET.search(recent)

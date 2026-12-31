@@ -550,7 +550,10 @@ class PortraitPreview(BaseModel):
 @router.post("/state/portrait/preview")
 async def preview_portrait(context: Ctx, payload: PortraitPreview, world: str = Query(default="")):
     stack = _stack(context, world)
-    return {"context": stack.portrait_block(payload.text, direct=True)}
+    from app.memory.impression import tone_hint
+    block = stack.portrait_block(payload.text, direct=True)
+    tone = tone_hint(stack, stack.clock.now(), stack.active_conversation(), payload.text)
+    return {"context": "\n".join(filter(None, (block, "导演语气提示 · " + tone if tone else "")))}
 
 
 @router.post("/state/portrait/refresh")

@@ -502,6 +502,7 @@ CREATE TABLE IF NOT EXISTS companion_readings (
     at REAL NOT NULL,
     content TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_companion_reading_time ON companion_readings(world_id,at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS idx_companion_due ON companion_tasks(status, at);
 CREATE TABLE IF NOT EXISTS companion_runs (
     id TEXT PRIMARY KEY,

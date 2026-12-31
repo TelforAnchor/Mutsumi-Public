@@ -50,7 +50,7 @@ def role_context(role, conversation: str) -> str:
         continuation = ("共同事项按进度续接，用户动作能推进事情。时间窗只供安排，不能当作赴约或完成。"
                         "可先做自己的部分，给他留关键步骤。没有回复不推断去向，已问过或明确别催就不再催。"
                         "留意必须出发的时间，来不及时说明或提出改约，不能替双方答应。")
-    return (continuation + "【已确认的此刻状态】" + json.dumps(facts, ensure_ascii=False)
+    return (continuation + "【已确认的此刻状态】" + json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
             + "\npace 是精力和阶段时长估计，只调节表达与选择。时段经过不证明一直在做某个动作。可以停下、换个细节或毫无进展，不编造结果。"
             "state_update 只提议当前地点内的细节。相处关系和用户所在只依据服务端确认的证据。")
 def _epoch(value: str, timezone: str) -> float:

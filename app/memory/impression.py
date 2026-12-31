@@ -128,23 +128,82 @@ def _fresh(at, now, hours):
         return False
 
 
-def _available(stack, conv, source):
-    if not conv:
-        return False
-    row = stack.db.query_one("SELECT content,meta_json FROM messages WHERE world_id=? AND conversation_id=?"
-                             " AND role='user' AND id=?", (stack.world_id, conv, source["message_id"]))
-    return bool(row and source["quote"] in _raw(row))
+def _live_sources(stack, conv, items, now, *, exclude_covered=False):
+    """Check the exact evidence once, including decisions made since it was recorded."""
+    from app.companion.affairs import contains, projection
+    from app.memory import compiler, understanding
+
+    ids = {i["message_id"] for i in items}
+    if not conv or not ids:
+        return set()
+    db, world = stack.db, stack.world_id
+    covered, retired = projection(db, world)
+    card = compiler._current(db, world)
+    closed = json.loads(card["card_json"]).get("closed_through", {}) if card else {}
+    corrected = [i for i in understanding.records(db, world, conv)
+                 if i["explanation"] and not i["hidden"]]
+    rows = db.query("SELECT id,content,meta_json FROM messages WHERE world_id=? AND conversation_id=?"
+                    " AND role='user' AND id IN (SELECT value FROM json_each(?))",
+                    (world, conv, json.dumps(list(ids))))
+    roots = {r["id"]: compiler._raw(r) for r in rows}
+    valid = set()
+    for item in items:
+        mid, quote = item["message_id"], item["quote"]
+        if not quote or quote not in roots.get(mid, "") or contains(retired, mid, quote):
+            continue
+        if exclude_covered and contains(covered, mid, quote):
+            continue
+        key = compiler._topic(quote) or quote[:48]
+        if mid <= max(closed.get(key, 0), closed.get("", 0)):
+            continue
+        if any((c["original"] in quote or quote in c["original"])
+               and c["original"] and c["clarified"] > item.get("at", "") for c in corrected):
+            continue
+        valid.add((mid, quote))
+    return valid
+
+
+def _raw_items(stack, now):
+    data = json.loads(stack.db.get_meta("portrait:" + stack.world_id) or "{}")
+    return [i for i in data.get("observations", []) if isinstance(i, dict) and type(i.get("message_id")) is int
+            and isinstance(i.get("quote"), str) and isinstance(i.get("text"), str) and _fresh(i.get("at"), now, 336)]
+
+
+def tone_hint(stack, now, conversation, topic):
+    """Allow a residual tone without telling the director the cause or making a new claim."""
+    if getattr(stack.settings, "portrait_context_mode", "related") != "related":
+        return ""
+    if "attitude" in json.loads(stack.db.get_meta("portrait:" + stack.world_id + ":manual") or "[]"):
+        return ""
+    candidates = sorted((i for i in _raw_items(stack, now) if i.get("feeling")
+                         and _fresh(i["at"], now, 72)), key=lambda x: x["at"], reverse=True)
+    if not candidates:
+        return ""
+    valid = _live_sources(stack, conversation, candidates, now, exclude_covered=True)
+    cue = _terms(topic[:800])
+    for item in candidates:
+        if (item["message_id"], item["quote"]) not in valid:
+            continue
+        if _score(cue, item["quote"]) or ASK.search(topic):
+            return ""
+        tone = re.search(r"担心|牵挂|惦记|安心|放心|感激|感谢|期待|开心|高兴|失落|难过|不安|歉意|心疼|在意", item["feeling"])
+        if not tone or re.search("不(?!安)|没|别|无需|未曾|谈不上|并非", item["feeling"]):
+            return ""
+        weight = "轻微" if _fresh(item["at"], now, 24) else "很淡"
+        return weight + "的" + tone[0] + "，只可影响语气，不据此提问、检索、推断事实或延长情绪。"
+    return ""
 
 
 def profile_view(stack, now, state):
     """Display the latest supported material separately from unconditional manual overrides."""
     key = "portrait:" + stack.world_id
-    saved = json.loads(stack.db.get_meta(key) or "{}")
     pins = json.loads(stack.db.get_meta(key + ":manual") or "[]")
     conv = stack.active_conversation()
     auto = {}
-    for item in sorted(saved.get("observations", []), key=lambda x: x["at"], reverse=True):
-        if not _fresh(item["at"], now, 336) or not _available(stack, conv, item):
+    observations = _raw_items(stack, now)
+    live = _live_sources(stack, conv, observations, now)
+    for item in sorted(observations, key=lambda x: x["at"], reverse=True):
+        if (item["message_id"], item["quote"]) not in live:
             continue
         if item.get("feeling") and _fresh(item["at"], now, 72):
             auto.setdefault("attitude", dict(value=item["feeling"], at=item["at"], id=item["message_id"]))
@@ -155,9 +214,10 @@ def profile_view(stack, now, state):
                   for e in i["evidence"] if _fresh(e.get("at"), now, 48)]
     except (ValueError, KeyError, TypeError):
         recent = []
+    live = _live_sources(stack, conv, recent, now)
     for proof in sorted(recent, key=lambda x: x["at"], reverse=True):
         quote = proof["quote"]
-        if 3 <= len(quote) <= 160 and clean(quote) and not UNSAFE.search(quote) and _available(stack, conv, proof):
+        if 3 <= len(quote) <= 160 and clean(quote) and not UNSAFE.search(quote) and (proof["message_id"], quote) in live:
             auto["recent_note"] = dict(value=quote, at=proof["at"], id=proof["message_id"])
             break
     effective = {field: getattr(state, field) if field in pins else auto.get(field, {}).get("value", "")
@@ -184,34 +244,33 @@ def context(stack, topic, *, direct=False, conversation=""):
     conv = conversation or stack.active_conversation()
     if not conv:
         return "\n".join(lines)
-    snapshot = json.loads(db.get_meta(key) or "{}")
     options = []
-    for item in snapshot.get("observations", []):
-        if not _fresh(item["at"], now, 336):
-            continue
+    for item in _raw_items(stack, now):
         anchors = item["text"] + " " + " ".join(item.get("keywords", []))
         score = _score(cue & _terms(item["quote"]), anchors)
         if asked or score:
             options.append((score, item["at"], "感受", item, [item]))
     if not asked or not options:
         for item in LongtermSummary(stack).state()["items"]:
-            proof = item["evidence"]
+            proof = [e for e in item["evidence"] if item["scope"] != "recent" or _fresh(e.get("at"), now, 48)]
             if not proof:
                 continue
             date = max((e.get("at") or "") for e in proof)
-            if item["scope"] == "recent" and not _fresh(date, now, 48):
-                continue
             score = _score(cue, item["text"])
             if score or (asked and item["scope"] == "stable"):
                 options.append((score, date, "原话", item, proof))
     # Verify the original message is still available in this conversation. Don't amplify a model's generalisation.
+    live = _live_sources(stack, conv, [e for option in options for e in option[4]], now, exclude_covered=True)
     selected, used = [], set()
     for score, date, kind, item, proof in sorted(options, key=lambda x: (x[0], x[1]), reverse=True):
+        proof = [e for e in proof if (e["message_id"], e["quote"]) in live]
+        if not proof:
+            continue
         source = max(proof, key=lambda e: (_score(cue, e["quote"]), e.get("at", "")))
         mid, quote = source["message_id"], source["quote"]
         if mid in used or not 3 <= len(quote) <= 160 or not clean(quote) or UNSAFE.search(quote):
             continue
-        if not _available(stack, conv, source) or (not asked and quote in topic):
+        if (not asked and quote in topic) or any(quote in text for text in lines + selected):
             continue
         if kind == "原话" and ((not asked and not _score(cue & _terms(item["text"]), quote)) or re.search(r"[？?]|你觉得|猜猜", quote)):
             continue

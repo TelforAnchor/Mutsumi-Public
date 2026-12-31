@@ -500,7 +500,7 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
     requested_return = False
     slot = last.get("slot") if lane == "private" and rhythm.private_slot(role, last) else None
     prior_slot = None
-    frame, plan, decision = {}, {}, {}
+    frame, plan, decision, attention = {}, {}, {}, {}
     opportunity = interaction.opportunity(role, now, settings) if lane == "contact" else None
     reflection = None
     practice = ""
@@ -534,7 +534,6 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
             contact["mood"] = role.character.mood_text()
             contact["sent_today"] = stack.store.proactive_sent_today(ctx.clock.day_start_epoch(now))
         options, materials, reading_block, moment_block = _activity_options(ctx, stack, now, lane, hooks, target)
-        attention = {}
         if rhythm.active(settings):
             from app.companion import desk
             ctx.moments._ensure_schema()
@@ -653,6 +652,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
         else:
             count, last_read_at = learning.reading_activity(stack, now)
             private_stamp = rhythm.private_version(stack, role) if lane == "private" else None
+            questions = continuity.open_questions(stack, now) if lane == "private" and "interest" in options else []
+            if questions:
+                attention["还想弄明白"] = questions
             decision = await ask(
                 ctx.models,
                 ("你是若叶睦。这段空闲只考虑自己想做的事。无需考虑他是否需要回应。可以查具体问题、尝试新事物，"
@@ -679,8 +681,11 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 + ("" if lane == "private" else "仅在决定就 contact.concern 联系时附 use_concern=true。私下挂念不能用作动态或搜索素材。"
                 "有关 contact.concern 的私下回想仅在 can_reflect 且选 pass 时考虑。愿等他自己再提填 reflection=wait，仍惦记填 remember。不要揣测他的感受。") +
                 "topic 只填值得记下的念头、具体公开阅读问题或联系缘由，不写发给用户的话。" + (rhythm.PRIVATE if lane == "private" else rhythm.DIRECTION if attention else "") + (interests.DIRECTION if "interest" in options else "")
+                + ("还想弄明白来自我过去自己的感想。结合现在的心情、精力和空闲时间，可以休息、做一点、换方向或放下。"
+                   "若还想独自跨天追下去，选 interest，goal 含 op=start、source_id、title、why、next。"
+                   "只记录打算，不能当作已经行动。疲惫时也可做小事或留到以后。" if questions else "")
                 + ((album.PRIVATE if lane == "private" else album.DIRECTION) if cues else ""),
-                {"clock": time_guidance(getattr(ctx,"clock",None), now, role=role), "attention": attention, "pace": getattr(role, "pace", {}), "personal_goals": goals, "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
+                {"clock": time_guidance(getattr(ctx,"clock",None), now, role=role), "attention": attention, "pace": getattr(role, "pace", {}), "personal_goals": goals, "tone": getattr(role, "tone", ""), "now": now.isoformat(), "focus": role.availability, "activity": role.character.activity,
                  "location": role.character.location, "minutes_left": minutes_left,
                  "next_break": {"time": window.isoformat(), "label": window_label},
                  "micro_hook": phase.get("micro_hook"), "open_hooks": hooks,
@@ -767,7 +772,9 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                 status, execution_reason = "execution_skipped", "当前意向与可用时间或场景不符"
         elif action == "interest":
             goal = decision.get("goal")
-            if isinstance(goal, dict) and goal.get("op") == "start" and "reading_id" in goal:
+            if isinstance(goal, dict) and "source_id" in goal:
+                applied = continuity.start_from_question(stack, current, goal, attention.get("还想弄明白", []))
+            elif isinstance(goal, dict) and goal.get("op") == "start" and "reading_id" in goal:
                 applied = continuity.start_from_trace(stack, current, goal, attention.get("近期好奇", []))
             else:
                 applied = (isinstance(goal, dict) and goal.get("op") != "study"
@@ -954,7 +961,8 @@ async def _decide(ctx, now, stack, role, key, last, signature, target, contact, 
                                  and (not revisit or wish))
                     extra = dict(opportunity=opportunity, wish=wish,
                                  return_at=next_at.timestamp() if scheduled else 0)
-                trace = {"lane": lane, "options": sorted(options), "read": read_result,
+                trace = {"openQuestions": len(attention.get("还想弄明白", [])) if attention else 0,
+                         "lane": lane, "options": sorted(options), "read": read_result,
                          "readingBlock": reading_block or ("游戏中" if settings.resource_game_mode else ""),
                          "phase": str((role.phase or {}).get("label") or "")[:48],
                          "decision": reason[:120], "execution": execution_reason[:120],

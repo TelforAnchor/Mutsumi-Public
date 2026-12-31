@@ -472,8 +472,34 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
     raise ValueError("未执行")
 
 
-def turn_catalog(source_text, *, read_only=False, screen=None, compact=False, pending_details=None):
+def rejection_cause(message):
+    # Fixed labels only. Never persist rejected arguments or private text.
+    if re.search("版本|变化|已变|过期|过时|不存在|已结束", message):
+        return "stale"
+    if re.search("原话|引用|证据|依据|明确|核实|确认", message):
+        return "evidence"
+    if re.search("关闭|不允许|权限|只读|隐私|私人", message):
+        return "policy"
+    return "condition"
+
+
+def turn_catalog(source_text, *, read_only=False, screen=None, compact=False, pending_details=None,
+                 settings=None, role=None, director=False):
     catalog = permitted(read_only=read_only, has_input=bool(source_text.strip()))
+    if not getattr(settings, "day_assistant_enabled", True):
+        catalog.pop("manage_day", None)
+    if not getattr(settings, "chat_photo_enabled", True) or (role and not can_take_photo(role)):
+        catalog.pop("take_photo", None)
+    if director:
+        # The director commits scene and appraisal through its structured proposals.
+        for name in ("feel_life", "remember_scene"):
+            catalog.pop(name, None)
+        if getattr(settings, "day_assistant_enabled", True):
+            for name in ("remember_reminder", "cancel_reminder"):
+                catalog.pop(name, None)
+        if not getattr(role, "phase", None) or not getattr(role, "plan", None):
+            catalog.pop("adjust_life", None)
+            catalog.pop("remember_meal", None)
     if compact and not _PHOTO_REQUEST.search(source_text):
         catalog.pop("take_photo", None)
     if pending_details is None or compact:
@@ -575,9 +601,7 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
     steps: list[dict[str, Any]] = []
     seen: dict[str, Any] = {}
     catalog = turn_catalog(source_text, read_only=read_only, screen=screen, compact=compact,
-                           pending_details=pending_details)
-    if not getattr(getattr(stack, "settings", None), "chat_photo_enabled", True):
-        catalog.pop("take_photo", None)
+                           pending_details=pending_details, settings=getattr(stack, "settings", None))
     allowed = [cap.definition for cap in catalog.values()]
     memory_refs = {(ref["kind"], ref["id"]) for ref in (memory_diagnostics or {}).get("refs", [])}
     async def invoke(name, args):
@@ -692,11 +716,14 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
                         else "io_error" if isinstance(exc, OSError | httpx.HTTPError) else "invalid_request")
                 if name == "take_photo" and isinstance(exc, ValidationError):
                     code = "invalid_photo_args"
-                    fields = sorted({str(e["loc"][0]) if e["loc"] and e["loc"][0] in TakePhoto.model_fields
-                                     else "extra" for e in exc.errors()})
-                    photo_info["fields"] = fields
                 elif name == "take_photo" and code == "invalid_request":
                     code = "photo_context_error"
+                if isinstance(exc, ValidationError) and name in catalog:
+                    photo_info["fields"] = sorted({str(e["loc"][0]) if e["loc"]
+                        and e["loc"][0] in catalog[name].model.model_fields else "extra" for e in exc.errors()})
+                    photo_info["cause"] = "schema"
+                elif code == "invalid_request":
+                    photo_info["cause"] = rejection_cause(str(exc))
                 outcome = {"ok": False, "code": code, "error": str(exc)[:240]}
                 # A later successful recall may make an earlier denied read possible.
 

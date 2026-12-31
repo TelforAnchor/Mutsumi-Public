@@ -597,7 +597,7 @@ def director_view(db, world_id, now):
     return view
 
 
-def render_actor_card(db, world_id, now):
+def render_actor_card(db, world_id, now, *, already=""):
     view = director_view(db, world_id, now)
     lines = []
     for item in [*view.get("latent_concerns", []), *reversed(view.get("open_loops", []))]:
@@ -606,6 +606,8 @@ def render_actor_card(db, world_id, now):
             both = f"- {item['first_date']}他说「{item['first_quote']}」。{item['date']}他说「{item['quote']}」。"
             if len(both) <= 180:
                 line = both
+        if item["quote"] in already or any(item["quote"] in s for s in lines):
+            continue
         if len(line) <= 180 and sum(map(len, lines)) + len(line) <= 190:
             lines.append(line)
         if len(lines) == 2:

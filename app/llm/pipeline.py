@@ -514,7 +514,8 @@ class DialogPipeline:
             if not turn.diagnostics["total_end_to_end_ms"]:
                 turn.diagnostics["total_end_to_end_ms"] = elapsed_ms(turn.started_at)
             if stack is not None and turn.context_manifest:
-                turn.context_manifest.update(diagnostics=turn.diagnostics, outcome=outcome, delivered_count=len(turn.delivered))
+                turn.context_manifest.update(diagnostics=turn.diagnostics, outcome=outcome, delivered_count=len(turn.delivered),
+                                             actorUsage={"input": turn.prompt_tokens, "output": turn.completion_tokens})
                 try:
                     stack.db.set_meta(f"context:last:{turn.conversation_id}:{stack.world_id}",
                                       json.dumps(turn.context_manifest, ensure_ascii=False))
@@ -821,6 +822,9 @@ class DialogPipeline:
             card = compiler.director_view(stack.db, stack.world_id, self.clock.now()) or {}
             if turn.dual_mode == "active":
                 from app.memory import understanding
+                from app.memory.impression import tone_hint
+                if residual := tone_hint(stack, frame.now, turn.conversation_id, turn.scene_evidence):
+                    card["residual_tone"] = residual
                 turn.doubts = understanding.pending(stack, turn.conversation_id, frame.now, turn.scene_evidence)
                 if turn.doubts:
                     card["doubts"] = turn.doubts
@@ -912,7 +916,7 @@ class DialogPipeline:
         # 放在回忆块最前面——先知道他是谁，再看这次想起了什么。
         key_info = self._key_info(stack=stack, decision=decision, message=message, include_habits=False,
                                    topic=turn.scene_evidence)
-        if (frame.recall or {}).get("mode") == "known" and recalled.partition(" · ")[2] in key_info:
+        if (frame.recall or {}).get("mode") == "known" and recalled.partition(" · ")[2] and recalled.partition(" · ")[2] in key_info:
             recalled = ""
         from app.life.plan_lifecycle import context_line as plan_context
 
@@ -945,7 +949,8 @@ class DialogPipeline:
         if isinstance(stack, MemoryStack):
             role = stack.role_snapshot()
             life_info += "\n" + compiler.safe_context(role_context(role, message.conversation_id)) + "\n" + daily_context(stack, role)
-            life_info += "\n" + compiler.render_actor_card(stack.db, stack.world_id, self.clock.now())
+            life_info += "\n" + compiler.render_actor_card(stack.db, stack.world_id, self.clock.now(),
+                                                         already=key_info + "\n" + recalled)
             from app.companion import invitations, promises
             if self.settings.day_assistant_enabled:
                 life_info += ("\n如果自己明确答应稍后联系，可在输出另附 promise，words 逐字引用本次台词，"
@@ -1737,6 +1742,8 @@ class DialogPipeline:
             task = asyncio.create_task(reconcile(
                 stack, self.models, turn.conversation_id, message.stored_user_id, assistant_id,
                 verify_timing=turn.context_manifest.get("verify_timing", False),
+                no_shared_change=turn.dual_mode == "active" and bool(
+                    turn.context_manifest.get("director", {}).get("decision", {}).get("no_shared_change")),
             ), name="shared-appointment")
             self._after_tasks.add(task)
             task.add_done_callback(self._after_tasks.discard)

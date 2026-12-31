@@ -83,7 +83,11 @@ onMounted(load)
         <n-collapse-item title="最近的回忆与判断记录" name="runs">
           <div v-for="item in data.runs" :key="item.id" class="log-entry">
             <div class="log-head">{{ item.created_at }} · {{ item.status }} · 输入 {{ item.prompt_tokens }} / 输出 {{ item.completion_tokens }}</div>
-            <div v-for="(step, index) in item.steps" :key="index" class="kv-line">{{ step.tool }} · {{ step.transport || 'local' }} · {{ step.ok ? '成功' : step.code }} · {{ step.elapsed_ms }} ms</div>
+            <div v-for="(step, index) in item.steps" :key="index" class="kv-line">
+              {{ step.tool }} · {{ step.transport || 'local' }} · {{ step.ok ? '成功' : step.code }} · {{ step.elapsed_ms }} ms
+              <span v-if="step.cause"> · {{ ({schema:'参数格式', stale:'状态变化', evidence:'依据不足', policy:'权限或开关', condition:'条件未满足'})[step.cause] || step.cause }}</span>
+              <span v-if="step.fields?.length"> · {{ step.fields.join('、') }}</span>
+            </div>
           </div>
           <n-text v-if="!data.runs.length" depth="3">还没有运行记录</n-text>
         </n-collapse-item>

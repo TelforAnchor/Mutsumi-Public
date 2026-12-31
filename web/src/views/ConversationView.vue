@@ -122,6 +122,19 @@ const receiptState = { pending: '已接收', processing: '处理中', failed: '�
               {{ context.available ? '' : '重启后保留索引，正文可在下方对话记录核对。' }}
             </n-text>
             <div v-for="(count, name) in context.manifest.sections" :key="name">{{ name }}：{{ count }} 字</div>
+            <div v-if="context.manifest.actorUsage" class="recall-steps">
+              <b>实际模型用量 · 输入 / 输出 Token</b>
+              <div v-for="(call, index) of context.manifest.director?.usage" :key="index">
+                {{ call.review ? '导演复核' : '导演' }} · {{ call.input }} / {{ call.output }} · {{ call.ms }} ms
+              </div>
+              <div>回复生成 · {{ context.manifest.actorUsage.input }} / {{ context.manifest.actorUsage.output }}</div>
+              <div>工具耗时 {{ context.manifest.diagnostics?.tool_ms ?? 0 }} ms · 全程 {{ context.manifest.diagnostics?.total_end_to_end_ms ?? '—' }} ms</div>
+              <small>仅计本轮前台请求，异步复盘另计。分段长度以字符表示。</small>
+              <details v-if="context.manifest.director?.inputChars">
+                <summary>导演输入构成</summary>
+                <div v-for="(count, name) of context.manifest.director.inputChars" :key="name">{{ name }} · {{ count }} 字符</div>
+              </details>
+            </div>
             <div v-if="context.manifest.recall?.mode" class="recall-steps">
               <b>记忆检索</b>
               <div v-if="context.manifest.recall.range?.length">

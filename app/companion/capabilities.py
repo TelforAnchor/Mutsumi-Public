@@ -161,6 +161,26 @@ class Capability:
         return (not read_only or self.effect == "read") and (not self.needs_input or has_input)
 
     @cached_property
+    def plan_spec(self):
+        """Keep actual constraints in the director's single-pass tool list."""
+        schema = self.definition["function"]["parameters"]
+        def kind(prop):
+            pattern = prop.get("pattern", "")
+            if pattern.startswith("^(") and pattern.endswith(")$"):
+                return pattern[2:-2].split("|")
+            if "enum" in prop:
+                return prop["enum"]
+            if prop.get("type") == "array":
+                return [kind(prop["items"])]
+            if "$ref" in prop:
+                return fields(schema["$defs"][prop["$ref"].split("/")[-1]])
+            return prop.get("type", "value")
+        def fields(model):
+            return {k + ("" if k in model.get("required", []) else "?"): kind(v)
+                    for k, v in model.get("properties", {}).items()}
+        return {"purpose": self.description, "args": fields(schema)}
+
+    @cached_property
     def definition(self):
         return {
             "type": "function",

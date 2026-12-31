@@ -69,6 +69,7 @@ class DirectorPlan:
     object_changes: list[dict] = field(default_factory=list)
     resume_question: str = ""
     answered_question: int = 0
+    no_shared_change: bool = False
     noticed: str = ""
     inclination: str = ""
     priority: str = ""
@@ -165,18 +166,11 @@ def parse_plan(raw: str) -> DirectorPlan:
     return plan
 
 
-def objective(role, frame, turn, entry, quote, screen, residence="", working_card=None, current_detail=""):
-    catalog = runtime.turn_catalog(turn.user_content, screen=screen, pending_details=turn.pending_details)
-    if not runtime.can_take_photo(role):
-        catalog.pop("take_photo", None)
-    specs = {}
-    for name, cap in catalog.items():
-        if name == "feel_life":
-            continue
-        schema = cap.definition["function"]["parameters"]
-        specs[name] = {"purpose": cap.description if name == "take_photo" else cap.description[:48], "args": {
-            key + ("" if key in schema.get("required", []) else "?"):
-            prop.get("enum") or prop.get("type", "value") for key, prop in schema["properties"].items()}}
+def objective(role, frame, turn, entry, quote, screen, residence="", working_card=None,
+              current_detail="", settings=None):
+    catalog = runtime.turn_catalog(turn.user_content, screen=screen, pending_details=turn.pending_details,
+                                   settings=settings, role=role, director=True)
+    specs = {name: cap.plan_spec for name, cap in catalog.items()}
     recent = frame.entries[-10:]
     last = next((e.epoch for e in reversed(recent) if e.epoch), None)
     presence = state.contact_scene(role, turn.conversation_id)
@@ -216,11 +210,19 @@ async def direct(models, settings, turn, *, clock=None, **inputs):
     report = {"mode": settings.dual_pass_mode}
     metrics = turn.diagnostics
     try:
-        facts = objective(turn=turn, **inputs)
+        facts = objective(turn=turn, settings=settings, **inputs)
         if clock is not None:
             from app.core.time_awareness import guidance
             facts["clock"] = guidance(clock, inputs["role"].now, role=inputs["role"])
-        rule = _RULE
+        rule = _RULE + ("\n仅当本轮明确无关共同安排、赴约、动作推进或改约时，可在顶层补 no_shared_change=true。"
+                        "若是回应前面的邀约、需确认、含糊或会影响她的日程就省略。")
+        tools = facts["tools"]
+        if "take_photo" not in tools:
+            rule = re.sub(r"(?m)^【拍照意愿】.*\n", "", rule)
+        if "manage_day" not in tools:
+            rule = re.sub(r"(?m)^【(?:事务|自己想做的事)】.*\n", "", rule).replace("留 manage_day(kind=thought) 以后看，", "")
+        if "adjust_life" in tools:
+            rule += "\n调整限个人空闲时段。phase_id 和 expected_revision 取 phase.phase_id 和 phase.plan_revision，时间用带时区的 ISO。共同安排等双方确认。"
         if getattr(inputs["role"], "scene", {}).get("presence") == "together":
             rule += ("\n同处时，若有细微、明确且值得稍后留意的线索，可在顶层 noticed 原样摘录本轮他的一小段原话。"
                      "不推测情绪和动机，不安排回应。通常省略。")
@@ -245,11 +247,18 @@ async def direct(models, settings, turn, *, clock=None, **inputs):
             rule += ("\nworking_card.habits 是习惯候选资料。附加 habit_ids 数组，按本轮话题选不超过 slots 个编号。"
                      "核对主体、时态、否定、例外与当前意愿；近义只选一项，冲突或无关返回空数组。")
         messages = [{"role": "system", "content": rule},
-                    {"role": "user", "content": json.dumps(facts, ensure_ascii=False)}]
+                    {"role": "user", "content": json.dumps(facts, ensure_ascii=False, separators=(",", ":"))}]
+
+        report["inputChars"] = {"rules": len(rule), **{
+            name: len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+            for name, value in facts.items()}}
+        report["usage"] = []
 
         async def request(review=False):
             metrics["llm_calls"] += 1
             response = await models.chat_director(messages, escalate=review)
+            report["usage"].append({"review": review, "input": response.prompt_tokens,
+                                    "output": response.completion_tokens, "ms": response.latency_ms})
             return parse_plan(response.text)
 
         async with asyncio.timeout(settings.dual_pass_timeout_seconds):

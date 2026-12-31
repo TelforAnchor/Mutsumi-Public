@@ -231,7 +231,8 @@ async def test_proactive_pass_can_consume_local_state_through_the_same_guard(rig
     outcome = await planner.run_once(conversation_id="private:100", last_user_at=None, send=True)
     assert not outcome.sent and not rig.sender.send_text.await_count
     prompt = rig.models.chat.call_args.args[1][0]["content"]
-    assert '"location": "月之森教室"' in prompt and '"presence": "remote"' in prompt
+    snapshot, _ = json.JSONDecoder().raw_decode(prompt.split("【已确认的此刻状态】", 1)[1])
+    assert snapshot["location"] == "月之森教室" and snapshot["presence"] == "remote"
     role = rig.stack.role_snapshot()
     assert role.scene["presence"] == "remote" and role.character.activity == "整理课堂笔记"
 
