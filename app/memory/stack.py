@@ -214,7 +214,7 @@ class MemoryStack:
         读取发生在 Retriever，真正进入 prompt 的注入在这里记；
         两者分开后，高频锁定不会被“只是被搜到”虚增。
         """
-        state_line = self.state.status_line(activity_age_minutes=activity_age_minutes, state=self.role_snapshot().character)
+        state_line = self.state.status_line(include_profile=False, activity_age_minutes=activity_age_minutes, state=self.role_snapshot().character)
         if track_usage and recall.episodes:
             self.store.record_injected("episode", [item.id for item in recall.episodes])
         return render_recall_block(recall, state_line)
@@ -265,7 +265,7 @@ class MemoryStack:
             template_context += "\n正在试：" + practice + "。这次的结果还不知道。"
         if include_materials and (moments := recent_moment_notes(self)):
             template_context += "\n【最近的空间动态】\n" + "\n".join(f"- {note}" for note in moments)
-        template_context += "\n当前状态以此为准：" + self.state.status_line(state=view.character)
+        template_context += "\n当前状态以此为准：" + self.state.status_line(state=view.character, include_profile=False)
         try:
             threads = list_threads(self.db)
             from app.life.director import recall_experiences
@@ -300,13 +300,9 @@ class MemoryStack:
             parts.append(template_context)
         return "\n\n".join(parts)
 
-    def key_info(self, *, name: str = "", kind: str = "private", note: str = "", include_habits: bool = True) -> str:
-        """每轮都要注入的「关于他」——名字、备注、关系，以及画像里的城市/年龄。
-
-        它**不参与检索**：检索按当前这句话去匹配，问「今天吃什么」时不会把
-        「他住在北京」捞出来，但模型不知道城市就会编。所以这里固定拼一遍。
-        拼装失败只记日志、返回空串——附加信息不该让整轮回复挂掉。
-        """
+    def key_info(self, *, name: str = "", kind: str = "private", note: str = "", include_habits: bool = True,
+                 topic: str = "", direct: bool = False, conversation: str = "") -> str:
+        """Stable identifying facts and only the context requested by this turn."""
         try:
             state = self.role_snapshot().character
             facts = extract_key_facts(self.profile.claims(status="confirmed", limit=-1))
@@ -315,18 +311,16 @@ class MemoryStack:
                 kind=kind,
                 note=note,
                 relationship=state.relationship_stage,
-                attitude=state.attitude,
                 facts=facts,
             )
-            portrait = self.portrait_block()
+            portrait = self.portrait_block(topic, direct=direct, conversation=conversation)
             habits = self.habits_block() if include_habits else ""
-            system_summary = self.longterm_block()
             from app.onboarding import background
 
             opening = background(self.db, self.world_id)
             from app.memory.habit_selection import recognition
-            changes = recognition(self, base + opening + portrait + system_summary)
-            return "\n\n".join(part for part in (base, opening, portrait, changes, habits, system_summary) if part)
+            changes = recognition(self, base + opening + portrait)
+            return "\n\n".join(part for part in (base, opening, portrait, changes, habits) if part)
         except Exception:
             log.exception("关键信息拼装失败，本轮跳过")
             return ""
@@ -351,14 +345,12 @@ class MemoryStack:
         from app.memory.habit_selection import format_habits
         return format_habits(decision_notes(self).get('habits', ()))
 
-    def portrait_block(self) -> str:
-        """给她一个固定的「他给我的印象/我对他的态度」块。"""
+    def portrait_block(self, topic="", *, direct=False, conversation="") -> str:
+        from app.memory.impression import context
         try:
-            return PortraitStore(
-                self.db, self.world_id, self.store, self.profile, self.state
-            ).render()
-        except Exception:  # noqa: BLE001 - 附加信息不该影响回复
-            log.debug("用户形象快照读取失败", exc_info=True)
+            return context(self, topic, direct=direct, conversation=conversation)
+        except Exception:
+            log.warning("本轮跳过印象背景", exc_info=True)
             return ""
 
     def refresh_portrait(self) -> str:
@@ -610,6 +602,13 @@ class MemoryStack:
         except (TypeError, ValueError):
             return True
 
+    def _job_due_attempt(self, key: str) -> bool:
+        raw = self.db.get_meta(f"job:{key}:attempt")
+        try:
+            return not raw or self.clock.now().timestamp() - datetime.fromisoformat(raw).timestamp() >= 1800
+        except ValueError:
+            return True
+
     def _job_attempt(self, key: str) -> None:
         self.db.set_meta(f"job:{key}:attempt", self.clock.now().isoformat(timespec="seconds"))
 
@@ -659,7 +658,7 @@ class MemoryStack:
                         all_ok = False
                         continue
                 reflection_key = f"reflection:{stack.world_id}"
-                if self._job_due(reflection_key):
+                if self._job_due(reflection_key, seconds=6 * 3600) and self._job_due_attempt(reflection_key):
                     models = stack.consolidator.models
                     if models.is_available("summarize"):
                         self._job_attempt(reflection_key)
@@ -667,7 +666,7 @@ class MemoryStack:
                             portrait_store = PortraitStore(
                                 stack.db, stack.world_id, stack.store, stack.profile, stack.state,
                             )
-                            await portrait_store.reflect(models)
+                            await portrait_store.reflect(models, now=self.clock.now())
                             error = self.db.get_meta(portrait_store.key + ":error")
                             if error:
                                 raise RuntimeError(error)

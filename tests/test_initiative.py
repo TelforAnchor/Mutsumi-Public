@@ -105,7 +105,7 @@ async def test_relationship_enters_first_decision_and_expired_tasks_leave_it(con
     model.return_value = response(action="pass", reason="还在上课")
     assert await autonomy.check(ctx) == "pass"
     facts = json.loads(model.await_args.args[1][1]["content"])
-    assert "喜欢看星星" in facts["contact"]["relationship"]["impression"]
+    assert "喜欢看星星" not in facts["contact"]["relationship"]["impression"]
     assert not facts["contact"]["ready_intentions"]
     assert stack.db.scalar("SELECT COUNT(*) FROM companion_tasks WHERE operation_id='old'") == 1
 

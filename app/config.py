@@ -312,6 +312,9 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         hint="自动核验时，至少 12 条的对话可在明确换题处拆成两包。存疑时保持原样。"),
             ConfigField("summary_review_later", "跨包明确更正", type="bool", hint="仅附加有原话证据的更正，不覆盖历史原文。"),
             ConfigField("memory_care_continuation", "有新进展时延续挂念", type="bool", hint="已关心过的话题有新困扰时才可再次进入候选。"),
+            ConfigField("portrait_context_mode", "自动印象与长期摘要的使用", type="select",
+                        options=(("related", "按话题选取"), ("asked", "仅在问印象时"), ("off", "不带入")),
+                        hint="角色状态页可预览。只控制自动背景，不影响手工固定资料和常规记忆检索。"),
             ConfigField("system_summary_enabled", "自动维护系统长期摘要", type="bool",
                         hint="有足够新原话时低频更新，不覆盖手工固定内容，可在固定记忆页撤销。"),
             ConfigField("recall_fact_limit", "单次召回事实上限（深查最多 4 条）", type="number", minimum=1, maximum=40),
@@ -1334,6 +1337,7 @@ class Settings(BaseSettings):
     perspective_log_keep_days: int = 14
     reply_diagnostics_enabled: bool = True
     system_summary_enabled: bool = True
+    portrait_context_mode: Literal["related", "asked", "off"] = "related"
     companion_enabled: bool = True
     dual_pass_mode: Literal["off", "shadow", "active"] = "active"
     misunderstanding_enabled: bool = True

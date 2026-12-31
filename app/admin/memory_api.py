@@ -490,15 +490,22 @@ async def get_state(context: Ctx, world: str = Query(default=""), light: bool = 
     if light:
         return {"current": view.public(), "state": view.character.to_dict(), "world": stack.world_id}
     portrait_store = PortraitStore(stack.db, stack.world_id, stack.store, stack.profile, stack.state)
-    portrait = portrait_store.load() or portrait_store.refresh(persist=False)
+    saved = portrait_store.load()
+    portrait = saved or portrait_store.refresh(persist=False)
+    history = json.loads(stack.db.get_meta(portrait_store.key + ":history") or "[]")
     return {
         "current": view.public(), "state": view.character.to_dict(),
         "portrait": {
-            "summary": portrait.summary,
+            "summary": portrait.summary if saved else "尚无已保存的印象",
             "attitude": portrait.attitude,
             "keywords": portrait.keywords,
             "recent": portrait.recent,
-            "updatedAt": portrait.updated_at,
+            "updatedAt": portrait.updated_at if saved else "",
+            "observations": portrait.observations,
+            "attributed": bool(portrait.through),
+            "mode": stack.settings.portrait_context_mode,
+            "error": stack.db.get_meta(portrait_store.key + ":error") or "",
+            "history": [{"at": p.get("updated_at"), "summary": p.get("summary")} for p in history[::-1]],
             "manualFields": json.loads(stack.db.get_meta(portrait_store.key + ":manual") or "[]"),
         },
     }
@@ -524,13 +531,21 @@ async def patch_state(context: Ctx, payload: StatePatch, world: str = Query(defa
     return {"ok": True, "savedState": updated.to_dict(), "state": view.character.to_dict(), "current": view.public()}
 
 
+class PortraitPreview(BaseModel):
+    text: str = Field(min_length=1, max_length=800)
+
+
+@router.post("/state/portrait/preview")
+async def preview_portrait(context: Ctx, payload: PortraitPreview, world: str = Query(default="")):
+    stack = _stack(context, world)
+    return {"context": stack.portrait_block(payload.text, direct=True)}
+
+
 @router.post("/state/portrait/refresh")
 async def reflect_portrait(context: Ctx, world: str = Query(default=""), automatic: bool = False):
     stack = _stack(context, world)
     portrait = PortraitStore(stack.db, stack.world_id, stack.store, stack.profile, stack.state)
-    if automatic:
-        stack.db.set_meta(portrait.key + ":manual", "[]")
-    result = await portrait.reflect(stack.consolidator.models, force=True)
+    result = await portrait.reflect(stack.consolidator.models, force=True, now=context.clock.now(), automatic=automatic)
     error = stack.db.get_meta(portrait.key + ":error") or ""
     if error:
         raise HTTPException(status_code=502, detail=error)
@@ -612,7 +627,8 @@ async def preview_prompt(context: Ctx, payload: dict[str, Any] | None = None, wo
     recall = await stack.recall(sample, track_usage=False)
     from app.memory.habit_selection import choose
     habits = await choose(stack, sample, mode="回复")
-    parts = [habits, stack.key_info(name=contact.label if contact else "", kind=contact.kind if contact else "private"),
+    parts = [habits, stack.key_info(name=contact.label if contact else "", kind=contact.kind if contact else "private",
+                                   topic=sample, direct=True, conversation=conversation_id),
              stack.life_block(), stack.render_block(recall, track_usage=False)]
     prompt = context.pipeline._system_prompt(
         message, recalled="\n\n".join(p for p in parts if p),

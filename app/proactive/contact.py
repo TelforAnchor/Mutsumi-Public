@@ -431,7 +431,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         from app.memory.stack import MemoryStack
         mode = getattr(stack.settings, "companion_memory_mode", "legacy") if isinstance(stack, MemoryStack) else "legacy"
         if mode == "legacy":
-            recalled = await stack.recall("\n".join([stack.state.status_line(state=stack.role_snapshot().character) if hasattr(stack, 'role_snapshot') else stack.state.status_line(),
+            recalled = await stack.recall("\n".join([stack.state.status_line(state=stack.role_snapshot().character, include_profile=False) if hasattr(stack, 'role_snapshot') else stack.state.status_line(),
                                           *(row["topic"] for row in followups),
                                           *(entry.content for entry in frame.entries[-6:] if entry.role == "user")]),
                                           budget_tokens=min(2400, planner.settings.recall_budget_tokens))
@@ -459,7 +459,7 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         from app.life.world_ledger import render_relationship, render_world_ledger
 
         prompt += "\n" + render_world_ledger(stack) + "\n" + render_relationship(stack)
-        prompt += "\n\n" + stack.key_info() + "\n" + life + "\n" + memories
+        prompt += "\n\n" + stack.key_info(topic=topic, conversation=conversation) + "\n" + life + "\n" + memories
         if isinstance(stack, MemoryStack):
             from app.memory.understanding import correction
             prompt += "\n" + correction(stack.db, stack.world_id, conversation, topic + "\n" + memories)

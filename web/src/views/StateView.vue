@@ -17,6 +17,23 @@ const form = ref({
   sleep_state: '',
 })
 const portrait = ref(null)
+const topic = ref('')
+const sample = ref(null)
+const modes = [
+  { label: '按话题选取', value: 'related' },
+  { label: '只在问印象时', value: 'asked' },
+  { label: '不带入', value: 'off' },
+]
+async function preview() {
+  const data = await run(() => api.state.previewPortrait(topic.value.trim()))
+  if (data) sample.value = data.context
+}
+async function changeMode(mode) {
+  if (await run(() => api.config.save({ portrait_context_mode: mode }))) {
+    portrait.value.mode = mode
+    sample.value = null
+  }
+}
 const current = ref(null)
 const availability = { sleeping: '熟睡', busy: '专注中', break: '休息', free: '空闲' }
 const original = ref(null)
@@ -38,6 +55,7 @@ const ACTIVITY_PRESETS = [
 ]
 
 async function load() {
+  sample.value = null
   await run(async () => {
     const payload = await api.state.get()
     current.value = payload.current
@@ -70,6 +88,7 @@ async function save() {
     delete form.value.moodLabel
     original.value = JSON.parse(JSON.stringify(form.value))
     dirty.value = false
+    await load()
   }
 }
 
@@ -97,8 +116,8 @@ onMounted(load)
     <div class="page-head">
       <h2>角色状态</h2>
       <n-space>
-        <n-button size="small" :loading="loading" @click="reflect()">复盘印象</n-button>
-        <n-button size="small" :loading="loading" @click="reflect(true)">恢复自动印象</n-button>
+        <n-button size="small" :disabled="dirty" :loading="loading" @click="reflect()">复盘印象</n-button>
+        <n-button size="small" :disabled="dirty" :loading="loading" @click="reflect(true)">恢复自动印象</n-button>
         <n-tag v-if="dirty" type="warning" size="small" round>有未保存的改动</n-tag>
         <n-button size="small" :disabled="!dirty" @click="reset">撤销</n-button>
         <n-button size="small" type="primary" :loading="loading" @click="save">保存并生效</n-button>
@@ -159,7 +178,8 @@ onMounted(load)
       </n-space>
     </n-card>
 
-    <n-card size="small" title="对用户的态度 / 关键词 / 近况" style="margin-bottom: 16px">
+    <n-card size="small" title="态度、关键词与近况" style="margin-bottom: 16px">
+      <p class="muted">编辑并保存的字段会固定带入。恢复自动印象会在复盘成功后解除固定。当前固定 {{ portrait?.manualFields?.map(k => ({ attitude: '态度', keywords: '关键词', recent_note: '近况' })[k]).join('、') || '无' }}。</p>
       <n-form label-placement="left" label-width="90">
         <n-form-item label="态度">
           <n-input v-model:value="form.attitude" placeholder="例如：在意 / 观察 / 有点别扭" />
@@ -178,24 +198,37 @@ onMounted(load)
       </n-form>
     </n-card>
 
-    <n-card size="small" title="他给你的印象（自动快照）" style="margin-bottom: 16px">
+    <n-card v-if="portrait" size="small" title="她对我的印象" style="margin-bottom: 16px">
       <template #header-extra>
-        <n-tag v-if="portrait?.updatedAt" size="small" :bordered="false">
-          {{ portrait.updatedAt.replace('T', ' ').slice(0, 16) }}
+        <n-tag size="small" :bordered="false">
+          {{ portrait.updatedAt?.replace('T', ' ').slice(0, 16) || '还没有复盘记录' }}
         </n-tag>
       </template>
-      <p v-if="portrait?.summary" style="margin: 0 0 12px; line-height: 1.8">
-        {{ portrait.summary }}
-      </p>
-      <n-empty v-else description="还没有生成，下一次对话或每日保养后出现" />
-      <n-descriptions v-if="portrait" :column="1" size="small" label-placement="left">
-        <n-descriptions-item label="态度">{{ portrait.attitude || '—' }}</n-descriptions-item>
-        <n-descriptions-item label="关键词">{{ portrait.keywords || '—' }}</n-descriptions-item>
-        <n-descriptions-item label="近况">{{ portrait.recent || '—' }}</n-descriptions-item>
-      </n-descriptions>
-      <p class="muted" style="margin: 10px 0 0; font-size: 12.5px">
-        这是她心里的印象快照，24 小时更新一次；上面的态度/关键词/近况会自动同步到这里。
-      </p>
+      <n-alert v-if="portrait.error" type="warning">{{ portrait.error }}</n-alert>
+      <p v-if="!portrait.attributed" class="muted">旧版或临时概括，仅供查看，不会整段带进聊天。</p>
+      <p style="line-height:1.8">{{ portrait.summary || '这次没有形成新的印象。' }}</p>
+      <details v-if="portrait.observations?.length">
+        <summary>查看原话依据（{{ portrait.observations.length }}）</summary>
+        <div v-for="item in portrait.observations" :key="item.message_id" style="margin:10px 0">
+          <div>{{ item.text }}</div>
+          <small class="muted">{{ item.at.slice(0,10) }} · 你说「{{ item.quote }}」</small>
+        </div>
+      </details>
+      <details v-if="portrait.history?.length">
+        <summary>往期印象（{{ portrait.history.length }}）</summary>
+        <div style="max-height:16rem;overflow:auto;overscroll-behavior:contain">
+          <p v-for="(item,i) in portrait.history" :key="i">{{ item.at?.slice(0,16).replace('T',' ') }} · {{ item.summary || '暂无' }}</p>
+        </div>
+      </details>
+      <n-divider />
+      <n-space align="center">
+        <strong>自动印象与长期摘要</strong>
+        <n-select style="width:175px" :value="portrait.mode" :options="modes" :disabled="loading" @update:value="changeMode" />
+      </n-space>
+      <p class="muted">约每 6 小时检查新原话。开启摘要自动核验后，有候选印象会另调核验模型。平时最多选一条，直接问印象时最多两条。手工固定内容和常规记忆检索单独生效。</p>
+      <n-input v-model:value="topic" :maxlength="800" placeholder="输入一句话，预览印象背景，不会发给睦" @input="sample=null" @keyup.enter="topic.trim() && preview()" />
+      <n-button style="margin-top:8px" size="small" :disabled="!topic.trim()" :loading="loading" @click="preview">预览本轮带入</n-button>
+      <p v-if="sample !== null" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ sample || '这句话不带入印象或长期摘要。' }}</p>
     </n-card>
 
     <n-card size="small" title="关系阶段" style="margin-bottom: 16px">

@@ -235,7 +235,7 @@ class ProactivePlanner:
         """
         active = stack or self.memory
         moment = self.clock.moment()
-        state_line = active.state.status_line(state=active.role_snapshot().character) if hasattr(active, "role_snapshot") else active.state.status_line()
+        state_line = active.state.status_line(state=active.role_snapshot().character, include_profile=False) if hasattr(active, "role_snapshot") else active.state.status_line()
         unanswered = active.store.proactive_streak(conversation_id)
 
         parts = [
@@ -269,7 +269,7 @@ class ProactivePlanner:
         habits_block = getattr(active, "habits_block", None)
         if habits_block is not None:
             parts.append(habits_block())
-        parts.append(active.key_info(include_habits=False))
+        parts.append(active.key_info(include_habits=False, topic=decision.intent, conversation=conversation_id))
 
         if decision.trigger == "久未联系":
             parts.append("情境线索：你们有一段时间没联系了。可以轻轻提一句，但不要显得在埋怨。")
@@ -671,12 +671,7 @@ class ProactivePlanner:
                                            if line.strip())]))
 
     def _recall_query(self, context_line: str, decision: Decision, stack: MemoryStack | None = None) -> str:
-        state = (stack or self.memory).state.get()
-        return " ".join(
-            part
-            for part in (context_line, state.recent_note, state.keywords, decision.intent)
-            if part
-        )
+        return " ".join(part for part in (context_line, decision.intent) if part)
 
     def _record(self, decision: Decision, outcome: ProactiveOutcome, recalled: RetrievalResult, raw: str) -> None:
         perspective().record(

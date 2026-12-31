@@ -47,7 +47,7 @@ async def _express(persona, stack, conversation, now, material, commit):
                         limit=30, now=now, timezone=stack.settings.timezone)
     from app.memory.habit_selection import choose
     await choose(stack, material, mode="事件表达")
-    text += "\n\n" + stack.key_info() + "\n" + stack.life_block()
+    text += "\n\n" + stack.key_info(topic=material, conversation=conversation) + "\n" + stack.life_block()
     if hasattr(stack, "role_snapshot"):
         text += "\n" + role_context(stack.role_snapshot(), conversation)
     from app.companion.state import CONTACT_SCENE_GUIDANCE, contact_scene

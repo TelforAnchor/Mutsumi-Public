@@ -910,7 +910,8 @@ class DialogPipeline:
             habits = await _pick_habits()
         # 「关于他」固定块：名字/备注/关系/城市等，不依赖检索命中。
         # 放在回忆块最前面——先知道他是谁，再看这次想起了什么。
-        key_info = self._key_info(stack=stack, decision=decision, message=message, include_habits=False)
+        key_info = self._key_info(stack=stack, decision=decision, message=message, include_habits=False,
+                                   topic=turn.scene_evidence)
         if (frame.recall or {}).get("mode") == "known" and recalled.partition(" · ")[2] in key_info:
             recalled = ""
         from app.life.plan_lifecycle import context_line as plan_context
@@ -1605,6 +1606,7 @@ class DialogPipeline:
         decision: Any | None,
         message: IncomingMessage,
         include_habits: bool = True,
+        topic: str = "",
     ) -> str:
         """「关于他」关键信息：名字、备注、关系、城市……每轮都带。
 
@@ -1620,7 +1622,8 @@ class DialogPipeline:
             name = str(getattr(message, "sender_name", "") or "")
         kind = str(getattr(contact, "kind", "private") or "private")
         note = str(getattr(contact, "note", "") or "")
-        return stack.key_info(name=name, kind=kind, note=note, include_habits=include_habits)
+        return stack.key_info(name=name, kind=kind, note=note, include_habits=include_habits,
+                              topic=topic, direct=True, conversation=message.conversation_id)
 
     async def _recall(
         self,

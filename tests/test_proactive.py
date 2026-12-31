@@ -962,12 +962,7 @@ class TestWorldIsolation:
 
 
 class TestRecallPartition:
-    """主动消息的检索必须发生在**目标分区**里。
-
-    踩过的坑：`run_once()` 调 `_recall_query()` 时没把当前分区传下去，
-    于是检索词取的是 `default` 分区的状态（那里通常是空的），
-    召回结果自然也是别的分区的——她想起的事情和这个人无关。
-    """
+    """Use the target store, but never let stored labels manufacture a query."""
 
     async def test_recall_query_uses_target_partition(
         self, memory: MemoryStack, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -991,7 +986,11 @@ class TestRecallPartition:
             return ChatResult(text="[PASS]", model="fake", prompt_tokens=1, completion_tokens=1)
 
         monkeypatch.setattr(other, "recall", fake_recall)
-        monkeypatch.setattr(memory, "recall", fake_recall)  # 用错分区时也会被抓到
+        async def wrong_store(*args, **kwargs):
+            captured["wrong_store"] = "called"
+            return RetrievalResult()
+
+        monkeypatch.setattr(memory, "recall", wrong_store)
         monkeypatch.setattr(other.consolidator.models, "chat", fake_chat)
         monkeypatch.setattr(memory.consolidator.models, "chat", fake_chat)
         monkeypatch.setattr("random.random", lambda: 0.0)  # 让概率闸门放行
@@ -1000,7 +999,8 @@ class TestRecallPartition:
         planner, _ = _planner(memory, tmp_path)
         await planner.run_once(conversation_id="private:9", last_user_at=None, send=False, stack=other)
 
-        assert "琴房" in captured["query"]
+        assert "wrong_store" not in captured
+        assert "琴房" not in captured["query"]
 
 
 class TestProactiveGuard:

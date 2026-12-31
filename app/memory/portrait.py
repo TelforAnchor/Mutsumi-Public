@@ -1,15 +1,10 @@
-"""用户形象/态度快照。
-
-她不是每轮都重新"想一遍"用户，而是把最近确认的画像、最近的情景、
-此刻的态度和关键词收成一个 100–200 字的印象块，固定注入。
-快照 24 小时更新一次；每日保养时强制刷新。
-"""
+"""Editable portrait snapshots. Only attributed observations may re-enter conversation."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 
 from app.memory.db import Database
@@ -29,6 +24,8 @@ class Portrait:
     keywords: str = ""
     recent: str = ""
     updated_at: str = ""
+    observations: list[dict] = field(default_factory=list)
+    through: int = 0
 
     @property
     def stale(self) -> bool:
@@ -69,7 +66,7 @@ class PortraitStore:
             return None
         if not isinstance(data, dict):
             return None
-        if not self._current_note(str(data.get("summary") or "")) or (
+        if (not data.get("through") and not self._current_note(str(data.get("summary") or ""))) or (
             data.get("recent") and not self._current_note(str(data["recent"]))
         ):
             return None
@@ -79,6 +76,8 @@ class PortraitStore:
             keywords=str(data.get("keywords") or ""),
             recent=str(data.get("recent") or ""),
             updated_at=str(data.get("updated_at") or ""),
+            observations=data.get("observations") or [],
+            through=int(data.get("through") or 0),
         )
 
     def _current_note(self, note):
@@ -139,96 +138,100 @@ class PortraitStore:
         return portrait
 
     def _save(self, portrait: Portrait) -> None:
-        from dataclasses import asdict
         self.db.set_meta(self.key, json.dumps(asdict(portrait), ensure_ascii=False))
 
-    async def reflect(self, models, *, force: bool = False) -> Portrait:
-        """模型有新证据时低频更新；失败沿用已有快照，不覆盖手工字段。"""
-        self.db.set_meta(self.key + ":error", "")
+    async def reflect(self, models, *, force=False, now=None, automatic=False) -> Portrait:
+        """Read primary evidence, never the previous impression or its derived attitude."""
+        from app.memory import impression
+        from app.llm.output import _extract_json_object
+        from app.memory.temporal import LOCAL
+
+        now = now or datetime.now(LOCAL)
+        before = self.db.get_meta(self.key)
+        manual = self.db.get_meta(self.key + ":manual")
         current = self.load()
-        if current is not None and not force and not current.stale:
-            return current
-        claims = self.profile.claims(status="confirmed", limit=30)
-        episodes = self.store.recent_episodes(limit=8)
-        evidence = {
-            "claims": [c.text for c in claims],
-            "episodes": [{"id": e.id, "summary": e.summary} for e in episodes],
-        }
+        fallback = current or self.refresh(persist=False)
+        messages = impression.sources(self.store, now)
+        if not force and current and current.through:
+            new = sum(m["message_id"] > current.through for m in messages)
+            try:
+                last = datetime.fromisoformat(current.updated_at)
+                elapsed = now.timestamp() - (last if last.tzinfo else last.replace(tzinfo=LOCAL)).timestamp()
+            except ValueError:
+                elapsed = MAX_AGE.total_seconds()
+            if not new or elapsed < 6 * 3600 or (new < 8 and elapsed < MAX_AGE.total_seconds()):
+                return current
+        # Old installations with episodes but no available raw conversation can still display a review.
+        episodes = [] if messages or self.store.most_recent_conversation() else self.store.recent_episodes(limit=8)
+        evidence = messages or [{"id": e.id, "summary": e.summary} for e in episodes]
+        if not models.is_available("summarize") or not evidence:
+            if force:
+                self.db.set_meta(self.key + ":error", "暂无可复盘的原话，或归纳模型未配置")
+            return fallback
         digest = hashlib.sha256(json.dumps(evidence, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         if not force and self.db.get_meta(self.key + ":input") == digest:
-            return current or self.refresh(persist=False)
-        if not models.is_available("summarize") or not (claims or episodes):
-            return current or self.refresh(persist=False)
+            return fallback
         state = self.state.get()
         try:
-            result = await models.chat(
-                "summarize",
-                [
-                    {
-                        "role": "system",
-                        "content": "根据提供的共同经历和已确认信息，形成若叶睦对用户当前的认识。"
-                        "只输出JSON: summary(100到200字)、attitude(最多60字)、keywords(逗号分隔，最多5项)。"
-                        "区分事实与印象，不把一次行为归为永久性格，不凭空升级亲密关系，不自我重复证明。"
-                        "只写稳定印象，不写临时近况。普通日常不强行戏剧化。",
-                    },
-                    {
-                        "role": "user",
-                        "content": json.dumps(
-                            {
-                                **evidence,
-                                "current_attitude": state.attitude,
-                            },
-                            ensure_ascii=False,
-                        ),
-                    },
-                ],
-                json_mode=True,
-                temperature=0.3,
-            )
-            raw = result.text.strip()
-            start, end = raw.find("{"), raw.rfind("}")
-            data = json.loads(raw[start:end + 1])
-            summary = str(data.get("summary") or "").strip()
-            if not 100 <= len(summary) <= 200:
-                self.db.set_meta(self.key + ":error", "模型印象长度不在100到200字范围，已保留旧结果")
-                return current or self.refresh(persist=False)
+            instruction = impression.PROMPT if messages else (
+                '根据共同经历写简短的主观印象。返回 JSON 含 summary（100至200字完整句）、attitude 和 keywords。')
+            result = await models.chat("summarize", [
+                {"role": "system", "content": instruction},
+                {"role": "user", "content": json.dumps(evidence, ensure_ascii=False)},
+            ], json_mode=True, temperature=0.3, max_tokens=1800)
+            data = json.loads(_extract_json_object(result.text) or "{}")
+            items = impression.observations(data, messages) if messages else []
+            if items:
+                approved = await impression.check(models, items, messages)
+                if len(approved) != len(items):
+                    data.pop("attitude", None)
+                    data.pop("keywords", None)
+                items = approved
+            summary = "".join(i["text"] for i in items) if messages else str(data.get("summary") or "").strip()
+            if not messages and (not 100 <= len(summary) <= MAX_SUMMARY or not summary.endswith(("。", "！", "."))):
+                raise ValueError("旧版印象不完整")
             portrait = Portrait(
-                summary=summary,
-                attitude=str(data.get("attitude") or "")[:60],
-                keywords=str(data.get("keywords") or "")[:100],
-                recent="",
-                updated_at=datetime.now().isoformat(timespec="seconds"),
+                summary=summary, observations=items, through=messages[-1]["message_id"] if messages else 0,
+                attitude=str(data.get("attitude") or "")[:60] if summary else "",
+                keywords=str(data.get("keywords") or "")[:100] if summary else "",
+                updated_at=now.astimezone(LOCAL).replace(tzinfo=None).isoformat(timespec="seconds"),
             )
             with self.db.write():
-                if any((fresh := self.store.get_episode(e.id)) is None or fresh.summary != e.summary
+                if before != self.db.get_meta(self.key) or manual != self.db.get_meta(self.key + ":manual"):
+                    return self.load() or fallback
+                if any((fresh := self.store.get_episode(e.id)) is None or fresh.summary != e.summary or fresh.archived
                        for e in episodes):
-                    return self.load() or self.refresh(persist=False)
-                # 手工设定和模型调用期间发生的编辑优先。
-                pinned = set(json.loads(self.db.get_meta(self.key + ":manual") or "[]"))
+                    raise ValueError("依据已更新")
+                for item in items:
+                    row = self.db.query_one("SELECT content,meta_json FROM messages WHERE world_id=? AND id=? AND role='user'",
+                                            (self.world_id, item["message_id"]))
+                    if not row or item["quote"] not in impression._raw(row):
+                        raise ValueError("原话已更新")
                 latest = self.state.get()
+                pinned = set() if automatic else set(json.loads(manual or "[]"))
                 changes = {}
                 for target, value in (("attitude", portrait.attitude), ("keywords", portrait.keywords)):
-                    if target not in pinned and getattr(latest, target) == getattr(state, target) and value:
+                    if target not in pinned and getattr(latest, target) == getattr(state, target):
                         changes[target] = value
                 if changes:
                     latest = self.state.patch(**changes)
                 portrait.attitude = latest.attitude
                 portrait.keywords = latest.keywords
-                portrait.recent = self._current_note(latest.recent_note)
+                portrait.recent = self._current_note(latest.recent_note) if "recent_note" in pinned or not messages else ""
                 history = json.loads(self.db.get_meta(self.key + ":history") or "[]")
                 if current:
-                    from dataclasses import asdict
                     history.append(asdict(current))
                 self.db.set_meta(self.key + ":history", json.dumps(history[-12:], ensure_ascii=False))
                 self._save(portrait)
+                if automatic:
+                    self.db.set_meta(self.key + ":manual", "[]")
                 self.db.set_meta(self.key + ":input", digest)
                 self.db.set_meta(self.key + ":source_ids", json.dumps([e.id for e in episodes]))
+                self.db.set_meta(self.key + ":error", "")
             return portrait
         except Exception as exc:
-            self.db.set_meta(self.key + ":error", f"{type(exc).__name__}: {exc}"[:200])
-            from app.core.logging import get_logger
-            get_logger("portrait").warning("用户印象复盘失败，保留已有结果", exc_info=True)
-            return current or self.refresh(persist=False)
+            self.db.set_meta(self.key + ":error", f"{type(exc).__name__} · 印象未通过核对或模型不可用，沿用原记录")
+            return fallback
 
     def render(self) -> str:
         try:

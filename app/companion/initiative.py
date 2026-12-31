@@ -200,7 +200,9 @@ def relationship(stack, conversation, now):
         (stack.world_id, conversation, now.timestamp() - 86400, now.timestamp()))
     from app.memory.portrait import PortraitStore
     portrait = PortraitStore(stack.db, stack.world_id, stack.store, stack.profile, stack.state).load()
-    return {"impression": stack.portrait_block()[:550], "as_of": portrait.updated_at if portrait else "",
+    cue = next((r["content"] for r in rows if r["role"] == "user"), "")
+    note = stack.portrait_block(cue, conversation=conversation)
+    return {"impression": note, "as_of": portrait.updated_at if portrait and note else "",
             "recent": [{"at": r["iso"][:16], "role": r["role"], "text": r["content"][:120]} for r in reversed(rows)]}
 
 

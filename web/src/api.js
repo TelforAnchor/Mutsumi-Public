@@ -325,7 +325,8 @@ export const api = {
   context: (params) => request('/api/memory/context', q(params)),
   messages: (params) => request('/api/memory/messages', q(params)),
   state: {
-    reflect: (automatic = false) => request('/api/memory/state/portrait/refresh', { method: 'POST', query: { automatic } }),
+    previewPortrait: (text) => request('/api/memory/state/portrait/preview', { method: 'POST', body: { text } }),
+    reflect: (automatic = false) => request('/api/memory/state/portrait/refresh', { method: 'POST', timeout: 210000, query: { automatic } }),
     get: (params) => request('/api/memory/state', q(params)),
     update: (payload) => request('/api/memory/state', { method: 'PATCH', body: payload }),
   },

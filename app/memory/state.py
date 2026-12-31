@@ -385,7 +385,8 @@ class StateStore:
         return self.get()
 
     # --------------------------------------------------------------- prompt
-    def status_line(self, *, activity_age_minutes: float | None = None, state: CharacterState | None = None) -> str:
+    def status_line(self, *, activity_age_minutes: float | None = None, state: CharacterState | None = None,
+                    include_profile: bool = True) -> str:
         """拼成给模型看的「状态栏」——照搬桌宠的格式。"""
         state = state or self.get()
         parts = [
@@ -396,12 +397,11 @@ class StateStore:
             parts.append(f"心里还留着一点{state.sub_mood}" if state.intensity < 55 else f"此刻{state.sub_mood}")
         if state.location:
             parts.append(f"在：{state.location}")
-        parts += [
-            f"对{_user_word()}：{state.attitude or '在意'}",
-        ]
-        if state.keywords:
+        if include_profile:
+            parts.append(f"对{_user_word()}：{state.attitude or '在意'}")
+        if include_profile and state.keywords:
             parts.append(f"关键词：{state.keywords}")
-        if state.recent_note:
+        if include_profile and state.recent_note:
             parts.append(f"近况：{state.recent_note}")
         if activity_age_minutes is not None and activity_age_minutes > 150:
             parts.append("（这件事已经做了挺久了）")
