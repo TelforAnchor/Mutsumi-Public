@@ -190,6 +190,8 @@ class Turn:
     appraised_tension: bool = False
     actor_profile: str = ""
     personal_question: dict = field(default_factory=dict)
+    doubts: list[dict] = field(default_factory=list)
+    clarified: int | None = None
     started_at: float = field(default_factory=time.perf_counter)
     diagnostics: dict[str, Any] = field(default_factory=turn_metrics)
     tool_receipts: list[dict[str, Any]] = field(default_factory=list)
@@ -658,6 +660,19 @@ class DialogPipeline:
                     frame.sections["同行安排"] = "时间或安排不明确，尚未更改。"
                 except ValueError as exc:
                     frame.sections["同行安排"] = f"尚未更改。{exc}"
+            from app.memory import understanding
+            if plan.misunderstanding:
+                # A provisional interpretation must never enter the persistent scene as a fact.
+                plan.appraisal.unresolved_concern = None
+                try:
+                    result = await understanding.settle(
+                        stack, plan, turn.doubts, turn.conversation_id, now, turn.scene_evidence,
+                        source if message.message_id else "")
+                    if result:
+                        turn.context_manifest["understanding"] = result[0]
+                        turn.clarified = result[1]
+                except Exception as exc:
+                    log.warning("本轮未更新对话理解 (%s)", type(exc).__name__)
             turn.fresh_mood = director.appraise(stack, plan.appraisal, now, turn.conversation_id)
             turn.appraised_tension = bool(plan.appraisal.tension_delta)
             refresh(stack, now)
@@ -804,6 +819,14 @@ class DialogPipeline:
             current_detail = observed_detail(stack, director_role)
             from app.companion import desk
             card = compiler.director_view(stack.db, stack.world_id, self.clock.now()) or {}
+            if turn.dual_mode == "active":
+                from app.memory import understanding
+                turn.doubts = understanding.pending(stack, turn.conversation_id, frame.now, turn.scene_evidence)
+                if turn.doubts:
+                    card["doubts"] = turn.doubts
+                if resolved := understanding.correction(stack.db, stack.world_id, turn.conversation_id,
+                                                         turn.scene_evidence + "\n" + recalled):
+                    card["clarified"] = resolved
             if getattr(self.settings, "day_assistant_enabled", False):
                 from app.companion.affairs import pending_questions
                 card = {**(card or {}), "daybook": desk.brief(stack, self.clock.now(), topic=message.text or "")}
@@ -1004,6 +1027,11 @@ class DialogPipeline:
             "相关历史证据": "\n\n".join(p for p in (recalled, resurface_hint) if p),
         }
         recalled = frame.render()
+        if isinstance(stack, MemoryStack):
+            from app.memory import understanding
+            if note := understanding.correction(stack.db, stack.world_id, turn.conversation_id,
+                                                turn.scene_evidence + "\n" + recalled, just=turn.clarified):
+                recalled += "\n" + note
         turn.recalled = recalled
 
         # 历史只取一次：以前 prompt 的去重清单与 messages 各查一遍数据库，

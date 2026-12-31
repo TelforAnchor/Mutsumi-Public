@@ -332,7 +332,8 @@ class Consolidator:
     # ------------------------------------------------------------------ 调用
     async def _ask_model(self, batch: list[StoredMessage]) -> dict[str, Any]:
         transcript = self._format_transcript(batch)
-        hint = self._temporal_hint(batch)
+        from app.memory.understanding import for_batch
+        hint = self._temporal_hint(batch) + for_batch(self.store, batch)
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"{hint}\n\n【对话记录】\n{transcript}"},

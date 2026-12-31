@@ -73,6 +73,7 @@ class DirectorPlan:
     inclination: str = ""
     priority: str = ""
     personal_question: dict = field(default_factory=dict)
+    misunderstanding: dict = field(default_factory=dict)
 
 
 _PLAN = TypeAdapter(DirectorPlan)
@@ -126,6 +127,8 @@ def parse_plan(raw: str) -> DirectorPlan:
         data.pop("inclination", None)
     if data.get("priority") not in ("ongoing", "agreed", "new"):
         data.pop("priority", None)
+    if not isinstance(data.get("misunderstanding"), dict):
+        data.pop("misunderstanding", None)
     if not isinstance(data.get("personal_question"), dict):
         data.pop("personal_question", None)
     if not isinstance(data.get("noticed"), str) or len(data["noticed"]) > 56:
@@ -222,6 +225,9 @@ async def direct(models, settings, turn, *, clock=None, **inputs):
             rule += ("\n同处时，若有细微、明确且值得稍后留意的线索，可在顶层 noticed 原样摘录本轮他的一小段原话。"
                      "不推测情绪和动机，不安排回应。通常省略。")
         card = facts["working_card"]
+        if getattr(settings, "misunderstanding_enabled", True) and settings.dual_pass_mode == "active":
+            from app.memory.understanding import RULE
+            rule += RULE
         if getattr(settings, "dialog_choice_enabled", True) and (card.get("ongoing_interest") or card.get("agreed")):
             rule += ("\n有实际取舍才填 inclination 和 priority。ongoing 表示想保住手头的事，agreed 表示优先原约，"
                      "new 表示愿意先做新提议。比较具体打断损失、所需时长、距 agreed 开始的余量和她的意愿。"
@@ -319,7 +325,7 @@ def snapshot(plan, role, conversation):
     temp_line = f"对方近况住处：{temp['summary']}" if isinstance(temp, dict) and temp.get("summary") else ""
     mood_parts = [
         f"当下感受：{role.character.sub_mood}" if role.character.sub_mood else "",
-        f"未解心事：{scene.get('unresolved_concern', '')}" if scene.get("unresolved_concern") else "",
+        f"个人心事（不证明他的意图）：{scene.get('unresolved_concern', '')}" if scene.get("unresolved_concern") else "",
     ]
     hard_avoid = [item for item in plan.avoid if not _COACHING.search(item)]
     preference = {"accept":"愿意接受", "decline":"想拒绝，可以直说", "counter":"愿意商量别的安排",

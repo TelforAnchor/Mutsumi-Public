@@ -460,6 +460,9 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
 
         prompt += "\n" + render_world_ledger(stack) + "\n" + render_relationship(stack)
         prompt += "\n\n" + stack.key_info() + "\n" + life + "\n" + memories
+        if isinstance(stack, MemoryStack):
+            from app.memory.understanding import correction
+            prompt += "\n" + correction(stack.db, stack.world_id, conversation, topic + "\n" + memories)
         role = stack.role_snapshot() if hasattr(stack, "role_snapshot") else None
         scene = contact_scene(role, conversation)
         if role is not None:

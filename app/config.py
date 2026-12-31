@@ -160,6 +160,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField('dual_pass_mode', '对话导演', type='select',
                         options=(('active', '双阶段'), ('shadow', '影子观察'), ('off', '关闭')),
                         hint='影子模式只记录判断，异常自动回到原对话。'),
+            ConfigField('misunderstanding_enabled', '误会与澄清', type='bool',
+                        hint='双阶段对话可留下暂时的疑虑。可能澄清时额外核对一次原话。关闭后停止新增与核对，已澄清的解释仍用于纠偏。'),
             ConfigField('dialog_choice_enabled', '邀约与手头安排', type='bool',
                         hint='双阶段对话时，导演结合手头活动和已约时间做选择。不会额外调用模型或直接改期。关闭后沿用原有判断。'),
             ConfigField('llm_director_model', '导演模型', hint='沿用聊天服务和密钥，留空沿用聊天模型。'),
@@ -1334,6 +1336,7 @@ class Settings(BaseSettings):
     system_summary_enabled: bool = True
     companion_enabled: bool = True
     dual_pass_mode: Literal["off", "shadow", "active"] = "active"
+    misunderstanding_enabled: bool = True
     dialog_choice_enabled: bool = True
     llm_director_model: str = ""
     llm_director_escalation_model: str = ""

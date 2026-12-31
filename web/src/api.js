@@ -268,6 +268,7 @@ export const api = {
     remove: (id) => request(`/api/memory/pinned/${id}`, { method: 'DELETE' }),
   },
   workingCard: {
+    understanding: (revision, restore, world) => request('/api/memory/working-card/understandings/' + revision + '/' + (restore ? 'restore' : 'dismiss'), { method: 'POST', query: { world } }),
     get: (world) => request('/api/memory/working-card', { query: { world } }),
     compile: (mode, world) => request('/api/memory/working-card/compile', { method: 'POST', body: { mode }, query: { world } }),
     freeze: (frozen, world) => request('/api/memory/working-card/' + (frozen ? 'freeze' : 'unfreeze'), { method: 'POST', query: { world } }),

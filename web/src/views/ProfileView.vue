@@ -237,6 +237,37 @@ onMounted(async () => {
       </n-space>
     </div>
 
+    <n-card title="误会与澄清" size="small" style="margin-bottom: 16px">
+      <label>
+        <input type="checkbox" :disabled="loading || !working" :checked="working?.understandingEnabled"
+          @change="refreshWorking(() => api.config.save({ misunderstanding_enabled: $event.target.checked }))">
+        允许导演留下疑虑，并在听到解释时核对原话
+      </label>
+      <p class="page-hint">只在双阶段对话中新增。可能澄清时额外调用一次模型。关闭后保留已核对的解释。停用单条可让这条记录退出后续判断，原始对话不变。</p>
+      <details v-if="working?.understandings?.length">
+        <summary style="cursor:pointer">查看记录（{{ working.understandings.length }}）</summary>
+        <div style="max-height:26rem;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere">
+          <n-list>
+            <n-list-item v-for="item in working.understandings" :key="item.revision">
+              <n-space align="center">
+                <n-tag size="small" :type="item.hidden ? 'default' : item.explanation ? 'success' : 'warning'">
+                  {{ item.hidden ? '已停用' : item.explanation ? '已澄清' : '未核实' }}
+                </n-tag>
+                <span>当时的疑虑 · {{ item.question }}</span>
+                <n-button size="tiny" :disabled="loading"
+                  @click="refreshWorking(() => api.workingCard.understanding(item.revision, item.hidden))">
+                  {{ item.hidden ? '恢复这条记录' : '停用这条记录' }}
+                </n-button>
+              </n-space>
+              <div class="muted">{{ item.opened.slice(0,16).replace('T',' ') }} · 触发原话「{{ item.original }}」</div>
+              <div v-if="item.explanation">{{ item.clarified.slice(0,16).replace('T',' ') }} · 解释原话「{{ item.explanation }}」</div>
+            </n-list-item>
+          </n-list>
+        </div>
+      </details>
+      <small v-else class="muted">还没有记录。单纯没回消息不会形成疑虑。</small>
+    </n-card>
+
     <n-card title="工作记忆卡与心底挂念" size="small" style="margin-bottom: 16px">
       <n-space align="center">
         <n-tag v-if="current" :type="frozen ? 'warning' : 'success'" round>

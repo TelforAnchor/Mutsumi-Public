@@ -247,7 +247,12 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
                 memory_diagnostics.setdefault("searches", []).append(recalled.diagnostic())
             if not read_only:
                 record_recollection(stack, recalled)
-            return {"content": recalled.entries, "refs": [*known, *recalled.refs], "source": "historical_evidence",
+            from app.memory.understanding import correction
+            note = ""
+            if getattr(stack, "db", None) is not None and getattr(stack, "world_id", None):
+                note = correction(stack.db, stack.world_id, conversation, value.query + "\n" + str(recalled.entries))
+            return {"content": recalled.entries, **({"clarified": note} if note else {}),
+                    "refs": [*known, *recalled.refs], "source": "historical_evidence",
                     "already_in_context": known, "status": "found" if known or recalled.entries else "insufficient_evidence"}
         from app.config import recall_limits
 

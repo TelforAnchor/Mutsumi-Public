@@ -204,7 +204,9 @@ def context(stack, role, conversation, now, settings, last):
         ((now-timedelta(hours=5)).isoformat(), now.isoformat(), stack.world_id))
     shared = scene.get("shared") or {}
     wish = active_wish(last, now, settings.contact_wish_enabled, conversation, visit[:4])
-    return dict(now=now.isoformat(), scope=where, proximity=scene.get("proximity") if where != "线上" else "",
+    from app.memory.understanding import correction
+    note = correction(stack.db, stack.world_id, conversation, "\n".join(r["body"] for r in rows))
+    return dict(now=now.isoformat(), **({"clarified": note} if note else {}), scope=where, proximity=scene.get("proximity") if where != "线上" else "",
                 place=role.character.location, activity=role.character.activity, availability=role.availability,
                 phase={k: phase.get(k) for k in ("label", "event", "start", "end")},
                 edge=visit[-2], edge_at=visit[-1], visit=visit[:4],

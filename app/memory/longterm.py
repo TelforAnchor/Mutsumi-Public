@@ -116,8 +116,13 @@ class LongtermSummary:
             existing = [{'text': item['text'], 'scope': item['scope'],
                          'evidence': [{k: e[k] for k in ('message_id', 'quote')} for e in item['evidence']]}
                         for item in state['items']]
+            from app.memory.understanding import correction
+            material = {'now': now.isoformat(), 'existing_items': existing, 'messages': sources}
+            note = correction(self.db, self.stack.world_id, conversation, json.dumps(material, ensure_ascii=False), factual=True)
+            if note:
+                material['clarified'] = note + "仅用于排除误解，不作为额外证据。"
             result = await models.chat('summarize', [{'role': 'system', 'content': PROMPT},
-                {'role': 'user', 'content': json.dumps({'now': now.isoformat(), 'existing_items': existing, 'messages': sources}, ensure_ascii=False)}],
+                {'role': 'user', 'content': json.dumps(material, ensure_ascii=False)}],
                 json_mode=True, temperature=0.1, max_tokens=background_output(self.stack.settings))
             parsed = SummaryResult.model_validate_json(_extract_json_object(result.text) or '{}')
             items = []

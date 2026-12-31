@@ -777,7 +777,20 @@ class WorkingCompile(BaseModel):
 @router.get("/working-card")
 async def working_card(context: Ctx, world: str = ""):
     stack = _stack(context, world)
-    return compiler.review(stack.db, stack.world_id, context.clock.now())
+    from app.memory import understanding
+    result = compiler.review(stack.db, stack.world_id, context.clock.now())
+    result["understandingEnabled"] = understanding.enabled(stack)
+    result["understandings"] = understanding.records(stack.db, stack.world_id)
+    return result
+
+
+@router.post("/working-card/understandings/{revision}/{action}")
+async def update_understanding(revision: int, action: Literal["dismiss", "restore"], context: Ctx, world: str = ""):
+    from app.memory import understanding
+    stack = _stack(context, world)
+    if not understanding.toggle(stack, revision, context.clock.now(), restore=action == "restore"):
+        raise HTTPException(409, "这条理解已更新，请刷新后重试")
+    return {"ok": True}
 
 
 @router.post("/working-card/compile")

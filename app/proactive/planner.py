@@ -472,7 +472,9 @@ class ProactivePlanner:
             plan_reference=plan_reference, track_usage=send,
         )
         if isinstance(active, MemoryStack):
+            from app.memory.understanding import correction
             prompt += "\n" + role_context(active.role_snapshot(), conversation_id)
+            prompt += "\n" + correction(active.db, active.world_id, conversation_id, query + "\n" + prompt)
         from app.companion.state import CONTACT_SCENE_GUIDANCE, contact_scene
 
         scene = contact_scene(active.role_snapshot() if isinstance(active, MemoryStack) else None, conversation_id)
