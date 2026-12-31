@@ -782,6 +782,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
             ConfigField(
                 "emotion_half_life_minutes",
                 "情绪半衰期(分钟)",
+                hint="从下一次新情绪开始计时。当前感受保留原半衰期，也可能随对话轮次提前淡出。",
                 type="number",
                 minimum=30,
                 maximum=1440,
@@ -1055,16 +1056,6 @@ class Settings(BaseSettings):
     # 交给我们自己的 validator 处理「逗号分隔」这种人类写法。
     allowed_users: Annotated[list[int], NoDecode] = Field(default_factory=list)
     allow_groups: bool = False
-    # 群聊响应方式：mention = 只在被点名（@她 / 叫名字）时回；always = 每句都回；never = 只看不回
-    group_reply_mode: Literal["mention", "always", "never"] = "mention"
-    # 群里叫这些名字她会应声（机器人昵称永远算一个）
-    group_trigger_names: str = "小睦"
-    # 群里额外读取哪个账号的私人记忆（0 = 不读）。
-    #
-    # 填一个 QQ 号：群里跟她说话时，除了群分区，还会读这个人的私人分区——
-    # 于是她在群里也记得你是谁、你们之间是什么关系。
-    # **只认这一个账号**，不按发言人走：群里其他人 @ 她不会带出任何别人的私人记忆。
-    group_memory_account: int = 0
     allowed_groups: Annotated[list[int], NoDecode] = Field(default_factory=list)
 
     # ------------------------------------------------------------- 后台
@@ -1130,9 +1121,6 @@ class Settings(BaseSettings):
     bubble_gap_min_ms: int = 850
     bubble_gap_max_ms: int = 1250
     max_bubbles: int = 5
-    # 兼容旧环境变量；v6.1 由当前情境决定长度。
-    long_reply_probability: float = 0.35
-    long_reply_max_bubbles: int = 5
     daily_send_limit: int = 400
     # 全局每日 token 上限（0 = 不限）。分对象的额度在「接入控制」页各自设置。
     daily_token_limit: int = 0

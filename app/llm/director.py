@@ -284,13 +284,13 @@ def appraise(stack, proposal, now, conversation):
         if proposal.tension_delta:
             patch["tension_level"] = current.tension_level + max(-12, min(15, proposal.tension_delta))
         eased = (proposal.tension_delta < 0 and proposal.sub_mood in ("安心", "释然", "放松", "放心", "平静"))
+        from app.memory.state import feeling_fields
+        settings = getattr(stack, "settings", None)
         if eased and current.remaining_turns and proposal.intensity < 0.35:
-            patch.update(sub_mood=proposal.sub_mood, intensity=30, remaining_turns=2,
-                         half_life_minutes=30, mood_reason="", mood_updated_at=now.isoformat())
+            patch.update(feeling_fields(settings, now, proposal.sub_mood, 30, turns=2))
         if proposal.intensity >= 0.35 and proposal.sub_mood:
-            patch.update(sub_mood=proposal.sub_mood[:16], intensity=round(proposal.intensity*100),
-                         remaining_turns=3, half_life_minutes=45, mood_reason=proposal.reason,
-                         mood_updated_at=now.isoformat())
+            patch.update(feeling_fields(settings, now, proposal.sub_mood,
+                                        round(proposal.intensity * 100), proposal.reason))
         if patch:
             stack.state.patch(**patch)
         concern = clean(proposal.unresolved_concern) if proposal.unresolved_concern is not None else None

@@ -182,15 +182,6 @@ class ProactivePlanner:
                     f"他 {idle_minutes:.0f} 分钟前才说过话（不到 {threshold:.0f} 分钟）",
                 )
 
-        from app.memory.db import Database
-
-        db = getattr(active, "db", None)
-        if isinstance(db, Database) and getattr(settings, "companion_enabled", False):
-            ready = db.query_one("SELECT reason FROM companion_tasks WHERE world_id=? AND status='ready'"
-                                 " ORDER BY at LIMIT 1", (active.world_id,))
-            if ready:
-                return Decision(True, "想起先前的念头", trigger="自己的生活", intent=ready["reason"], weight=1.0)
-
         # 时段权重：傍晚和晚上更容易想起他
         weight = hour_weight(moment.dt.hour)
         if weight <= 0:
@@ -486,13 +477,6 @@ class ProactivePlanner:
 
         try:
             from app.companion.runtime import chat as companion_chat
-            from app.memory.db import Database
-
-            db = getattr(active, "db", None)
-            ready_ids = [int(row["id"]) for row in db.query(
-                "SELECT id FROM companion_tasks WHERE world_id=? AND status='ready' AND at<=? ORDER BY at LIMIT 8",
-                (active.world_id, frame.now.timestamp()))] if isinstance(db, Database) else []
-
             result = await companion_chat(
                 active.consolidator.models,
                 [
@@ -510,7 +494,7 @@ class ProactivePlanner:
             log.warning("主动消息生成失败: %s", outcome.blocked_reason)
             return outcome
 
-        from app.companion.state import commit_reply, finish_ready
+        from app.companion.state import commit_reply
 
         if ticket and not ticket.valid():
             return outcome.supersede(ticket.reason)
@@ -520,8 +504,6 @@ class ProactivePlanner:
         raw = result.text.strip()
         reply = clean_reply(parse_reply(raw))
         if parse_pass(raw) or reply.is_pass:
-            if send:
-                finish_ready(active, frame.now, ready_ids)
             if send and isinstance(active, MemoryStack):
                 commit_reply(active, active.role_snapshot(), reply.state_update, self.clock.now(), conversation=conversation_id)
             outcome.blocked_reason = "模型选择 [PASS]"
@@ -625,7 +607,6 @@ class ProactivePlanner:
             return outcome.supersede(ticket.reason if ticket else "")
         sent = delivery.status == "confirmed"
         if sent:
-            finish_ready(active, frame.now, ready_ids)
             if isinstance(active, MemoryStack):
                 commit_reply(active, role, reply.state_update, self.clock.now(), conversation=conversation_id)
         text = "\n".join(delivery.delivered)

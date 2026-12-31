@@ -267,12 +267,8 @@ def _index(stack, eid, fields, vector):
     stack.db.execute(
         "UPDATE episodes SET embedding=? WHERE id=? AND world_id=?", (vector, eid, stack.world_id)
     )
-    key = f"portrait:{stack.world_id}"
-    if eid in json.loads(stack.db.get_meta(key + ":source_ids") or "[]"):
-        stack.db.set_meta(key + ":input", "")
-        stack.db.set_meta(key + ":source_ids", "[]")
-        stack.db.set_meta(key, "")
-        stack.refresh_portrait()
+    from app.memory.portrait import invalidate_episode
+    invalidate_episode(stack, eid)
 
 
 def apply(stack, result, run):

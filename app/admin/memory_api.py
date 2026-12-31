@@ -486,27 +486,34 @@ async def gc_confirm(context: Ctx, world: str = Query(default="")) -> dict[str, 
 @router.get("/state")
 async def get_state(context: Ctx, world: str = Query(default=""), light: bool = False) -> dict[str, Any]:
     stack = _stack(context, world)
-    view = stack.role_snapshot(context.clock.now())
+    from app.memory.impression import profile_view
+    now = context.clock.now()
+    view = stack.role_snapshot(now)
+    effective, derived, pins = profile_view(stack, now, view.character)
+    state = {**view.character.to_dict(), **effective}
     if light:
-        return {"current": view.public(), "state": view.character.to_dict(), "world": stack.world_id}
+        return {"current": view.public(), "state": state, "world": stack.world_id}
     portrait_store = PortraitStore(stack.db, stack.world_id, stack.store, stack.profile, stack.state)
     saved = portrait_store.load()
-    portrait = saved or portrait_store.refresh(persist=False)
+    from app.memory.portrait import Portrait
+    portrait = saved or Portrait()
     history = json.loads(stack.db.get_meta(portrait_store.key + ":history") or "[]")
     return {
-        "current": view.public(), "state": view.character.to_dict(),
+        "current": view.public(), "state": state,
         "portrait": {
+            "derived": derived,
+            "statusLine": stack.state.status_line(state=view.character, include_profile=False),
             "summary": portrait.summary if saved else "尚无已保存的印象",
-            "attitude": portrait.attitude,
-            "keywords": portrait.keywords,
-            "recent": portrait.recent,
+            "attitude": state["attitude"],
+            "keywords": state["keywords"],
+            "recent": state["recent_note"],
             "updatedAt": portrait.updated_at if saved else "",
             "observations": portrait.observations,
             "attributed": bool(portrait.through),
             "mode": stack.settings.portrait_context_mode,
             "error": stack.db.get_meta(portrait_store.key + ":error") or "",
             "history": [{"at": p.get("updated_at"), "summary": p.get("summary")} for p in history[::-1]],
-            "manualFields": json.loads(stack.db.get_meta(portrait_store.key + ":manual") or "[]"),
+            "manualFields": pins,
         },
     }
 
@@ -525,7 +532,12 @@ async def patch_state(context: Ctx, payload: StatePatch, world: str = Query(defa
         updated = stack.state.patch(**changes)
         key = f"portrait:{stack.world_id}:manual"
         pinned = set(json.loads(stack.db.get_meta(key) or "[]"))
-        pinned.update(set(changes) & {"attitude", "keywords", "recent_note"})
+        from app.memory.impression import FIELDS
+        for field in set(changes).intersection(FIELDS):
+            if changes[field].strip():
+                pinned.add(field)
+            else:
+                pinned.discard(field)
         stack.db.set_meta(key, json.dumps(sorted(pinned)))
     view = stack.role_snapshot(now)
     return {"ok": True, "savedState": updated.to_dict(), "state": view.character.to_dict(), "current": view.public()}

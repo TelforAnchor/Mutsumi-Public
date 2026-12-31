@@ -641,7 +641,22 @@ def update(stack: Any, changes: dict[str, Any], *, source: str, now: datetime,
         return state
 
 
-def context(stack: Any, now: datetime, *, conversation: str) -> str:
+def relevant_readings(stack, now, topic):
+    """Recent titles can cue a lookup. The full archive remains available through read_study."""
+    import re
+    from app.memory.impression import _score, _terms
+    if not topic.strip():
+        return []
+    broad = re.search(r"你.{0,6}(?:读|看|查)(?:过|了|的|完)?(?:哪些|什么|啥)|最近.{0,4}(?:读书|阅读)", topic)
+    cue = _terms(topic[:800])
+    rows = stack.db.query("SELECT query,at FROM companion_readings WHERE world_id=? AND at BETWEEN ? AND ?"
+                          " ORDER BY at DESC,id DESC LIMIT 24",
+                          (stack.world_id, now.timestamp() - 7 * 86400, now.timestamp()))
+    ranked = sorted(((_score(cue, row["query"]), row) for row in rows), key=lambda p: -p[0])
+    return [row for score, row in ranked if score or broad][:2 if broad else 1]
+
+
+def context(stack: Any, now: datetime, *, conversation: str, topic: str = "") -> str:
     from app.proactive.contact import ensure_schema
 
     ensure_schema(stack.db)
@@ -651,13 +666,9 @@ def context(stack: Any, now: datetime, *, conversation: str) -> str:
         state.pop("binding", None)
     if (state.get("user_position") or {}).get("conversation") != conversation:
         state.pop("user_position", None)
-    tasks = stack.db.query("SELECT id,reason,at,status FROM companion_tasks WHERE world_id=?"
-                           " AND status IN ('pending','ready') ORDER BY at LIMIT 8", (stack.world_id,))
-    if getattr(getattr(stack, "settings", None), "initiative_enabled", False):
-        from app.companion.initiative import intentions
-        tasks = [*intentions(stack, now, 8), *(row for row in tasks if row["status"] == "pending")][:8]
-    readings = stack.db.query("SELECT query,at FROM companion_readings WHERE world_id=? ORDER BY id DESC LIMIT 4",
-                              (stack.world_id,))
+    from app.companion.initiative import intentions
+    tasks = intentions(stack, now, 8, upcoming=True)
+    readings = relevant_readings(stack, now, topic)
     from app.companion.autonomy import GUIDANCE
     return ("【人物理解与当前相处】\n"
             "你是若叶睦，按现有人设理解和选择。用户谈编程、Revit或算法时，你不懂技术原理；"
@@ -697,8 +708,9 @@ def advance(db: Any, now: datetime, *, world_id: str | None = None) -> int:
     ensure_schema(db)
     scope = " AND world_id=?" if world_id is not None else ""
     args = (world_id,) if world_id is not None else ()
+    from app.companion.initiative import RESUME_WINDOW
     db.execute("UPDATE companion_tasks SET status='done' WHERE operation_id LIKE 'resume:%' "
-               "AND status IN ('pending','ready') AND at<=?" + scope, (now.timestamp() - 42600, *args))
+               "AND status IN ('pending','ready') AND at<=?" + scope, (now.timestamp() - RESUME_WINDOW, *args))
     for row in db.query("SELECT id,end,status FROM life_adjustments"):
         if row["status"] != "active" or aware(datetime.fromisoformat(row["end"])) <= aware(now):
             db.execute("UPDATE companion_tasks SET status='done' WHERE operation_id=? AND status IN ('pending','ready')" + scope,
@@ -710,7 +722,7 @@ def finish_ready(stack: Any, now: datetime, task_ids: list[int]) -> None:
     if not task_ids:
         return
     placeholders = ",".join("?" for _ in task_ids)
-    stack.db.execute("UPDATE companion_tasks SET status='done' WHERE world_id=? AND status='ready' AND at<=?"
+    stack.db.execute("UPDATE companion_tasks SET status='done' WHERE world_id=? AND status IN ('ready','pending') AND at<=?"
                      f" AND id IN ({placeholders})", (stack.world_id, now.timestamp(), *task_ids))
 
 

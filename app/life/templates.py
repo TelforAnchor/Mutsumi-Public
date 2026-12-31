@@ -19,6 +19,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from app.memory.text import string_list as _json_list
+
 from app.core.logging import get_logger
 from app.life.china_calendar import holiday_entry
 from app.life.locations import area, phase_location
@@ -109,14 +111,6 @@ def _json_object(raw: Any) -> dict[str, Any]:
     except (TypeError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
-
-
-def _json_list(raw: Any) -> list[str]:
-    try:
-        value = json.loads(str(raw or "[]"))
-    except (TypeError, ValueError):
-        return []
-    return [str(item) for item in value] if isinstance(value, list) else []
 
 
 def list_templates(db: Any) -> list[dict[str, Any]]:

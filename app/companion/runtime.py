@@ -148,8 +148,8 @@ async def execute(name: str, args: dict[str, Any], *, stack: Any, conversation: 
         with stack.db.write():
             applied = not stack.db.get_meta(key)
             if applied:
-                stack.state.patch(sub_mood=value.feeling, intensity=value.intensity, remaining_turns=3,
-                                  half_life_minutes=45, mood_reason="", mood_updated_at=now.isoformat())
+                from app.memory.state import feeling_fields
+                stack.state.patch(**feeling_fields(stack.settings, now, value.feeling, value.intensity))
                 from app.life.receipts import record
                 if value.intensity >= 32:
                     record(stack.db, key + ":tone", "emotion_changed", now, tone=value.outward_tone)
@@ -564,7 +564,7 @@ async def chat(models: Any, messages: list[dict[str, Any]], *, stack: Any, conve
     def sync_context(*, updated=False):
         if planning:
             return
-        history[0] = {**messages[0], "content": messages[0]["content"] + "\n\n" + safe_context(state.context(stack, now, conversation=conversation))
+        history[0] = {**messages[0], "content": messages[0]["content"] + "\n\n" + safe_context(state.context(stack, now, conversation=conversation, topic=source_text))
                       + "\n本轮原话记录编号：" + source
                       + "\n需要回忆或兑现约定时可使用内部能力。明确提醒先记成功再答应。最终继续采用本轮原有角色输出格式；中间过程不向他说。"
                       + ("\n" + MEMORY_GUIDANCE if upgraded and not compact else "")

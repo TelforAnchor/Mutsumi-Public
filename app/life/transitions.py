@@ -80,7 +80,6 @@ def sync(stack: Any, plan: dict[str, Any] | None, now: datetime, *, resolved=Fal
                         current = state.get()
                         if current.remaining_turns and current.intensity >= 35:
                             continue
-                        state.patch(sub_mood=phase.get("mood_label") or "平静", intensity=20,
-                                    remaining_turns=3, half_life_minutes=45, mood_reason=note[:200],
-                                    mood_updated_at=now.isoformat())
+                        from app.memory.state import feeling_fields
+                        state.patch(**feeling_fields(settings, now, phase.get("mood_label") or "平静", 20, note[:200]))
     return count

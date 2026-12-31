@@ -12,19 +12,13 @@ from typing import Any
 
 import numpy as np
 
+from app.memory.text import string_list as _json_list
+
 # 这些标签太泛，不能单独证明两段记忆属于同一件事
 GENERIC_TAGS = {
     "日常", "聊天", "对话", "线上私聊", "用户", "若叶睦", "小睦", "记忆",
     "日常聊天", "闲聊", "问候", "生活", "普通",
 }
-
-
-def _json_list(raw: Any) -> list[str]:
-    try:
-        value = json.loads(str(raw or "[]"))
-    except (TypeError, ValueError):
-        return []
-    return [str(item) for item in value] if isinstance(value, list) else []
 
 
 def _tags(row: dict[str, Any]) -> set[str]:

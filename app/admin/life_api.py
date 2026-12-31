@@ -30,7 +30,9 @@ def _companion_stack(context: Any, world: str) -> Any:
 @router.get("/companion")
 async def companion_status(context: Ctx, world: str = Query(default="")) -> dict[str, Any]:
     stack = _companion_stack(context, world)
-    view = stack.role_snapshot(context.clock.now())
+    from app.companion.initiative import task_status
+    now = context.clock.now()
+    view = stack.role_snapshot(now)
     import json
     runs = [dict(row) for row in stack.db.query(
         "SELECT id,created_at,status,prompt_tokens,completion_tokens,steps_json FROM companion_runs"
@@ -44,7 +46,7 @@ async def companion_status(context: Ctx, world: str = Query(default="")) -> dict
         "WHERE m.world_id=? AND m.role='assistant' ORDER BY m.id DESC LIMIT 12",
         (stack.world_id,))]
     return {"schedule": {"event": (view.phase or {}).get("event"), "location": (view.phase or {}).get("location")},
-            "memory_mode": context.settings.companion_memory_mode, "current": view.public(), "state": view.scene, "tasks": [dict(row) for row in stack.db.query(
+            "memory_mode": context.settings.companion_memory_mode, "current": view.public(), "state": view.scene, "tasks": [dict(row, status=task_status(row, now)) for row in stack.db.query(
         "SELECT * FROM companion_tasks WHERE world_id=? ORDER BY id DESC LIMIT 60", (stack.world_id,))],
         "runs": runs, "associations": associations}
 
@@ -205,6 +207,20 @@ async def edit_interest(context: Ctx, payload: InterestChange, world: str = Quer
     return {"ok": True}
 
 
+def interest_activity(stack, now):
+    """Observed writes only. A review need not turn into an ongoing interest."""
+    from app.companion.continuity import active
+    counts = stack.db.query_one("""
+        SELECT count(*) FILTER (WHERE kind='personal_review') AS reviews,
+               count(*) FILTER (WHERE kind='personal_goal' AND json_extract(details_json,'$.op')='start'
+                                AND coalesce(json_extract(details_json,'$.manual'),0)=0) AS starts,
+               count(*) FILTER (WHERE kind='interest_view') AS views
+        FROM life_events WHERE kind IN ('personal_review','personal_goal','interest_view')
+          AND at BETWEEN ? AND ? AND json_valid(details_json) AND json_extract(details_json,'$.world_id')=?
+    """, ((now - timedelta(days=7)).isoformat(), now.isoformat(), stack.world_id))
+    return dict(counts, canReview=active(stack) and interests.enabled(stack))
+
+
 @router.get("/overview")
 async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, Any]:
     stack = context.memory.for_world(world) if world else context.memory
@@ -253,6 +269,7 @@ async def overview(context: Ctx, world: str = Query(default="")) -> dict[str, An
         },
         "threads": threads,
         "interests": goals,
+        "interestActivity": interest_activity(stack, now),
         "readingTrial": trial,
         "foreground": interests.foreground(goals, role, detail) if interests.enabled(stack) else None,
         "interestEnabled": interests.enabled(stack),

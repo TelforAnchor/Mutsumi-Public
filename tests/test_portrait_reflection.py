@@ -37,17 +37,18 @@ async def test_model_portrait_updates_automatic_fields_and_preserves_manual(db, 
 async def test_invalid_model_portrait_preserves_existing_snapshot(db, store, profile, state):
     store.add_episode(day="2026-10-24", time_of_day="晚上", title="画图", summary="设计图")
     portrait = PortraitStore(db, "default", store, profile, state)
-    previous = portrait.refresh()
+    previous = await portrait.reflect(Models(), force=True)
+    assert previous.summary
     result = await portrait.reflect(Models(summary="不够长"), force=True)
     assert result.summary == previous.summary
     assert db.get_meta(portrait.key + ":error")
 
 
-def test_render_is_read_only(db, store, profile, state):
+def test_load_is_read_only(db, store, profile, state):
     state.get()
     portrait = PortraitStore(db, "default", store, profile, state)
     assert db.get_meta(portrait.key) is None
-    portrait.render()
+    assert portrait.load() is None
     assert db.get_meta(portrait.key) is None
 
 

@@ -118,6 +118,14 @@ class StateFields:
     )
 
 
+def feeling_fields(settings, now, label, intensity, reason="", *, turns=3):
+    """Snapshot the configured decay when a new feeling starts."""
+    half = int(getattr(settings, "emotion_half_life_minutes", 180))
+    return dict(sub_mood=label[:16], intensity=intensity, remaining_turns=turns,
+                half_life_minutes=max(30, min(1440, half)), mood_reason=reason,
+                mood_updated_at=now.isoformat())
+
+
 class StateStore:
     def __init__(self, db: Database, world_id: str = DEFAULT_WORLD) -> None:
         self.db = db

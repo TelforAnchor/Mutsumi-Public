@@ -8,7 +8,7 @@ const data = ref(null)
 const form = reactive({ scene: 'remote', location: '', revision: 0, minutes: 120, policy: 'instant', shared_home: false })
 const modes = [{ label: '隔着手机', value: 'remote' }, { label: '共同场景', value: 'together' },
   { label: '待确认', value: 'uncertain' }]
-const states = { pending: '等待', ready: '到了想起的时候', done: '已考虑', cancelled: '已取消' }
+const states = { pending: '等待', ready: '到了想起的时候', expired: '已过期', done: '已考虑', cancelled: '已取消' }
 async function load() {
   const result = await run(() => api.life.companion())
   if (result) {

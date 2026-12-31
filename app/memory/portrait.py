@@ -27,14 +27,20 @@ class Portrait:
     observations: list[dict] = field(default_factory=list)
     through: int = 0
 
-    @property
-    def stale(self) -> bool:
-        if not self.updated_at:
-            return True
-        try:
-            return datetime.now() - datetime.fromisoformat(self.updated_at) > MAX_AGE
-        except ValueError:
-            return True
+
+def invalidate_episode(stack, episode_id):
+    """Retire only legacy reviews based on the edited episode. Never fabricate a replacement."""
+    key = META_PREFIX + stack.world_id
+    db = stack.db
+    if episode_id not in json.loads(db.get_meta(key + ":source_ids") or "[]"):
+        return
+    current = json.loads(db.get_meta(key) or "{}")
+    if current and not current.get("through"):
+        history = json.loads(db.get_meta(key + ":history") or "[]")
+        db.set_meta(key + ":history", json.dumps((history + [current])[-12:], ensure_ascii=False))
+        db.set_meta(key, "")
+    db.set_meta(key + ":input", "")
+    db.set_meta(key + ":source_ids", "[]")
 
 
 class PortraitStore:
@@ -90,53 +96,6 @@ class PortraitStore:
             return ""
         return note
 
-    def refresh(self, *, force: bool = False, persist: bool = True) -> Portrait:
-        current = self.load()
-        if not force and current is not None and not current.stale and current.summary:
-            return current
-
-        state = self.state.get()
-        claims = self.profile.claims(status="confirmed", limit=80)
-
-        stable = [
-            claim.text.strip()
-            for claim in claims
-            if claim.text.strip() and claim.category in ("stable", "habit", "relationship")
-        ][:3]
-        recent = self._current_note((state.recent_note or "").strip())
-        keywords: list[str] = []
-        for claim in claims:
-            key = claim.slot_key.strip()
-            if key and key not in keywords:
-                keywords.append(key)
-        if state.keywords:
-            keywords = [part.strip() for part in state.keywords.replace("，", ",").split(",") if part.strip()] + keywords
-        keywords = list(dict.fromkeys(keywords))[:5]
-        attitude = (state.attitude or "在意").strip()
-
-        impression = "；".join(stable) or "他说的话不多，但你一直有在听"
-        pieces = [f"你心里的他：{impression}。"]
-        if recent:
-            pieces.append(f"最近你注意到：{recent[:60]}。")
-        pieces.append(f"你对他{attitude}，在意的是{'、'.join(keywords) if keywords else '他日常里的小事'}。")
-        summary = "".join(pieces)
-        if len(summary) < 100:
-            summary += "这些印象来自你们最近的实际相处，不用急着下结论，也别把它当成台词背出来。"
-        if len(summary) < 100:
-            summary += "你只是在心里这样认识他，不需要每轮都把这些话说出口。"
-        summary = (summary[:MAX_SUMMARY - 1].rstrip("，。；") + "。")[:MAX_SUMMARY]
-
-        portrait = Portrait(
-            summary=summary,
-            attitude=attitude,
-            keywords="、".join(keywords),
-            recent=recent[:80],
-            updated_at=datetime.now().isoformat(timespec="seconds"),
-        )
-        if persist:
-            self._save(portrait)
-        return portrait
-
     def _save(self, portrait: Portrait) -> None:
         self.db.set_meta(self.key, json.dumps(asdict(portrait), ensure_ascii=False))
 
@@ -150,7 +109,7 @@ class PortraitStore:
         before = self.db.get_meta(self.key)
         manual = self.db.get_meta(self.key + ":manual")
         current = self.load()
-        fallback = current or self.refresh(persist=False)
+        fallback = current or Portrait()
         messages = impression.sources(self.store, now)
         if not force and current and current.through:
             new = sum(m["message_id"] > current.through for m in messages)
@@ -178,15 +137,15 @@ class PortraitStore:
             result = await models.chat("summarize", [
                 {"role": "system", "content": instruction},
                 {"role": "user", "content": json.dumps(evidence, ensure_ascii=False)},
-            ], json_mode=True, temperature=0.3, max_tokens=1800)
+            ], json_mode=True, temperature=0.3, max_tokens=3200)
+            if getattr(result, "finish_reason", "") == "length" and not _extract_json_object(result.text):
+                raise ValueError("复盘输出被截断")
             data = json.loads(_extract_json_object(result.text) or "{}")
             items = impression.observations(data, messages) if messages else []
             if items:
-                approved = await impression.check(models, items, messages)
-                if len(approved) != len(items):
-                    data.pop("attitude", None)
-                    data.pop("keywords", None)
-                items = approved
+                items = await impression.check(models, items, messages)
+            if messages:
+                data = {}  # Only evidence-linked fields survive a raw-message review.
             summary = "".join(i["text"] for i in items) if messages else str(data.get("summary") or "").strip()
             if not messages and (not 100 <= len(summary) <= MAX_SUMMARY or not summary.endswith(("。", "！", "."))):
                 raise ValueError("旧版印象不完整")
@@ -209,15 +168,14 @@ class PortraitStore:
                         raise ValueError("原话已更新")
                 latest = self.state.get()
                 pinned = set() if automatic else set(json.loads(manual or "[]"))
-                changes = {}
-                for target, value in (("attitude", portrait.attitude), ("keywords", portrait.keywords)):
-                    if target not in pinned and getattr(latest, target) == getattr(state, target):
-                        changes[target] = value
-                if changes:
-                    latest = self.state.patch(**changes)
-                portrait.attitude = latest.attitude
-                portrait.keywords = latest.keywords
-                portrait.recent = self._current_note(latest.recent_note) if "recent_note" in pinned or not messages else ""
+                if not messages:
+                    changes = {f: getattr(portrait, f) for f in ("attitude", "keywords")
+                               if f not in pinned and getattr(latest, f) == getattr(state, f)}
+                    if changes:
+                        latest = self.state.patch(**changes)
+                    portrait.attitude = latest.attitude
+                    portrait.keywords = latest.keywords
+                    portrait.recent = self._current_note(latest.recent_note)
                 history = json.loads(self.db.get_meta(self.key + ":history") or "[]")
                 if current:
                     history.append(asdict(current))
@@ -230,22 +188,9 @@ class PortraitStore:
                 self.db.set_meta(self.key + ":error", "")
             return portrait
         except Exception as exc:
-            self.db.set_meta(self.key + ":error", f"{type(exc).__name__} · 印象未通过核对或模型不可用，沿用原记录")
+            reason = str(exc) if type(exc) is ValueError and str(exc) in {
+                "复盘输出被截断", "原话已更新", "依据已更新", "核验响应缺失", "独立核验模型未就绪",
+                "没有可核对的完整印象", "缺少分条印象", "旧版印象不完整",
+            } else f"{type(exc).__name__} · 印象未通过核对或模型不可用"
+            self.db.set_meta(self.key + ":error", reason + "，沿用原记录")
             return fallback
-
-    def render(self) -> str:
-        try:
-            portrait = self.load() or self.refresh(persist=False)
-        except Exception:  # noqa: BLE001 - 形象块是附加信息
-            return ""
-        if not portrait.summary:
-            return ""
-        lines = [f"【你心里的他】\n{portrait.summary}"]
-        extra = []
-        if portrait.attitude:
-            extra.append(f"态度：{portrait.attitude}")
-        if portrait.keywords:
-            extra.append(f"关键词：{portrait.keywords}")
-        if extra:
-            lines.append("【你对他的态度】" + "；".join(extra))
-        return "\n".join(lines)

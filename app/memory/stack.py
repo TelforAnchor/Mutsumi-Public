@@ -325,15 +325,6 @@ class MemoryStack:
             log.exception("关键信息拼装失败，本轮跳过")
             return ""
 
-    def longterm_block(self) -> str:
-        from app.memory.longterm import LongtermSummary
-
-        try:
-            return LongtermSummary(self).render()
-        except Exception:
-            log.exception('系统摘要读取失败，保留人工固定资料')
-            return ''
-
     async def refresh_longterm(self, conversation_id: str, *, force: bool = False) -> dict[str, Any]:
         from app.memory.longterm import LongtermSummary
 
@@ -351,15 +342,6 @@ class MemoryStack:
             return context(self, topic, direct=direct, conversation=conversation)
         except Exception:
             log.warning("本轮跳过印象背景", exc_info=True)
-            return ""
-
-    def refresh_portrait(self) -> str:
-        try:
-            return PortraitStore(
-                self.db, self.world_id, self.store, self.profile, self.state
-            ).refresh(force=True).summary
-        except Exception:  # noqa: BLE001
-            log.debug("用户形象快照刷新失败", exc_info=True)
             return ""
 
     # ================================================================ 记录

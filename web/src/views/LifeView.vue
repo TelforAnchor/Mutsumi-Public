@@ -200,6 +200,18 @@ onMounted(load)
     </n-card>
 
     <n-card id="interests" size="small" title="个人兴趣与进展" style="margin-bottom: 16px">
+      <div v-if="data?.interestActivity" style="margin-bottom:12px">
+        <n-space align="center">
+          <strong>近 7 天</strong>
+          <n-tag size="small">留下感想 {{ data.interestActivity.reviews }}</n-tag>
+          <n-tag size="small">自主发起兴趣 {{ data.interestActivity.starts }}</n-tag>
+          <n-tag size="small">形成个人做法 {{ data.interestActivity.views }}</n-tag>
+        </n-space>
+        <p class="page-hint">只统计已记录的结果，手动新增不计入自主发起。三项可以独立发生。
+          <span v-if="!data.interestActivity.canReview">当前设置或陪伴模式已暂停空闲复盘。</span>
+          <span v-else-if="!data.interestActivity.starts">这段时间没有新兴趣记录。可到<a href="#proactive">主动消息</a>查看她有过哪些选择。</span>
+        </p>
+      </div>
       <label><input type="checkbox" :checked="data?.interestEnabled" :disabled="!data || loading" @change="changeInterest($event.target.checked ? 'enable':'disable')">允许睦自主发展兴趣并纳入空闲日程</label>
       <div style="margin-top:8px">
         <label><input type="checkbox" :checked="data?.interestViewsEnabled" :disabled="!data || loading" @change="toggleViews($event.target.checked)">从实践调整个人做法</label>

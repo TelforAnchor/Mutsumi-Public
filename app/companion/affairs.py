@@ -263,8 +263,8 @@ def interrupted(stack, conversation, mid, question, words, now):
                                "AND conversation_id=?", (world, mid, conversation))
         if not message or question not in message["content"]:
             return
-        pending = db.query("SELECT reason FROM companion_tasks WHERE world_id=? AND status IN ('pending','ready')",
-                           (world,))
+        from app.companion.initiative import intentions
+        pending = intentions(stack, now, None, upcoming=True)
         if any(question in r["reason"] for r in pending):
             return
         reason = "上次交谈中断，他问过「" + question + "」。仅在仍未回答、现在合适时再接，也可以放下。"
@@ -274,10 +274,11 @@ def interrupted(stack, conversation, mid, question, words, now):
 
 
 def pending_questions(stack, now):
+    from app.companion.initiative import RESUME_WINDOW
     return [dict(r) for r in stack.db.query(
         "SELECT id,reason,status,at FROM companion_tasks WHERE world_id=? AND operation_id LIKE 'resume:%' "
         "AND status IN ('pending','ready') AND at>? ORDER BY at DESC",
-        (stack.world_id, now.timestamp() - 42600))]
+        (stack.world_id, now.timestamp() - RESUME_WINDOW))]
 
 
 def dismiss_question(db, world, key):

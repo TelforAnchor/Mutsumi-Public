@@ -176,20 +176,40 @@ def safe_query(stack, topic, now):
     return allowed_search(topic, {"relationship": {"recent": rows}})
 
 
-def intentions(stack, now, limit):
+RESUME_WINDOW = 12 * 3600 - 600  # Twelve hours since the question, including the initial ten-minute delay.
+
+
+def task_status(row, now):
+    """Read-time expiry keeps the original record without counting it as considered."""
+    status = row["status"]
+    if status not in ("ready", "pending"):
+        return status
+    operation = row["operation_id"]
+    if operation.startswith("resume:"):
+        expired = now.timestamp() - row["at"] >= RESUME_WINDOW
+    else:
+        expired = (not operation.startswith("adaptive:")
+                   and datetime.fromtimestamp(row["at"], now.tzinfo).date() < now.date())
+    return "expired" if expired else status
+
+
+def intentions(stack, now, limit, *, upcoming=False):
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    earliest = min(midnight.timestamp(), now.timestamp() - RESUME_WINDOW)
     rows = stack.db.query("SELECT id,reason,at,status,created_at,operation_id FROM companion_tasks"
-                          " WHERE world_id=? AND status='ready' AND at<=? ORDER BY at", (stack.world_id, now.timestamp()))
+                          " WHERE world_id=? AND status IN ('pending','ready') AND (? OR at<=?)"
+                          " AND (at>=? OR operation_id LIKE 'adaptive:%') ORDER BY at,id",
+                          (stack.world_id, upcoming, now.timestamp(), earliest))
     current = []
     for row in rows:
-        when = datetime.fromtimestamp(row["at"], now.tzinfo)
-        if row["operation_id"].startswith("resume:"):
-            if now.timestamp() - row["at"] >= 42600:
-                continue
-        elif not row["operation_id"].startswith("adaptive:") and when.date() < now.date():
+        if task_status(row, now) == "expired":
             continue
-        current.append({"id": row["id"], "reason": row["reason"], "due": when.isoformat(),
+        current.append({"id": row["id"], "reason": row["reason"],
+                        "due": datetime.fromtimestamp(row["at"], now.tzinfo).isoformat(),
                         "created": row["created_at"]})
-    return current if limit is None else current[:limit]
+        if limit is not None and len(current) >= limit:
+            break
+    return current
 
 
 def relationship(stack, conversation, now):

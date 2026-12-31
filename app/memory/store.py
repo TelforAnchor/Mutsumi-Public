@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from app.memory.text import string_list as _tags_from_json
 from app.core.logging import get_logger
 from app.memory import text as T
 from app.memory.db import Database
@@ -108,14 +109,6 @@ class Fact:
 
 def _tags_to_json(tags: list[str] | None) -> str:
     return json.dumps(list(tags or []), ensure_ascii=False)
-
-
-def _tags_from_json(raw: str | None) -> list[str]:
-    try:
-        value = json.loads(raw or "[]")
-    except ValueError:
-        return []
-    return [str(item) for item in value] if isinstance(value, list) else []
 
 
 def _index_text(text: str, tags: list[str] | None) -> str:

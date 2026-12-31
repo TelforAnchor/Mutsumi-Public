@@ -423,11 +423,8 @@ async def _run(planner, stack, conversation, *, send, force, now, effort, select
         frame = build_frame(stack=stack, history=None, conversation_id=conversation, receipts=[], limit=30,
                             now=now, timezone=planner.settings.timezone)
         events = recent_materials(stack.db, world_id=stack.world_id, now=now)
-        tasks = stack.db.query("SELECT id,reason FROM companion_tasks WHERE world_id=? AND status IN ('pending','ready')"
-                                " AND at<=? ORDER BY at LIMIT 8", (stack.world_id, now.timestamp()))
-        if getattr(planner.settings, "initiative_enabled", False):
-            from app.companion.initiative import intentions
-            tasks = intentions(stack, now, 8)
+        from app.companion.initiative import intentions
+        tasks = intentions(stack, now, 8)
         from app.memory.stack import MemoryStack
         mode = getattr(stack.settings, "companion_memory_mode", "legacy") if isinstance(stack, MemoryStack) else "legacy"
         if mode == "legacy":

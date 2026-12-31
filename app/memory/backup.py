@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from app.memory.text import string_list as _json_list
 from app.core.logging import get_logger, perspective
 from app.memory.db import Database
 from app.memory.profile import ProfileStore
@@ -526,11 +527,3 @@ class BackupManager:
                 "keepWeeklyDays": KEEP_WEEKLY_DAYS,
             },
         }
-
-
-def _json_list(raw: str | None) -> list[str]:
-    try:
-        value = json.loads(raw or "[]")
-    except ValueError:
-        return []
-    return [str(item) for item in value] if isinstance(value, list) else []

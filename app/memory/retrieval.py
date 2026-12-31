@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 
+from app.memory.text import string_list as _tags
 from app.core.logging import get_logger
 from app.memory import text as T
 from app.memory.profile import ProfileStore
@@ -667,14 +668,6 @@ def _age_days(iso: str, now: datetime) -> float:
     if now.tzinfo is None:
         now = now.astimezone()
     return max(0.0, (now - then).total_seconds() / 86400.0)
-
-
-def _tags(raw: str | None) -> list[str]:
-    try:
-        value = json.loads(raw or "[]")
-    except ValueError:
-        return []
-    return [str(item) for item in value] if isinstance(value, list) else []
 
 
 def _common(row: Any) -> dict[str, Any]:

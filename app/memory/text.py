@@ -7,9 +7,19 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import unicodedata
 from datetime import datetime, tzinfo
+
+def string_list(raw: str | bytes | None) -> list[str]:
+    """Read JSON lists shared by memory, schedule and admin records."""
+    try:
+        value = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [str(item) for item in value] if isinstance(value, list) else []
+
 
 _WS = re.compile(r"\s+")
 _PUNCT = re.compile(r"[^\w\u4e00-\u9fff\u3040-\u30ff]+")

@@ -17,6 +17,11 @@ const form = ref({
   sleep_state: '',
 })
 const portrait = ref(null)
+const fields = [
+  { key: 'attitude', label: '她当时的感受', duration: '3 天' },
+  { key: 'keywords', label: '原话关键词', duration: '14 天' },
+  { key: 'recent_note', label: '你最近提过', duration: '48 小时' },
+]
 const topic = ref('')
 const sample = ref(null)
 const modes = [
@@ -62,6 +67,9 @@ async function load() {
     form.value = { ...payload.state }
     delete form.value.moodLabel
     portrait.value = payload.portrait || null
+    for (const { key } of fields) {
+      if (!portrait.value?.manualFields?.includes(key)) form.value[key] = ''
+    }
     original.value = JSON.parse(JSON.stringify(form.value))
     dirty.value = false
   })
@@ -125,7 +133,7 @@ onMounted(load)
     </div>
 
     <p class="page-hint" style="margin-top: 0; margin-bottom: 18px">
-      这些字段每一轮都会注入 prompt。改完点保存就生效，<b>不需要重启进程</b>。
+      保存后立即生效。自动印象按话题选取，想确认某句话会带入什么，可以在下方预览。
     </p>
 
     <n-card v-if="current" size="small" title="实时连续状态" style="margin-bottom: 16px">
@@ -179,23 +187,24 @@ onMounted(load)
     </n-card>
 
     <n-card size="small" title="态度、关键词与近况" style="margin-bottom: 16px">
-      <p class="muted">编辑并保存的字段会固定带入。恢复自动印象会在复盘成功后解除固定。当前固定 {{ portrait?.manualFields?.map(k => ({ attitude: '态度', keywords: '关键词', recent_note: '近况' })[k]).join('、') || '无' }}。</p>
-      <n-form label-placement="left" label-width="90">
-        <n-form-item label="态度">
-          <n-input v-model:value="form.attitude" placeholder="例如：在意 / 观察 / 有点别扭" />
-        </n-form-item>
-        <n-form-item label="关键词">
-          <n-input v-model:value="form.keywords" placeholder="例如：静室 / 黄瓜长高了" />
-        </n-form-item>
-        <n-form-item label="近况">
-          <n-input
-            v-model:value="form.recent_note"
-            type="textarea"
-            :autosize="{ minRows: 2, maxRows: 4 }"
-            placeholder="一句话描述她最近的状态"
-          />
-        </n-form-item>
-      </n-form>
+      <p class="muted">自动内容按原话时间到期。感受随相关印象使用，关键词帮助匹配，近况只引用你说过的话。</p>
+      <div v-for="f in fields" :key="f.key" class="profile-row">
+        <n-space align="center">
+          <strong>{{ f.label }}</strong>
+          <n-tag v-if="portrait?.manualFields?.includes(f.key)" type="warning" size="small">已固定</n-tag>
+          <n-tag v-else size="small">自动 · {{ f.duration }}</n-tag>
+        </n-space>
+        <div v-if="portrait?.derived?.[f.key]" class="proof">
+          {{ portrait.derived[f.key].value }}
+          <small class="muted">原话 #{{ portrait.derived[f.key].id }} · {{ portrait.derived[f.key].at.slice(0,16).replace('T',' ') }}</small>
+        </div>
+        <p v-else class="muted">暂无有效依据，下一次复盘有相关原话时再更新。</p>
+        <n-input v-model:value="form[f.key]" :maxlength="f.key === 'attitude' ? 60 : f.key === 'keywords' ? 200 : 400"
+          clearable placeholder="可选，填写并保存后固定带入" />
+        <n-button v-if="portrait?.manualFields?.includes(f.key)" text type="primary" style="margin-top:8px"
+          @click="form[f.key] = ''">{{ form[f.key] ? '解除此项固定' : '保存后恢复自动' }}</n-button>
+      </div>
+      <p class="muted">清空并保存可单独解除固定。顶部的「恢复自动印象」会在复盘成功后解除全部固定。</p>
     </n-card>
 
     <n-card v-if="portrait" size="small" title="她对我的印象" style="margin-bottom: 16px">
@@ -246,12 +255,18 @@ onMounted(load)
       </n-form-item>
     </n-card>
 
-    <n-card size="small" title="当前 prompt 里的状态栏">
+    <n-card size="small" title="已保存的基础状态栏">
       <n-code
-        :code="`心情：${form.mood}；正在做：${form.activity || '发呆'}；对他：${form.attitude || '在意'}；关键词：${form.keywords || '（空）'}；近况：${form.recent_note || '（空）'}`"
+        :code="portrait?.statusLine || '暂无状态'"
         language="text"
         word-wrap
       />
     </n-card>
   </div>
 </template>
+
+<style scoped>
+.profile-row { padding: 14px 0; border-top: 1px solid var(--n-border-color); }
+.proof { margin: 8px 0; overflow-wrap: anywhere; }
+.proof small { display: block; }
+</style>

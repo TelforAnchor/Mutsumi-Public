@@ -233,7 +233,7 @@ const meta = computed(() => [
 const notes = computed(() => [
   ['心情', state.value.moodLabel], ['正在做', state.value.activity], ['位置', state.value.location],
   ['态度', state.value.attitude], ['关键词', Array.isArray(state.value.keywords) ? state.value.keywords.join('、') : state.value.keywords],
-  ['近况', state.value.recent_note],
+  ['你最近提过', state.value.recent_note],
 ])
 function renderFailures(row) {
   return row.failures > 0 ? h(NTag, { type: 'error', size: 'small' }, () => String(row.failures)) : 0
@@ -490,7 +490,7 @@ async function openConsole() {
         </div>
       </n-card>
       <n-card v-if="daily" size="small" class="state-control">
-        <template #header><NavIcon name="persona" />若叶睦近况速记</template>
+        <template #header><NavIcon name="persona" />近况与相处印象</template>
         <dl>
           <div v-for="[label, value] in notes" :key="label">
             <dt>{{ label }}</dt><dd class="clamp-2" :title="value">{{ value || '—' }}</dd>
@@ -670,7 +670,7 @@ async function openConsole() {
             <n-descriptions-item label="态度">{{ state.attitude || '—' }}</n-descriptions-item>
             <n-descriptions-item label="关键词">{{ state.keywords || '—' }}</n-descriptions-item>
             <n-descriptions-item label="关系阶段">{{ state.relationship_stage }}</n-descriptions-item>
-            <n-descriptions-item label="近况">{{ state.recent_note || '—' }}</n-descriptions-item>
+            <n-descriptions-item label="你最近提过">{{ state.recent_note || '—' }}</n-descriptions-item>
           </n-descriptions>
         </n-card>
 

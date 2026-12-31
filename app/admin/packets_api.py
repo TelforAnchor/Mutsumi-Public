@@ -9,6 +9,9 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.memory.portrait import invalidate_episode
+from app.memory.text import string_list as _tags
+
 from app.admin.api import Ctx
 from app.memory.archive import verify_raw_archive
 
@@ -92,14 +95,6 @@ def _listing_filter(world: str, q: str, state: str, pinned: bool | None):
         clauses.append("(title LIKE ? OR summary LIKE ? OR thoughts LIKE ?)")
         params.extend([f"%{q.strip()}%"] * 3)
     return " AND ".join(clauses), params
-
-
-def _tags(raw: Any) -> list[str]:
-    try:
-        value = json.loads(str(raw or "[]"))
-    except (TypeError, ValueError):
-        return []
-    return [str(item) for item in value] if isinstance(value, list) else []
 
 
 def _ids(raw: Any) -> list[int]:
@@ -270,16 +265,8 @@ async def confirm_review(context: Ctx, packet_id: int, payload: ConfirmReview, w
                              (vec_to_blob(vectors[0]), packet_id, stack.world_id))
         stack.db.execute("UPDATE summary_reviews SET status='manual',detail=? WHERE episode_id=?",
                          (json.dumps(data, ensure_ascii=False), packet_id))
-        _invalidate_portrait(stack, packet_id)
+        invalidate_episode(stack, packet_id)
     return {"ok": True, "embeddingReady": bool(vectors)}
-
-
-def _invalidate_portrait(stack, packet_id):
-    key = f"portrait:{stack.world_id}"
-    if packet_id in json.loads(stack.db.get_meta(key + ":source_ids") or "[]"):
-        stack.db.set_meta(key + ":input", "")
-        stack.db.set_meta(key + ":source_ids", "[]")
-        stack.refresh_portrait()
 
 
 @router.post("/{packet_id}/review/undo")
@@ -299,7 +286,7 @@ async def undo_review(context: Ctx, packet_id: int, world: str = "") -> dict[str
         if latest != review or current["title"] != packet["title"]:
             raise HTTPException(409, "记忆包已变化，未覆盖新内容")
         stack.store.update_episode(packet_id, summary=before)
-        _invalidate_portrait(stack, packet_id)
+        invalidate_episode(stack, packet_id)
         if vectors:
             stack.db.execute("UPDATE episodes SET embedding=? WHERE id=? AND world_id=?",
                              (vec_to_blob(vectors[0]), packet_id, stack.world_id))
@@ -373,7 +360,7 @@ async def patch_packet(
         stack.db.execute(
             "UPDATE summary_reviews SET status='manual',detail=json_set(detail,'$.held',json('false')) "
             "WHERE episode_id=? AND status IN ('pending','suggested')", (packet_id,))
-        _invalidate_portrait(stack, packet_id)
+        invalidate_episode(stack, packet_id)
     return {"ok": True, "changed": True}
 
 
