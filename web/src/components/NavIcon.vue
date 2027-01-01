@@ -13,6 +13,7 @@ const paths = {
   proactive: 'M2 5h20v14H2zM2 6l10 8 10-8',
   adaptation: 'M12 21V11M12 15Q2 16 3 6q8 0 9 9ZM12 12Q12 2 21 3q0 9-9 9ZM6 21h12',
   persona: 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4M13 21h8',
+  cognition: 'M8 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm14 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-8 11a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM8 6l8 1m-10 1 4 8m8-5-5 6',
   packets: 'M3 5h7l2 3h9v12H3zM3 11h18M10 15h4',
   pinned: 'M9 3h10v3l-2 1v6l3 3H4l3-3V7L5 6V3zM12 16v6',
   episode_library: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',

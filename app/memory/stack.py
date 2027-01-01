@@ -305,7 +305,10 @@ class MemoryStack:
         """Stable identifying facts and only the context requested by this turn."""
         try:
             state = self.role_snapshot().character
-            facts = extract_key_facts(self.profile.claims(status="confirmed", limit=-1))
+            from app.memory.cognition import overrides
+            hidden = overrides(self)
+            facts = extract_key_facts(c for c in self.profile.claims(status="confirmed", limit=-1)
+                                      if f"claim:{c.id}" not in hidden)
             base = render_key_info(
                 name=name,
                 kind=kind,
@@ -339,7 +342,9 @@ class MemoryStack:
     def portrait_block(self, topic="", *, direct=False, conversation="") -> str:
         from app.memory.impression import context
         try:
-            return context(self, topic, direct=direct, conversation=conversation)
+            from app.memory.cognition import background
+            return "\n".join(filter(None, (background(self, topic),
+                                            context(self, topic, direct=direct, conversation=conversation))))
         except Exception:
             log.warning("本轮跳过印象背景", exc_info=True)
             return ""

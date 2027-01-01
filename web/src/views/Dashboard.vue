@@ -23,8 +23,9 @@ const hubs = [
     ],
   },
   {
-    title: '记忆与表达',
+    title: '认识与表达',
     links: [
+      ['cognition', 'cognition', '认识与记忆', '确定认识、印象与她的观点'],
       [deskHash('album'), 'moments', '共同相册', '回忆日历与珍藏'],
       [deskHash('objects'), 'desk', '物品与环境', '上次位置与更正'],
       ['packets', 'packets', '记忆核验', '查看依据与撤销'],
@@ -333,8 +334,8 @@ async function openConsole() {
           <strong>{{ !settings ? '读取中' : templatesEnabled ? '已开启' : '已关闭' }}</strong>
           <span>睡眠时段 · {{ sleepWindow || '未设置' }}</span>
         </a>
-        <a href="#packets">
-          <h3><NavIcon name="packets" />记忆与档案</h3>
+        <a href="#cognition">
+          <h3><NavIcon name="cognition" />认识与记忆</h3>
           <strong>{{ memory ? (db.episodes ?? 0) + (db.facts ?? 0) + (db.pinned ?? 0) : '—' }} <small>条记录</small></strong>
           <span>情景 {{ db.episodes ?? '—' }} · 事实 {{ db.facts ?? '—' }} · 固定 {{ db.pinned ?? '—' }}</span>
         </a>

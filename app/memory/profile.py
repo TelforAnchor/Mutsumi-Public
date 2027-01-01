@@ -404,8 +404,11 @@ class ProfileStore:
             args.extend([cue, cue])
         else:
             query += " AND category!='relationship' AND (pinned OR confirmed_reason='explicit_user_statement')"
+        from app.memory.cognition import overrides
+        hidden = overrides(self)
         for row in self.db.query(query, args):
-            yield self._row_to_claim(row)
+            if f"claim:{row['id']}" not in hidden:
+                yield self._row_to_claim(row)
 
     def get_claim(self, claim_id: str) -> Claim | None:
         row = self.db.query_one(
@@ -799,11 +802,13 @@ class ProfileStore:
     # ================================================================ prompt
     def render_for_prompt(self, *, per_category: int = 8, include_candidates: bool = True) -> str:
         """拼成给模型看的画像摘要。刻意短——它是常驻上下文。"""
+        from app.memory.cognition import overrides
+        hidden = overrides(self)
         snapshot = self.snapshot(include_candidates=include_candidates)
         blocks: list[str] = []
 
         for category in CATEGORY_ORDER:
-            claims = getattr(snapshot, category, [])
+            claims = [c for c in getattr(snapshot, category, []) if f"claim:{c.id}" not in hidden]
             if not claims:
                 continue
             # 先固定，再按支持度

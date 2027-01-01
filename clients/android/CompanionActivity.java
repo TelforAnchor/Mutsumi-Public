@@ -274,6 +274,9 @@ public final class CompanionActivity extends Activity {
                 && ("remote".equals(presence) || "together".equals(presence)) ? presence : "";
         String destination = "together".equals(sendScene()) ? "面对面" : "线上";
         sendBtn.setContentDescription("发送到" + destination);
+        draft.setHint("面对面".equals(destination) ? "对她说…" : "发消息…");
+        allTab.setText("all".equals(scene) ? "自动 · " + destination : "自动");
+        allTab.setContentDescription("全部对话，自动选择发送场景，当前" + destination);
         if (encounterBar != null) {
             boolean face = "together".equals(sendScene());
             encounterBar.setVisibility(face ? View.VISIBLE : View.GONE);
@@ -302,6 +305,8 @@ public final class CompanionActivity extends Activity {
     private void switchScene(String next) {
         if (momentsVisible) setMomentsVisible(false);
         if (next.equals(scene)) return;
+        ("all".equals(next) ? allTab : "remote".equals(next) ? remoteTab : togetherTab)
+            .performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         scene = next;
         searchIndex = -1;
         render();
@@ -395,6 +400,9 @@ public final class CompanionActivity extends Activity {
         status.setEllipsize(TextUtils.TruncateAt.END);
         notice("打开「连接」扫码配对");
         titleBox.addView(status);
+        titleBox.setContentDescription("若叶睦 · 查看今日生活");
+        titleBox.setMinimumHeight(dp(48));
+        titleBox.setOnClickListener(v -> schedule());
         header.addView(titleBox, new LinearLayout.LayoutParams(0, -2, 1));
 
         chatSearchButton = makePillButton("搜索", null, 0, cSoft(), 0, cInkSoft(), 38, this::toggleSearchBar);
@@ -406,6 +414,8 @@ public final class CompanionActivity extends Activity {
         for (View control : new View[]{chatSearchButton, theme, link}) {
             int pad = dp(compact ? 7 : 12);
             control.setPadding(pad, 0, pad, 0);
+            control.setMinimumHeight(dp(48));
+            control.setMinimumWidth(dp(48));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.setMarginStart(dp(5));
             header.addView(control, lp);
@@ -438,7 +448,7 @@ public final class CompanionActivity extends Activity {
             tab.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP);
             tab.setSingleLine(true);
         }
-        switcher.addView(allTab, new LinearLayout.LayoutParams(0, -2, 1));
+        switcher.addView(allTab, new LinearLayout.LayoutParams(0, -2, 1.65f));
         switcher.addView(remoteTab, new LinearLayout.LayoutParams(0, -2, 1));
         switcher.addView(togetherTab, new LinearLayout.LayoutParams(0, -2, 1.35f));
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -628,7 +638,9 @@ public final class CompanionActivity extends Activity {
         chatTab = makePillButton("对话", null, 0, 0, 0, cInkSoft(), 48, () -> setMomentsVisible(false));
         Button life = makePillButton("生活", null, 0, 0, 0, cInkSoft(), 48, this::schedule);
         Button console = makePillButton("控制台", null, 0, 0, 0, cInkSoft(), 48, () -> openConsole("dashboard"));
-        for (View item : new View[]{chatTab, momentsTabFrame, life, console}) {
+        Button share = makePillButton("一起", null, 0, 0, 0, cInkSoft(), 48, this::sharedActivities);
+        for (View item : new View[]{chatTab, life, share, momentsTabFrame, console}) {
+            if(item instanceof Button) ((Button)item).setPadding(0, 0, 0, 0);
             bottom.addView(item, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
         frame.addView(bottom, new LinearLayout.LayoutParams(-1, dp(56)));
@@ -1367,13 +1379,28 @@ public final class CompanionActivity extends Activity {
     }
 
     private void addShortcut(LinearLayout row, String label, Runnable action) {
-        Button button = makePillButton(label, null, 0, cSoft(), 0, cAccent(), 40, action);
+        Button button = makePillButton(label, null, 0, cSoft(), 0, cAccent(), 48, action);
         button.setPadding(dp(2), 0, dp(2), 0);
         button.setSingleLine(true);
         button.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, TypedValue.COMPLEX_UNIT_SP);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1);
         lp.setMargins(dp(2), 0, dp(2), 0);
         row.addView(button, lp);
+    }
+
+    private void sharedActivities() {
+        AlertDialog menu = dialogBuilder().setTitle("一起做点什么").setItems(new String[]{
+            "一起看视频或玩游戏", "一起阅读", "拍照与合照", "共同相册", "兴趣与进展"
+        }, (d, which) -> {
+            switch (which) {
+                case 0: openConsole("watch"); break;
+                case 1: openReadingShelf(-1); break;
+                case 2: startActivityForResult(new Intent(this, PhotoActivity.class), 12); break;
+                case 3: openConsole("desk?tab=album"); break;
+                case 4: openConsole("life?section=interests"); break;
+            }
+        }).setNegativeButton("取消", null).create();
+        menu.show();
     }
 
     private void buildDrawer(LinearLayout composer) {
@@ -1404,7 +1431,7 @@ public final class CompanionActivity extends Activity {
         addTool(daily, "共同相册", "photo", () -> openConsole("desk?tab=album"));
         LinearLayout extra = momentRow(grid, 6);
         addTool(extra, "兴趣与进展", "life", () -> openConsole("life?section=interests"));
-        addTool(extra, "记忆核验", "settings", () -> openConsole("packets"));
+        addTool(extra, "认识与记忆", "settings", () -> openConsole("cognition"));
         addTool(extra, "手机闹钟", "action", () -> dayClock.show(true));
         addTool(extra, "Live2D 模型", "together", this::openLive2dMenu);
         Button more = makePillButton("更多工具  ＋", null, 0, cSoft(), 0, cAccent(), 48, () -> {});
@@ -1419,7 +1446,7 @@ public final class CompanionActivity extends Activity {
                 new android.graphics.Rect(0,0,diagnostics.getWidth(),diagnostics.getHeight())));
         });
         addTool(diagnostics, "物品与环境", "tools", () -> openConsole("desk?tab=objects"));
-        addTool(diagnostics, "自主记录", "records", () -> openConsole("proactive"));
+        addTool(diagnostics, "记忆核验", "records", () -> openConsole("packets"));
         addTool(diagnostics, "回忆盲测", "settings", () -> openConsole("packets?tab=blind"));
         addTool(diagnostics, "现场画面", "photo", () -> openConsole("image-gen"));
     }
@@ -3845,9 +3872,14 @@ public final class CompanionActivity extends Activity {
             addShortcut(more, "兴趣与进展", () -> openConsole("life?section=interests"));
             addShortcut(more, "物品与环境", () -> openConsole("desk?tab=objects"));
             LinearLayout checks = momentRow(body, 4);
+            addShortcut(checks, "认识与记忆", () -> openConsole("cognition"));
             addShortcut(checks, "相处印象", () -> openConsole("state"));
             addShortcut(checks, "对话与用量", () -> openConsole("conversation"));
-            checks.setPadding(0, 0, 0, dp(12));
+            LinearLayout companion = momentRow(body, 4);
+            addShortcut(companion, "一起看与玩", () -> openConsole("watch"));
+            addShortcut(companion, "记忆核验", () -> openConsole("packets"));
+            addShortcut(companion, "自主记录", () -> openConsole("proactive"));
+            companion.setPadding(0, 0, 0, dp(12));
         } else {
             scheduleLine(body, "离线显示上次同步内容，连接后可查看云端印象、兴趣与用量。", false);
         }

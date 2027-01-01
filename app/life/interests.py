@@ -40,7 +40,7 @@ def _matches(title, text):
     return bool(key and (key in _key(text) or len(_terms(key) & _terms(text)) >= 3))
 
 
-def snapshot(stack):
+def snapshot(stack, *, include_overridden=False):
     from app.life import interest_views
 
     rows = stack.db.query(
@@ -94,6 +94,13 @@ def snapshot(stack):
                 group["view_source"] = lesson["source"]
     if groups:
         _annotate_sources(stack, groups.values())
+        if not include_overridden:
+            from app.memory.cognition import overrides
+            hidden = overrides(stack)
+            for goal in groups.values():
+                if "view:" + str(goal["revision"]) in hidden:
+                    goal.pop("view", None)
+                    goal.pop("view_source", None)
     return sorted(groups.values(), key=lambda g: g["revision"], reverse=True)
 
 

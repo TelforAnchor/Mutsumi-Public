@@ -24,6 +24,9 @@ def choice(text):
         return ""
     if _DRINK_CHOICE.search(text):
         return "饮品"
+    if re.fullmatch(r"(?:今晚|晚上|晚[餐饭])吃(?:点|些)?(?:什么|啥)[好呢啊呀？?。]*", text) or re.search(
+            r"(?:帮我|给我|我们|咱们).{0,4}(?:推荐|挑|选|点).{0,5}(?:菜|外卖|晚餐|午餐|早餐|吃的)", text):
+        return "用餐"
     if _MEAL_CHOICE.search(text) and re.search("我|咱们|一起|点菜|做什么", text):
         return "用餐"
     return ""
@@ -82,16 +85,17 @@ def _grounded(item, profile, subject):
                 continue
             if subject == "饮品" and not _DRINK.search(line):
                 continue
-            if subject == "用餐" and _DRINK.search(line):
+            if subject == "用餐" and (_DRINK.search(line) or not _MEAL.search(item.slot_key + line)):
                 continue
             return replace(item, text="他" + line[1:])
 
 
-def select(stack, subject, now):
-    """Take one unambiguous preference. Do not infer a reason or replay a meal."""
+def choices(stack, subject, now, *, cue=""):
+    """Keep independent choices, never choose sides on the same disputed object."""
     if not subject or not hasattr(getattr(stack, "profile", None), "evidence_for"):
-        return
+        return []
     matches = {}
+    signs = {}
     for item in candidates(stack.profile):
         if not applicable(item, now) or item.category == "relationship" or _EXAMPLE.search(item.text):
             continue
@@ -106,7 +110,27 @@ def select(stack, subject, now):
         if not (item.pinned or item.confirmed_reason == "explicit_user_statement"):
             continue
         if matched := _grounded(item, stack.profile, subject):
-            matches.setdefault(matched.text, matched)
-    if len(matches) == 1:
-        return next(iter(matches.values()))
+            parsed = _PREF.fullmatch(matched.text)
+            name = parsed["what"] if parsed else matched.text
+            negative = bool(parsed and parsed["neg"])
+            signs.setdefault(name, set()).add(negative)
+            matches.setdefault((name, negative), matched)
+    safe = [(name, neg, row) for (name, neg), row in matches.items() if len(signs[name]) == 1]
+    safe.sort(key=lambda entry: (entry[0] in cue, entry[1], entry[2].pinned, entry[2].last_seen), reverse=True)
+    return [entry[2] for entry in safe]
 
+
+def select(stack, subject, now):
+    items = choices(stack, subject, now)
+    return items[0] if len(items) == 1 else None
+
+
+def named_choice(text):
+    if len(text) > 60 or _NOT_CHOICE.search(text) or re.search(
+            r"比如|如果|假设|举例|记得|后来|我(?:现在|其实|喜欢|爱|讨厌)|从什么时候|不再|为什么|怎么做|做法|价格", text):
+        return ""
+    if re.search(r"喝|饮[品料]", text):
+        return "饮品"
+    if re.search(r"吃|做道|做个|点个|来份|点份|要不要点|晚[餐饭]|午[餐饭]|早餐|推荐", text):
+        return "用餐"
+    return ""

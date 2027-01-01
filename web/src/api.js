@@ -75,6 +75,13 @@ async function request(path, { method = 'GET', body, query, blob = false, signal
 const q = (params) => ({ query: params })
 
 export const api = {
+  cognition: {
+    read: () => request('/api/memory/cognition'),
+    write: body => request('/api/memory/cognition', { method:'POST', body }),
+    evidence: key => request('/api/memory/cognition/evidence', q({ key })),
+    history: before => request('/api/memory/cognition/history', q({ before })),
+    preview: text => request('/api/memory/cognition/preview', { method:'POST', body:{ text } }),
+  },
   requirements: {
     read: () => request('/api/system/audit'),
     save: body => request('/api/system/audit', { method: 'PUT', body }),

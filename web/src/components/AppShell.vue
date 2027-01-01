@@ -17,6 +17,7 @@ import ConfigView from '../views/ConfigView.vue'
 import NapCatView from '../views/NapCatView.vue'
 import StickerView from '../views/StickerView.vue'
 import PinnedView from '../views/PinnedView.vue'
+import CognitionView from '../views/CognitionView.vue'
 import FactsView from '../views/FactsView.vue'
 import ProfileView from '../views/ProfileView.vue'
 import ConversationView from '../views/ConversationView.vue'
@@ -44,6 +45,7 @@ const props = defineProps({ dark: Boolean, entryView: { type: String, default: '
 defineEmits(['toggle-theme'])
 
 const VIEWS = {
+  cognition: { label: '认识与记忆', comp: CognitionView },
   media: { label: '音乐与视频', comp: JournalView },
   reading: { label: '阅读与实践', comp: JournalView },
   'image-gen': { label: '生图工坊', comp: ImageGenView },
@@ -85,10 +87,10 @@ const modes = [
   { key: 'ops', label: '开发者运维' },
 ]
 const ops = computed(() => store.workspaceMode === 'ops')
-const memoryPages = ['packets', 'pinned', 'episode_library', 'facts', 'profile', 'nouns', 'recall']
+const memoryPages = ['cognition', 'packets', 'pinned', 'episode_library', 'facts', 'profile', 'nouns', 'recall']
 const systemPages = ['config', 'models', 'qq', 'monitor', 'audit', 'logs', 'backups', 'setup']
 const clusters = [
-  { label: '记忆中心', items: memoryPages },
+  { label: '认识与记忆', items: memoryPages },
   { label: '日程与生活', items: ['life', 'life_templates', 'plans', 'main-arcs'] },
   { label: '人设与习惯', items: ['adaptation', 'persona'] },
   { label: '影音与阅读', items: ['media', 'reading'] },
@@ -98,14 +100,15 @@ const clusters = [
 const tabLabels = { backups: '备份迁移', setup: '初始化', logs: '透视日志' }
 const companionLabels = { dashboard: '首页总览', life: '日程与生活', packets: '私人记忆', media: '影音与阅读', desktop: '桌宠与表达', adaptation: '人设与习惯' }
 const dailyGroups = [
-  { key: 'now', label: '此时此刻', items: ['dashboard', 'watch', 'conversation', 'state'] },
-  { key: 'story', label: '生活与关系', items: ['life', 'desk', 'proactive', 'adaptation', 'moments'] },
-  { key: 'create', label: '记忆与表达', items: ['packets', 'media', 'desktop', 'image-gen'] },
+  { key: 'now', label: '此刻与相处', items: ['dashboard', 'conversation', 'watch', 'moments'] },
+  { key: 'story', label: '她的生活', items: ['life', 'desk', 'proactive', 'state', 'adaptation'] },
+  { key: 'create', label: '认识与回忆', items: ['cognition', 'packets', 'profile', 'facts'] },
+  { key: 'expression', label: '感知与表达', items: ['media', 'desktop', 'stickers', 'image-gen'] },
 ]
 const GROUPS = [
   { key: 'overview', label: '工作台', items: ['dashboard', 'state', 'conversation'] },
   { key: 'life', label: '日常与互动', items: ['moments', 'life', 'life_templates', 'main-arcs', 'plans', 'desk', 'proactive', 'adaptation', 'persona'] },
-  { key: 'memory', label: '私人记忆', items: memoryPages },
+  { key: 'memory', label: '认知与记忆', items: memoryPages },
   { key: 'senses', label: '感知与表达', items: ['watch', 'media', 'reading', 'image-gen', 'desktop', 'voice', 'stickers'] },
   { key: 'system', label: '系统与运维', items: systemPages },
 ]
@@ -122,7 +125,7 @@ const initial = valid.includes(initialKey) ? initialKey : props.entryView
 const current = ref(initial)
 const cluster = computed(() => clusters.find(item => item.items.includes(current.value)))
 const opsOnly = computed(() => systemPages.includes(current.value))
-const activeLink = computed(() => ops.value ? current.value : cluster.value?.items[0] ?? current.value)
+const activeLink = computed(() => ops.value || dailyGroups.some(g => g.items.includes(current.value)) ? current.value : cluster.value?.items[0] ?? current.value)
 const activeGroup = computed(() => groups.value.find(group => group.items.includes(activeLink.value)))
 const expandedKeys = ref(new Set([...dailyGroups, ...GROUPS].map(group => group.key)))
 function switchMode(mode) {
@@ -157,7 +160,7 @@ const catalog = ref([])
 const searchBusy = ref(false)
 const searchError = ref('')
 const selectedResult = ref(0)
-const aliases = { stickers: '我的表情 私人图库 收藏 贴纸', moments: '睡眠 待看 空间 评论 分享', config: '北京时间 UTC+8 生活时区 ASR 转写 热词', life: '个人兴趣 进展 长期兴趣', desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', audit: '核对台 需求验收 自查程序 审计 回填 复测', proactive: '主动联系 近况与关心 心情 低落 私下回想 解除等待 安静' }
+const aliases = { cognition: '概念库 印象库 偏好 观点 认知 证据 认识 RAG 纠正 撤销', stickers: '我的表情 私人图库 收藏 贴纸', moments: '睡眠 待看 空间 评论 分享', config: '北京时间 UTC+8 生活时区 ASR 转写 热词', life: '个人兴趣 进展 长期兴趣', desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', audit: '核对台 需求验收 自查程序 审计 回填 复测', proactive: '主动联系 近况与关心 心情 低落 私下回想 解除等待 安静' }
 const results = computed(() => {
   const q = searchText.value.trim().toLowerCase()
   const pages = GROUPS.flatMap(group => group.items

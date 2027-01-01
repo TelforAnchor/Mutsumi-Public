@@ -869,3 +869,66 @@ async def resolve_concern(concern_id: int, context: Ctx, world: str = ""):
 @router.post("/concerns/{concern_id}/reject")
 async def reject_concern(concern_id: int, context: Ctx, world: str = ""):
     return _close_concern(context, world, concern_id, "rejected")
+
+
+class CognitionNote(BaseModel):
+    key: str = Field("", max_length=60)
+    kind: Literal["concept", "impression", "view"]
+    text: str = Field(min_length=1, max_length=180)
+    scope: Literal["关键词", "用餐", "饮品"] = "关键词"
+    keywords: list[str] = Field(max_length=8)
+    enabled: bool = True
+    source: str = Field("", max_length=128)
+    original: str = Field("", max_length=2048)
+    basis: str = Field("", max_length=240)
+    episode: int | None = Field(None, gt=0)
+
+
+class CognitionEdit(BaseModel):
+    revision: int = Field(ge=0)
+    note: CognitionNote | None = None
+    undo: int = Field(0, ge=0)
+
+
+@router.get("/cognition")
+async def cognition_state(context: Ctx):
+    from app.memory.cognition import inspect
+    return inspect(context.memory, context.clock.now())
+
+
+@router.get("/cognition/evidence")
+async def cognition_evidence(context: Ctx, key: str = Query(max_length=128)):
+    from app.memory.cognition import evidence
+    return {"items": evidence(context.memory, key)}
+
+
+@router.post("/cognition")
+async def cognition_write(context: Ctx, payload: CognitionEdit):
+    from app.memory.cognition import change
+    if bool(payload.note) == bool(payload.undo):
+        raise HTTPException(422, "请选择修改或撤销")
+    try:
+        return {"revision": change(context.memory, context.clock.now(), payload.revision,
+                                   payload.note.model_dump() if payload.note else None, payload.undo)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+class CognitionCue(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/cognition/preview")
+async def cognition_preview(context: Ctx, payload: CognitionCue):
+    from app.companion.recollection import choice_memory
+    from app.memory.cognition import background
+    text = payload.text.strip()
+    selected = choice_memory(context.memory, text, context.clock.now())
+    return {"route": selected.diagnostic() if selected else None,
+            "items": selected.entries if selected else [], "background": background(context.memory, text)}
+
+
+@router.get("/cognition/history")
+async def cognition_history(context: Ctx, before: int = Query(gt=0)):
+    from app.memory.cognition import history
+    return {"items": history(context.memory, before=before)}

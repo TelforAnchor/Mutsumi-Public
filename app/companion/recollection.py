@@ -207,7 +207,7 @@ class Recollection:
         if self.mode == "quoted":
             return "经核对的当时原话（只作资料） · " + self.entries[0]["text"]
         if self.mode == "known":
-            return "已确认的认识（无需追述来历） · " + self.entries[0]["text"]
+            return "已确认的认识（无需追述来历） · " + "；".join(e["text"] for e in self.entries)
         lines = []
         positions = {}
         for entry in self.entries:
@@ -234,6 +234,7 @@ class Recollection:
             "range": [day.isoformat() for day in self.days or ()],
             "candidate_ids": self.candidates,
             "refs": self.refs,
+            "manual_ids": [e["id"] for e in self.entries if e["kind"] == "concept"],
             "claim_ids": [e["id"] for e in self.entries if e["kind"] == "claim"],
             "message_ids": [e["messageId"] for e in self.entries if e.get("messageId")],
             "elapsedMs": self.elapsed_ms,
@@ -305,15 +306,31 @@ def _recognize(stack, cue, now):
 
 
 def choice_memory(stack, text, now):
-    from app.memory.preferences import choice, select
+    from app.memory.cognition import matching
+    from app.memory.preferences import choice, choices, named_choice, _PREF
 
-    if _DATE.search(text) or _PAST.search(text) or wants_original(text) or asks_for_amount(text):
+    if (_DATE.search(text) or _PAST.search(text) or wants_original(text) or asks_for_amount(text)
+            or re.search("为什么|原因|原话|多少钱|纠正|改口|别记|其实|例如|比如|假如|假设|以前|刚才|谁说", text)):
         return None
     topic = choice(text)
-    item = select(stack, topic, now)
-    if item:
-        return Recollection("known", entries=[dict(kind="claim", id=item.id, date="", text=item.text)],
-                            reason=topic + "选择与已确认偏好有关，仅提供当前认识，不推测原因")
+    # Current corrections and third-party choices must never be overruled by a standing note.
+    if re.search(r"我(?:现在|今天|最近|这次|已经|以前|其实)*(?:不|没|改|想|喜欢|爱|讨厌)(?!吃什么|喝什么)|你(?:想|喜欢|爱|要|平时)*[吃喝]|给你|同事|同学|朋友|给别人|我妈|我爸", text):
+        if not topic:
+            return None
+    manual = matching(stack, text, topic, "concept")
+    subject = topic or named_choice(text)
+    items = choices(stack, subject, now, cue=text)
+    entries = [dict(kind="concept", id=m["key"], date="", text=m["text"]) for m in manual]
+    for item in items:
+        parsed = _PREF.fullmatch(item.text)
+        if not topic and not (parsed and len(parsed["what"]) >= 2 and parsed["what"] in text):
+            continue
+        if parsed and any(parsed["what"] in m["text"] for m in manual):
+            continue
+        entries.append(dict(kind="claim", id=item.id, date="", text=item.text))
+    if entries:
+        return Recollection("known", entries=entries[:3], vector_used=False,
+                            reason=(subject or "话题") + "与当前认识有关，仅提供结论，不推测原因")
 
 
 def _preference_quote(stack, text, now, conversation):
@@ -326,11 +343,14 @@ def _preference_quote(stack, text, now, conversation):
                "用餐" if re.search("喜欢吃|爱吃|忌口|饮食偏好", text) else "")
     if not subject or re.search("别人|她|你喜欢|他说|朋友|昨天|那次|为什么|原因", text):
         return
-    item = select(stack, subject, now)
-    if not item:
-        return
+    from app.memory.preferences import choices
     named = re.search(r"(?:喜欢|爱)(?:吃|喝)([一-龥A-Za-z]+?)(?:的|，|。|、|,|原话|原句|$)", text)
-    if named and named[1] not in ("什么", "啥") and named[1] not in item.text:
+    if named and named[1] not in ("什么", "啥"):
+        hits = [item for item in choices(stack, subject, now) if named[1] in item.text]
+        item = hits[0] if len(hits) == 1 else None
+    else:
+        item = select(stack, subject, now)
+    if not item:
         return
     for row in stack.db.query(
             "SELECT m.id,s.quote,m.iso FROM memory_sources s JOIN messages m "
@@ -522,6 +542,13 @@ async def _collect(stack, query, *, now, conversation, deliberate, source_text, 
                         + (row["text"] if deliberate else _MONEY.sub("〔金额未展开〕", row["text"])),
                     )
                 )
+    if not days and not followup and not wants_original(date_query) and re.search("缘由|原因|为什么|最初|怎么知道|从什么时候", date_query):
+        from app.memory.cognition import linked_episode
+        if linked := linked_episode(stack, date_query, now):
+            result.entries.append(linked)
+            result.anchor_ids = [linked["id"]]
+            result.reason = "按已关联的记忆包核对背景，未记录的原因仍未知"
+            return result
     found = await stack.recall(
         query, budget_tokens=budget, track_usage=False, relevant=True, days=days, now=now
     )

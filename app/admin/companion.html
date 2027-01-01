@@ -436,6 +436,12 @@ button.primary:hover:not(:disabled) {
 .outgoing-row span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .outgoing-row button { flex-shrink:0; padding:4px 8px; }
 .outgoing-row [hidden] {display:none;}
+#hereNow { border:0; background:var(--surface-soft); color:var(--ink-soft); padding:5px 12px; font-size:13px; min-height:38px; white-space:nowrap; }
+.companion-stage[data-scene="together"] #hereNow { background:var(--tint); color:var(--accent); }
+.companion-stage[data-scene="together"] #chatComposer { box-shadow:inset 0 2px var(--line-strong); }
+#encounter { border-inline-start:3px solid var(--accent); }
+@media(max-width:560px){ #hereNow { font-size:12px; padding:4px 7px; min-height:44px; } .stage-title-wrap { min-width:0; gap:6px; } #stageHeading { font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } }
+@media(max-width:400px){ #stageHeading { max-width:4em; } }
 </style>
 <style>
 #conversation {
@@ -1272,15 +1278,20 @@ input[type="checkbox"] {
       <div class="rail-section-label">相处与空间</div>
       <div class="scene-switch">
         <button id="all" aria-pressed="true" title="全部消息，自动判断场景">对话</button>
-        <button id="remote" aria-pressed="false" title="只看线上消息">线上</button>
-        <button id="together" aria-pressed="false" title="只看当面消息">面对面</button>
+        <button id="remote" aria-pressed="false" title="查看并发送线上消息">线上</button>
+        <button id="together" aria-pressed="false" title="查看并发送面对面内容">面对面</button>
         <button id="momentsTab" type="button" aria-pressed="false" aria-controls="momentsPane">空间<span id="momentsUnread" class="moments-dot" hidden></span></button>
       </div>
-      <div class="rail-section-label">日常与工具</div>
+      <div class="rail-section-label">她的生活</div>
       <div class="controls">
-        <button id="life">日程</button>
+        <button id="life">今日生活</button>
+        <button id="watchNow">一起看与玩</button>
+        <button id="readingNow">一起阅读</button>
+        <button id="interestNow">兴趣与进展</button>
         <button id="daybook">事务与提醒</button>
+        <button id="cognition">认识与记忆</button>
         <button id="memoryReview">记忆核验</button>
+        <button id="sharedAlbum">共同相册</button>
         <button id="tools">设备与渠道</button>
       </div>
     </nav>
@@ -1294,6 +1305,7 @@ input[type="checkbox"] {
       <div class="stage-title-wrap">
         <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="展开导航" aria-expanded="false">☰</button>
         <h2 id="stageHeading">对话</h2>
+        <button id="hereNow" type="button" aria-label="打开今日生活">同步中</button>
       </div>
       <div class="stage-header-actions">
         <button id="searchToggle" type="button" aria-controls="searchBar" aria-expanded="false">搜索</button>
@@ -1572,10 +1584,21 @@ let activeView = "all", filterMode = "all";
 let livePresence = "", latestScene = "", stagePinned = false;
 const inputScene = () => filterMode === "all" ? "auto" : filterMode;
 const showStage = () => stagePinned || (livePresence || latestScene) === "together";
+function showDestination() {
+  const face = scene === "together";
+  const target = el("hereNow");
+  target.textContent = (filterMode === "all" ? "自动 · " : "发往 · ") + (face ? "面对面" : "线上");
+  target.hidden = activeView === "moments";
+  target.setAttribute("aria-label", target.textContent + "，查看今日生活");
+  el("draft").placeholder = face ? "对她说点什么，或插入动作…" : "发消息，或粘贴图片…";
+  el("send").setAttribute("aria-label", face ? "发送到面对面" : "发送到线上");
+  document.querySelector(".companion-stage").dataset.scene = face ? "together" : "remote";
+}
 function syncPresence(presence) {
   const wasShown = showStage();
   livePresence = presence;
   scene = filterMode === "all" ? (livePresence || latestScene || "remote") : filterMode;
+  showDestination();
   el("encounter").hidden = scene !== "together";
   if (showStage() !== wasShown) void mountStage();
 }
@@ -2601,7 +2624,8 @@ async function refresh() {
     }
     if (data.cursor !== undefined) cursor = data.cursor;
     if (!primed && !livePresence && latestScene) {
-      scene = filterMode === "all" ? latestScene : filterMode;
+      scene = filterMode === "all" ? (livePresence || latestScene) : filterMode;
+      showDestination();
       if (showStage()) void mountStage();
     }
     const changed = fragment.hasChildNodes();
@@ -2673,6 +2697,8 @@ function renderLife({current, day_theme, timeline, phases = []}) {
   el("lifeSummary").title = [current?.co_location, current?.scene_note].filter(Boolean).join(" · ");
   const summary = [presence === "together" ? "同处" : presence === "remote" ? "隔屏" : "",
     place, lifeAvailability[current?.availability], current?.activity].filter(Boolean).join(" · ");
+  el("hereNow").title = summary || "今日生活";
+  el("hereNow").setAttribute("aria-label", el("hereNow").textContent + "，查看今日生活");
   el("lifeSummary").textContent = summary;
   el("lifeSummary").hidden = !summary;
   el("lifeCurrent").textContent = [summary, current?.co_location && "同处绑定 · " + current.co_location,
@@ -2839,6 +2865,7 @@ window.addEventListener("message", event => {
 function selectView(view, {refreshOnSelect = true} = {}) {
   if (view === activeView) return;
   activeView = view;
+  showDestination();
   const inMoments = view === "moments";
   for (const [name, id] of [["all", "all"], ["remote", "remote"], ["together", "together"], ["moments", "momentsTab"]]) {
     el(id).setAttribute("aria-pressed", String(name === view));
@@ -3894,6 +3921,11 @@ if (["remote", "together"].includes(recoveredInput?.scene)) selectView(recovered
 resume();
 setInterval(refresh, 1000);
 setInterval(refreshStatus, 4000);
+action("hereNow", () => el("life").click());
+action("readingNow", () => el("readings").click());
+for (const [id, url] of [["watchNow","watch"],["interestNow","life?section=interests"],["cognition","cognition"],["sharedAlbum","desk?tab=album"]]) {
+  action(id, () => window.open("/#" + url, "_blank", "noopener"));
+}
 document.getElementById('memoryReview').onclick = () => window.open('/#packets', '_blank', 'noopener');
 for (const [id, page] of Object.entries({daybook:'desk?tab=tasks', paceDesk:'desk?tab=today', objectDesk:'desk?tab=objects', careDesk:'proactive', albumDesk:'desk?tab=album', interestDesk:'life?section=interests', impressionDesk:'state', contextDesk:'conversation', watchDesk:'watch'})) {
   el(id).onclick = () => window.open('/#' + page, '_blank', 'noopener');

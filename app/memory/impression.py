@@ -163,10 +163,13 @@ def _live_sources(stack, conv, items, now, *, exclude_covered=False):
     return valid
 
 
-def _raw_items(stack, now):
+def _raw_items(stack, now, *, include_overridden=False):
+    from app.memory.cognition import overrides, source_key
+    suppressed = set() if include_overridden else overrides(stack)
     data = json.loads(stack.db.get_meta("portrait:" + stack.world_id) or "{}")
     return [i for i in data.get("observations", []) if isinstance(i, dict) and type(i.get("message_id")) is int
-            and isinstance(i.get("quote"), str) and isinstance(i.get("text"), str) and _fresh(i.get("at"), now, 336)]
+            and isinstance(i.get("quote"), str) and isinstance(i.get("text"), str) and _fresh(i.get("at"), now, 336)
+            and source_key(i) not in suppressed]
 
 
 def tone_hint(stack, now, conversation, topic):
@@ -251,7 +254,11 @@ def context(stack, topic, *, direct=False, conversation=""):
         if asked or score:
             options.append((score, item["at"], "感受", item, [item]))
     if not asked or not options:
+        from app.memory.cognition import overrides, summary_key
+        hidden = overrides(stack)
         for item in LongtermSummary(stack).state()["items"]:
+            if summary_key(item) in hidden:
+                continue
             proof = [e for e in item["evidence"] if item["scope"] != "recent" or _fresh(e.get("at"), now, 48)]
             if not proof:
                 continue
