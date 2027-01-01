@@ -103,3 +103,34 @@ def test_version_clue_without_transferring_details(db, title):
 @pytest.mark.parametrize("label", ["第一乐章 Live", "Delivery", "Discover", "Part 2 Live", "第三幕 现场"])
 def test_keep_movement_or_non_version_word(label):
     assert work_title(f"蓝色 ({label})") != work_title("蓝色")
+
+
+async def test_only_change_location_without_renewing_lock(rig):
+    from fastapi import HTTPException
+    from app.admin.life_api import CompanionEdit, companion_scene
+
+    ctx = SimpleNamespace(memory=rig.stack, clock=rig.clock)
+    now = rig.time.now = at(7, 19, 0)
+    def edit_place(place, policy):
+        return CompanionEdit(scene="together", location=place, policy=policy, minutes=40,
+                             revision=state.snapshot(rig.stack)["revision"])
+    await companion_scene(ctx, edit_place("书店", "locked"))
+    rig.time.now += timedelta(minutes=16, seconds=51)
+    change = edit_place("家中", "keep")
+    saved = await companion_scene(ctx, change)
+    override = saved["web_override"]
+    assert override["until"] == (now + timedelta(minutes=40)).isoformat()
+    assert override["locked"] and override["co_location"] == "家中"
+    with pytest.raises(HTTPException) as stale:
+        await companion_scene(ctx, change)
+    assert stale.value.status_code == 409
+    expired = edit_place("旧地", "keep")
+    rig.time.now = now + timedelta(minutes=40)
+    with pytest.raises(HTTPException) as end:
+        await companion_scene(ctx, expired)
+    assert end.value.status_code == 409
+    assert not rig.stack.role_snapshot().scene.get("locked")
+    await companion_scene(ctx, edit_place("室内", "permanent"))
+    assert state.snapshot(rig.stack)["web_override"]["permanent"]
+    with pytest.raises(HTTPException):
+        await companion_scene(ctx, edit_place("门外", "keep"))

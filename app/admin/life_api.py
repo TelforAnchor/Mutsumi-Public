@@ -56,7 +56,7 @@ class CompanionEdit(BaseModel):
     location: str = Field(default="", max_length=120)
     revision: int = Field(ge=0)
     minutes: int = Field(default=120, ge=5, le=1440)
-    policy: Literal["instant", "locked", "permanent", "legacy"] = "legacy"
+    policy: Literal["instant", "locked", "permanent", "keep", "legacy"] = "legacy"
     shared_home: bool | None = None
 
 
@@ -90,7 +90,14 @@ async def companion_scene(context: Ctx, payload: CompanionEdit, world: str = Que
                              binding=_binding(place, role, now, source="correction",
                                               conversation=owner.key if owner else "", quote="即时修正"))
             return update(stack, {**patch,**home}, source="correction", now=now, expected_revision=payload.revision)
-        if payload.policy in ("locked","permanent"):
+        if payload.policy == "keep":
+            from app.companion.state import _time, snapshot
+            previous = snapshot(stack).get("web_override") or {}
+            deadline = _time(previous.get("until"), now)
+            if not previous.get("locked") or previous.get("permanent") or not deadline or deadline <= now:
+                raise ValueError("原限时锁定已失效，请刷新后重新选择。")
+            override["until"] = previous["until"]
+        if payload.policy in ("locked", "permanent", "keep"):
             if payload.policy == "permanent":
                 override.update(permanent=True,until="")
             place = payload.location.strip() or stack.role_snapshot(now).character.location
