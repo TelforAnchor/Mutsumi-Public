@@ -214,6 +214,7 @@ class AppContext:
         self._started = True
         self._stopping = False
         self.moments.bind_loop()
+        self.moments.start_reactions()
         self.visuals.scenes.recover()
         Inbox(self.memory.db).interrupt_unfinished()
         self.memory.db.execute("UPDATE companion_runs SET status='interrupted' WHERE status='running'")

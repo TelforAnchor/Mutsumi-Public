@@ -215,8 +215,8 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
         description="安排小睦发动态、配图和回复的节奏。",
         fields=(
             ConfigField("moments_enabled", "启用空间动态", type="bool"),
-            ConfigField("moments_caption_review", "多句动态发布前校对", type="bool",
-                        hint="对她的多句正文额外调用一次模型，按原素材删去无关或缺乏依据的句子。"),
+            ConfigField("moments_caption_review", "校对多句动态与评论问答", type="bool",
+                        hint="多句正文和疑问评论的回复各额外核对一次。删去无依据的正文，不能确认的回答不发布。"),
             ConfigField("moments_caption_style", "动态正文措辞偏好", hint="仅影响小睦的新动态，留空使用默认文风。最多 240 字。"),
             ConfigField("moments_daily_max", "每日发动态上限", type="number", minimum=0, maximum=8),
             ConfigField("moments_cooldown_hours", "动态发布软冷却下限（小时，0=无下限）", type="number",
@@ -488,9 +488,11 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
                         hint="0 关闭文件上传，不影响链接。附件交给 Omni 分析，使用模型额度，原件按 15 天保留。"),
             ConfigField("companion_voice_enabled", "伴侣 · 语音转文字", type="bool", hint="控制伴侣语音输入。全云转写时也控制 QQ 语音识别。电脑热键另有自动发送开关。"),
             ConfigField("voice_cloud_only", "语音输入 · 全部云端转写", type="bool",
-                        hint="按键、网页、电脑、手机和已启用的 QQ 语音统一交百炼标准接口，按量计费。覆盖游戏及离线设置，失败不改用电脑。本开关不控制语音合成。"),
+                        hint="按键、网页、电脑、手机和已启用的 QQ 语音统一使用所选云端模型。覆盖游戏及离线设置，失败不改用电脑。本开关不控制语音合成。"),
             ConfigField("voice_cloud_model", "语音输入 · 云端转写模型",
-                        hint="使用非实时、支持音频输入和文本输出的 Omni 模型。使用百炼标准 API，不消耗 Token Plan。"),
+                        hint="填写 qwen-audio-3.0-asr-flash 使用 Token Plan，填 qwen3.8-omni-flash 使用标准按量接口。音乐与视频另行设置。"),
+            ConfigField("voice_asr_fallback", "专用 ASR 故障时回退 Omni", type="bool",
+                        hint="专用 ASR 接口失败或超过 10 秒时，把同一段语音交给标准 qwen3.8-omni-flash，可能另行计费。空白识别结果不会重发。"),
             ConfigField("voice_hint_terms", "语音输入 · 转写词表（实验）",
                         hint="留空停用。只填愿意随语音发给云模型的专名或读音，逗号分隔，最多 16 个，每个 24 字内。纠错后可在这里手动增删。"),
             ConfigField("voice_hint_watch", "语音输入 · 附带当前陪伴标题（实验）", type="bool",
@@ -893,7 +895,7 @@ CONFIG_SECTIONS: tuple[ConfigSection, ...] = (
         title="服务与安全",
         description="这几项改完必须重启进程才生效。",
         fields=(
-            ConfigField("timezone", "生活与日程时区", restart=True, hint="IANA 时区，例如 Asia/Shanghai。"),
+            ConfigField("timezone", "生活与日程时区", restart=True, hint="IANA 时区，例如日本 Asia/Tokyo、中国 Asia/Shanghai。调整后重启生效。"),
             ConfigField("admin_host", "监听地址", restart=True, hint="只在本机用就保持 127.0.0.1。"),
             ConfigField("admin_port", "监听端口", type="number", restart=True, minimum=1, maximum=65535),
             ConfigField("admin_token", "后台访问密码", type="password", secret=True, restart=True,
@@ -1235,6 +1237,7 @@ class Settings(BaseSettings):
     voice_cloud_only: bool = False
     voice_hint_terms: str = ""
     voice_hint_watch: bool = False
+    voice_asr_fallback: bool = False
     voice_cloud_model: str = "qwen3.8-omni-flash"
     companion_voice_cloud_fallback: bool = True
     omni_share_model: str = "qwen3.8-omni-flash"

@@ -105,7 +105,7 @@ const voiceState = computed(() => {
   const v = live.value?.voice
   if (!v?.enabled) return '语音输入已关闭'
   if (v.busy) return '正在识别'
-  if (v.route === 'cloud') return v.ready ? '云端转写 · 按量计费' : '缺少百炼标准接口或密钥'
+  if (v.route === 'cloud') return v.ready ? '云端转写' : '缺少转写接口或密钥'
   if (v.route === 'pause') return '独立游戏模式已暂停语音输入'
   if (v.ready) return '电脑识别就绪'
   return !v.online && v.fallback && v.route !== 'local' ? '离线转云端 · 可能计费' : '电脑识别未就绪'
@@ -375,7 +375,7 @@ onUnmounted(() => {
           </label>
           <a href="#config?field=voice_cloud_model">{{ live.voice.model }} · 转写模型设置</a>
           <small class="muted">{{ live.voice.cloudOnly
-            ? '热键、网页、电脑、手机和已启用的 QQ 语音均使用百炼标准接口。按量计费，不使用 Token Plan。失败时不会启动电脑识别。'
+            ? '热键、网页、电脑、手机和已启用的 QQ 语音使用同一云端模型。专用 ASR 使用 Token Plan，Omni 按量计费。失败时不会启动电脑识别。'
             : '电脑优先。一起玩游戏时直接使用云端，独立游戏模式和离线时遵循各自设置。' }}</small>
         </div>
         <div class="talk">

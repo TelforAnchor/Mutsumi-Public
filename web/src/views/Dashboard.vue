@@ -584,7 +584,7 @@ async function openConsole() {
             <n-text depth="3">一起玩游戏时暂停语音回复。一起看视频时预热已开启的合成服务。</n-text>
             <div v-if="resources.voiceInput?.cloudOnly" class="kv-line">
               <a href="#watch">全部云端转写 · 更改</a>
-              <span>{{ resources.voiceInput.model }} · 标准接口按量计费</span>
+              <span>{{ resources.voiceInput.model }} · {{ resources.voiceInput.model === 'qwen-audio-3.0-asr-flash' ? 'Token Plan' : '标准接口按量计费' }}</span>
             </div>
             <div v-else-if="resources.voiceInput" class="kv-line">
               独立游戏模式语音
@@ -601,7 +601,7 @@ async function openConsole() {
               <a href="#config?field=companion_voice_enabled">伴侣语音输入 <NavIcon name="arrow-right" :size="16" /></a>
               {{ !resources.voiceInput.enabled ? '已关闭' : resources.voiceInput.busy ? '转写中' :
               resources.voiceInput.route === 'pause' ? '游戏中暂停' :
-              resources.voiceInput.route === 'cloud' ? (resources.voiceInput.ready ? '云端转写' : '缺少百炼标准接口') :
+              resources.voiceInput.route === 'cloud' ? (resources.voiceInput.ready ? '云端转写' : '缺少转写接口') :
               resources.voiceInput.ready ? '电脑识别就绪' : resources.voiceInput.online ? '电脑在线，识别未就绪' :
               resources.gameMode ? '等待电脑连接' :
               resources.voiceInput.fallback ? '电脑离线，使用云模型（可能计费）' : '电脑离线，暂停转写' }}

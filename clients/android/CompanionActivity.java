@@ -856,7 +856,7 @@ public final class CompanionActivity extends Activity {
         heading.addView(byline, new LinearLayout.LayoutParams(0, -2, 1));
         addReadingText(byline, momentName(role), 15, cMomentInk(), true, false, 0);
         long createdAt = post.optLong("created_at");
-        String time = formatDayDivider(createdAt) + " " + new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(createdAt * 1000));
+        String time = formatDayDivider(createdAt) + " " + lifeFormat("HH:mm").format(new Date(createdAt * 1000));
         addReadingText(byline, time, 12, cMuted(), false, false, 1);
         addMomentButton(heading, "删除", false, v -> confirmMomentDelete("删除这条动态？", () -> peer.deleteMomentPost(postId)));
 
@@ -1391,6 +1391,7 @@ public final class CompanionActivity extends Activity {
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*","video/*"}), 14));
         addTool(share, "发送文档", "records", () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 13));
+        addTool(share, "我的表情", "photo", this::openStickers);
         addTool(share, "一起阅读", "together", () -> openReadingShelf(-1));
 
         addReadingText(grid, "日常与空间", 12, cMuted(), true, false, 8);
@@ -1541,6 +1542,110 @@ public final class CompanionActivity extends Activity {
         bar.setVisibility(View.VISIBLE);
     }
 
+    private static final int PICK_STICKER = 74;
+    private void openStickers() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(8), dp(16), dp(8));
+        addReadingText(panel, "可选睦的表情，新增只在你的设备之间共享。长按自己的表情可以移除。", 13, cMuted(), false, false, 4);
+        EditText query = new EditText(this);
+        query.setHint("搜索表情");
+        query.setSingleLine(true);
+        panel.addView(query);
+        LinearLayout controls = momentRow(panel, 4);
+        LinearLayout pictures = new LinearLayout(this);
+        pictures.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(pictures);
+        AlertDialog dialog = dialogBuilder().setTitle("我的表情").setView(readingScroll(panel))
+            .setNegativeButton("关闭", null).setPositiveButton("添加", (d,w) ->
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_STICKER)).show();
+        class Shelf {
+            int page, version;
+            JSONArray items = new JSONArray();
+            boolean mine;
+            Button mineButton, prev, next;
+            void draw() {
+                int stamp = ++version;
+                String term = query.getText().toString().trim();
+                java.util.List<JSONObject> list = new java.util.ArrayList<>();
+                for (int i=0;i<items.length();i++) {
+                    JSONObject it = items.optJSONObject(i);
+                    if (it != null && (!mine || it.optBoolean("mine")) && it.optString("name").contains(term)) list.add(it);
+                }
+                pictures.removeAllViews();
+                int pages = Math.max(1, (list.size()+11)/12);
+                page = Math.min(pages-1, Math.max(0,page));
+                prev.setEnabled(page>0);
+                next.setEnabled(page+1<pages);
+                mineButton.setText(mine ? "看全部" : "只看我的");
+                addReadingText(pictures, (page+1)+" / "+pages+"  ·  "+list.size()+" 张",12,cMuted(),false,false,4);
+                LinearLayout line = null;
+                for (int i=page*12;i<Math.min(list.size(),page*12+12);i++) {
+                    if (i%4==0) line=momentRow(pictures,4);
+                    JSONObject it=list.get(i);
+                    String path="/my-stickers/"+it.optString("key");
+                    ImageView tile=new ImageView(CompanionActivity.this);
+                    tile.setContentDescription(it.optString("name"));
+                    tile.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    tile.setBackground(interactiveBg(cSoft(),cStroke(),1,10));
+                    line.addView(tile,new LinearLayout.LayoutParams(0,dp(72),1));
+                    tile.setOnClickListener(v -> {
+                        dialog.dismiss();
+                        pictureExecutor.execute(() -> {
+                            try {
+                                byte[] data = peer.request(path,null);
+                                String key=peer.keepPicture(android.util.Base64.encodeToString(data,android.util.Base64.NO_WRAP));
+                                runOnUiThread(() -> stagePhoto(key,""));
+                            } catch(Exception e) { notice("表情读取失败，请重新选择"); }
+                        });
+                    });
+                    if(it.optBoolean("mine")) tile.setOnLongClickListener(v -> {
+                        dialogBuilder().setMessage("从我的表情移除？已发消息不受影响。").setNegativeButton("取消",null)
+                        .setPositiveButton("移除",(d,w) -> pictureExecutor.execute(() -> {
+                            try {
+                                peer.removeSticker(path);
+                                runOnUiThread(() -> {if(dialog.isShowing()){ dialog.dismiss(); openStickers(); }});
+                            } catch(Exception e) { notice("表情移除失败"); }
+                        })).show();
+                        return true;
+                    });
+                    pictureExecutor.execute(() -> {
+                        if (stamp!=version) return;
+                        try {
+                            byte[] b=peer.request(path+"?thumb=1",null);
+                            Bitmap bitmap=BitmapFactory.decodeByteArray(b,0,b.length);
+                            runOnUiThread(() -> { if (stamp==version) tile.setImageBitmap(bitmap); });
+                        } catch(Exception e) { runOnUiThread(() -> tile.setImageResource(android.R.drawable.ic_menu_report_image)); }
+                    });
+                }
+            }
+        }
+        Shelf shelf=new Shelf();
+        dialog.setOnDismissListener(d -> shelf.version++);
+        shelf.mineButton=addMomentButton(controls,"只看我的",false,v -> {shelf.mine=!shelf.mine;shelf.page=0;shelf.draw();});
+        shelf.prev=addMomentButton(controls,"上一页",false,v -> {shelf.page--;shelf.draw();});
+        shelf.next=addMomentButton(controls,"下一页",false,v -> {shelf.page++;shelf.draw();});
+        query.setOnEditorActionListener((v,id,event) -> {shelf.page=0;shelf.draw();return true;});
+        addReadingText(pictures,"正在读取…",14,cMuted(),false,false,8);
+        pictureExecutor.execute(() -> {
+            try {
+                JSONArray items=peer.json("/my-stickers",null).getJSONArray("items");
+                runOnUiThread(() -> { if(dialog.isShowing()){shelf.items=items;shelf.draw();} });
+            } catch (Exception e) { runOnUiThread(() -> {dialog.dismiss();notice("连接到服务后才能使用表情库");}); }
+        });
+    }
+
+    private void uploadSticker(android.net.Uri uri) {
+        pictureExecutor.execute(() -> {
+            try (InputStream input=getContentResolver().openInputStream(uri)) {
+                String data=android.util.Base64.encodeToString(Peer.read(input,8388608),android.util.Base64.NO_WRAP);
+                peer.json("/my-stickers",Peer.obj("data",data));
+                runOnUiThread(this::openStickers);
+            } catch(Exception e) { notice("未能添加，请检查连接和图片格式，最大 8 MiB"); }
+        });
+    }
+
     void stagePhoto(String picture, String original) {
         stagedPicture = picture == null ? "" : picture;
         stagedOriginal = stagedPicture.isEmpty() || original == null ? "" : original;
@@ -1682,33 +1787,42 @@ public final class CompanionActivity extends Activity {
             status.setText(s);
         });
     }
+    private java.util.TimeZone lifeZone() {
+        String zone = peer.pref.getString("lifeZone", "");
+        return zone.isEmpty() ? java.util.TimeZone.getDefault() : java.util.TimeZone.getTimeZone(zone);
+    }
+    private SimpleDateFormat lifeFormat(String pattern) {
+        SimpleDateFormat f = new SimpleDateFormat(pattern, Locale.CHINA);
+        f.setTimeZone(lifeZone());
+        return f;
+    }
     String formatDayKey(long epochSec) {
         if (epochSec <= 0) return "";
-        return new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date(epochSec * 1000L));
+        return lifeFormat("yyyy-MM-dd").format(new Date(epochSec * 1000L));
     }
     String formatDayDivider(long epochSec) {
         if (epochSec <= 0) return "";
-        java.util.Calendar now = java.util.Calendar.getInstance();
-        java.util.Calendar msg = java.util.Calendar.getInstance();
+        java.util.Calendar now = java.util.Calendar.getInstance(lifeZone());
+        java.util.Calendar msg = java.util.Calendar.getInstance(lifeZone());
         msg.setTimeInMillis(epochSec * 1000L);
         if (now.get(java.util.Calendar.YEAR) == msg.get(java.util.Calendar.YEAR)
                 && now.get(java.util.Calendar.DAY_OF_YEAR) == msg.get(java.util.Calendar.DAY_OF_YEAR)) {
             return "今天";
         }
         String pat = now.get(java.util.Calendar.YEAR) == msg.get(java.util.Calendar.YEAR) ? "M月d日" : "yyyy年M月d日";
-        return new SimpleDateFormat(pat, Locale.CHINA).format(msg.getTime());
+        return lifeFormat(pat).format(msg.getTime());
     }
     String formatBubbleTime(long epochSec) {
         if (epochSec <= 0) return "";
-        java.util.Calendar now = java.util.Calendar.getInstance();
-        java.util.Calendar msg = java.util.Calendar.getInstance();
+        java.util.Calendar now = java.util.Calendar.getInstance(lifeZone());
+        java.util.Calendar msg = java.util.Calendar.getInstance(lifeZone());
         msg.setTimeInMillis(epochSec * 1000L);
         if (now.get(java.util.Calendar.YEAR) == msg.get(java.util.Calendar.YEAR)
                 && now.get(java.util.Calendar.DAY_OF_YEAR) == msg.get(java.util.Calendar.DAY_OF_YEAR)) {
-            return new SimpleDateFormat("HH:mm", Locale.CHINA).format(msg.getTime());
+            return lifeFormat("HH:mm").format(msg.getTime());
         }
         String pat = now.get(java.util.Calendar.YEAR) == msg.get(java.util.Calendar.YEAR) ? "M月d日 HH:mm" : "yyyy年M月d日 HH:mm";
-        return new SimpleDateFormat(pat, Locale.CHINA).format(msg.getTime());
+        return lifeFormat(pat).format(msg.getTime());
     }
     private View sceneDivider(String label) {
         LinearLayout row = new LinearLayout(this);
@@ -2804,7 +2918,7 @@ public final class CompanionActivity extends Activity {
             if ("all".equals(scene) && !recorded.equals(prevScene)) {
                 String label = "together".equals(recorded) ? "面对面 · 主世界"
                         : prevScene.isEmpty() ? "线上联系" : "转为线上联系";
-                String time = at > 0 ? new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(at * 1000L)) + " · " : "";
+                String time = at > 0 ? lifeFormat("HH:mm").format(new Date(at * 1000L)) + " · " : "";
                 chatList.addView(sceneDivider(time + label));
                 prevScene = recorded;
             }
@@ -3001,12 +3115,12 @@ public final class CompanionActivity extends Activity {
     private String formatReadingTime(JSONObject item) {
         long epoch = item.optLong("at", 0);
         if (epoch > 0) return formatDayKey(epoch) + " "
-                + new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(epoch * 1000L));
+                + lifeFormat("HH:mm").format(new Date(epoch * 1000L));
         String time = item.optString("at", "").trim();
         if (time.isEmpty()) return "";
         DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.CHINA);
         try {
-            return OffsetDateTime.parse(time).atZoneSameInstant(ZoneId.systemDefault()).format(format);
+            return OffsetDateTime.parse(time).atZoneSameInstant(lifeZone().toZoneId()).format(format);
         } catch (DateTimeParseException ignored) {
             try { return LocalDateTime.parse(time).format(format); }
             catch (DateTimeParseException invalid) { return time; }
@@ -3797,6 +3911,7 @@ public final class CompanionActivity extends Activity {
             momentComposer.addImages(data);
             return;
         }
+        if(code==PICK_STICKER && data.getData()!=null) {uploadSticker(data.getData());return;}
         if(code==11)pair(data.getStringExtra("pair"));
         if(code==12)stagePhoto(data.getStringExtra("picture"), data.getStringExtra("original"));
         if (code == 14 && data.getData() != null) {
@@ -3922,7 +4037,7 @@ public final class CompanionActivity extends Activity {
         discardVoice = false;
         recordingVoice = true;
         voiceDialog = dialogBuilder().setTitle("正在录音 · 最长 60 秒")
-            .setMessage("录音经配对服务转写，确认后再发送。识别方式见 Web 陪伴模式。全云转写开启时，所有语音输入均交百炼标准接口，按量计费。")
+            .setMessage("录音经配对服务转写，确认后再发送。识别方式见 Web 陪伴模式。全云转写开启时，专用 ASR 使用 Token Plan，Omni 按量计费。")
             .setPositiveButton("结束并转写", (d, i) -> recordingVoice = false)
             .setNegativeButton("取消", (d, i) -> cancelVoiceDraft())
             .setOnCancelListener(d -> cancelVoiceDraft()).show();

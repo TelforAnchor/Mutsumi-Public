@@ -1009,6 +1009,8 @@ class Link:
                 result.update(boot=self.boot, mode=self.mode, sync_required=not self.cloud_brain_mode,
                               avatars=avatar_versions(self.data))
             # Never hold link.lock while querying mutsumi.db (prevents AB-BA deadlock with db.write).
+            if role == "client" and self.moments_service:
+                result["timezone"] = self.moments_service.settings.timezone
             if role == "client" and self.view:
                 current = (self.view() or {}).get("current") or {}
                 presence = current.get("presence") or current.get("scene")
@@ -1397,6 +1399,15 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/feedback":
                 self.require_client(authorization, token)
                 value = self.feedback_response(parse_qs(url.query))
+            elif url.path == "/my-stickers" or url.path.startswith("/my-stickers/"):
+                self.require_client(authorization, token)
+                from app.companion.user_stickers import picker
+                service = self.server.link.moments_service
+                if not service:
+                    raise FileNotFoundError
+                data = self.read_body(url.path).get("data") if self.command == "POST" else None
+                value = picker(service.ctx, self.command, url.path.removeprefix("/my-stickers").lstrip("/"),
+                               data, parse_qs(url.query).get("thumb") == ["1"])
             elif url.path == "/moments" or url.path.startswith("/moments/"):
                 self.require_client(authorization, token)
                 value = self.moments_response(url.path, parse_qs(url.query))

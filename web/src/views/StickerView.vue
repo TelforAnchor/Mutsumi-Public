@@ -29,7 +29,7 @@ const statusName = { confirmed: '已送达', skipped: '未选择', failed: '未�
 const items = computed(() => [...(library.value?.flat || []), ...Object.values(library.value?.byEmotion || {}).flat()])
 const emotionDirs = computed(() => Object.entries(library.value?.byEmotion || {}))
 const visible = computed(() => items.value.filter(item =>
-  [item.tag, item.description, ...(item.intents || []), ...(item.aliases || [])].join(' ').includes(filter.value.trim())))
+  [item.tag, item.description, ...(item.intents || []), ...(item.related || []), ...(item.aliases || [])].join(' ').includes(filter.value.trim())))
 const intentOptions = computed(() => Array.from(new Set(items.value.flatMap(x => x.intents || []))).map(value => ({ value, label: value })))
 async function setOption(key, value) {
   if (saving.value || value == null) return
@@ -133,7 +133,8 @@ onMounted(load)
 <template>
   <div class="page">
     <div class="page-head">
-      <h2>表情包</h2>
+      <h2>睦的表情包</h2>
+      <a href="/companion#my-stickers" target="_blank" rel="noopener">打开我的表情库（独立添加与发送）</a>
       <n-space align="center">
         <n-tag size="small" round>共 {{ library?.total ?? 0 }} 张</n-tag>
         <n-tag size="small" :type="library?.enabled ? 'success' : 'default'" round>
@@ -281,6 +282,7 @@ onMounted(load)
           <div v-if="item.key" class="hints">
             <div>{{ item.description }}</div>
             <small>{{ item.enabled ? item.exact_only ? '仅点名' : item.intents.join(' · ') || '无意图' : '已停用' }}</small>
+            <small v-if="item.enabled && !item.exact_only && item.related?.length">没有直接匹配时可用于 {{ item.related.join(' · ') }}</small>
             <small v-if="item.duplicate"> · 同图共用设置</small>
           </div>
           <n-space size="small" style="margin-top: 8px">

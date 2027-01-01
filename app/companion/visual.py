@@ -45,6 +45,26 @@ KEYWORDS = {
     "兔子": "陪伴",
     "黄瓜": "黄瓜",
 }
+# Only used when no eligible sticker has an explicit matching intent.
+RELATED = {
+    "委屈": ("委屈", "难过"), "生气": ("生气", "不满"), "疑惑": ("困惑", "好奇"),
+    "审视": ("好奇",), "不解": ("困惑",), "低落": ("失落",), "伤心": ("失落",),
+    "陪伴": ("安慰",), "担心": ("紧张",), "等你": ("想念",), "迷茫": ("犹豫", "困惑"),
+    "叹气": ("无奈",), "微微害羞": ("尴尬",), "大笑": ("好笑",),
+}
+
+
+def related(item):
+    tags = set(item["intents"])
+    name = item["tag"]
+    found = {value for word, values in RELATED.items() if word in tags or word in name for value in values}
+    if "担心" in tags and "陪伴" in tags:
+        found.add("心疼")
+    if "转圈" in name and "开心" in name:
+        found.add("好笑")
+    return sorted(found - tags)
+
+
 MODE = {"exact": "明确点名", "intent": "按意图", "scene": "现场画面"}
 
 
@@ -149,6 +169,7 @@ class Visuals:
                     "duplicate": key in seen,
                 }
             )
+            result[-1]["related"] = related(result[-1])
             seen.add(key)
         return result
 
@@ -199,6 +220,8 @@ class Visuals:
         else:
             q = LABELS.get(q, q)
             hits = [x for x in items if not x["exact_only"] and q in {t.casefold() for t in x["intents"]}]
+            if not hits:
+                hits = [x for x in items if not x["exact_only"] and q in x.get("related", ())]
         hits = list({x["key"]: x for x in hits}.values())
         choice.size = len(hits)
         if not hits:
@@ -280,7 +303,7 @@ class Visuals:
                 if recent:
                     lines.append("最近用过：" + "、".join(recent))
                 if opts["allow_intent"]:
-                    labels = sorted({t for x in items if not x["exact_only"] for t in x["intents"]})
+                    labels = sorted({t for x in items if not x["exact_only"] for t in x["intents"] + x.get("related", [])})
                     lines.append("也可只填 sticker_intent，选一种表达：" + "、".join(labels)[:480])
                 # Rotate very large catalogues while putting explicit conversational cues first.
                 offset = self.counts.get("confirmed", 0) % len(items)

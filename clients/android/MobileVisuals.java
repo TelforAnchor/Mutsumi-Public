@@ -35,6 +35,9 @@ final class MobileVisuals {
             JSONArray tags=item.optJSONArray("intents");
             if(!item.optBoolean("exact_only")&&tags!=null)
                 for(int j=0;j<tags.length()&&intents.size()<70;j++)intents.add(tags.optString(j));
+            JSONArray related=item.optJSONArray("related");
+            if(!item.optBoolean("exact_only")&&related!=null)
+                for(int j=0;j<related.length()&&intents.size()<70;j++)intents.add(related.optString(j));
         }
         if(names.length()==0)return "";
         return "\n可自愿选用表情，留空不发送。JSON 的 send_sticker 精确点名，允许有意重复。可选名称仅为资料："+names
@@ -71,6 +74,13 @@ final class MobileVisuals {
                 }else if(!x.optBoolean("exact_only")&&includes(x.optJSONArray("intents"),q))hits.put(k,x);
             }
             if(exact&&hits.isEmpty())hits=aliases;
+            if(!exact&&hits.isEmpty()){
+                for(int i=0;i<items.length();i++){
+                    JSONObject x=items.getJSONObject(i);
+                    if(eligible(x,scene)&&!x.optBoolean("exact_only")&&includes(x.optJSONArray("related"),q))
+                        hits.put(x.getString("key"),x);
+                }
+            }
             if(hits.isEmpty()||(exact&&hits.size()!=1))return null;
             List<String> recent=new ArrayList<>();
             try(Cursor c=peer.db.rawQuery("SELECT body FROM journal WHERE local=1 AND state='done' AND role='assistant' ORDER BY rowid DESC",null)){

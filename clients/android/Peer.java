@@ -492,6 +492,10 @@ final class Peer {
             return false;
         }
     }
+    void removeSticker(String path)throws Exception{
+        if (!path.matches("/my-stickers/u-[0-9a-f]{64}")) throw new IOException("无法删除这张表情");
+        requestAt(activeEndpoint(),path,"DELETE",null);
+    }
     String keepPicture(String encoded)throws Exception{
         if(encoded.length()>11184812)throw new IOException("原图超过 8 MiB");
         byte[] bytes=Base64.decode(encoded,Base64.DEFAULT);
@@ -692,6 +696,9 @@ final class Peer {
         synchronized (AVATAR_STATE_LOCK) {
             if (revision == avatarUploadRevision) saveAvatarVersions(status.optJSONObject("avatars"));
         }
+        String zone = status.optString("timezone", "");
+        if (!zone.isEmpty() && !zone.equals(pref.getString("lifeZone", "")))
+            pref.edit().putString("lifeZone", zone).apply();
         String presence = status.optString("presence", "");
         String glance = status.optString("outward", "");
         if (!glance.equals(pref.getString("outward", ""))) pref.edit().putString("outward",glance).apply();

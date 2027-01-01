@@ -51,7 +51,8 @@ async def test_public_voice_and_no_schedule_fallback(rig):
     assert "world_ledger" not in json.loads(data["content"])
     await rig.moments._ask("给一条评论回复", {"target": "你好"}, timeout=5, max_tokens=100)
     prompt = rig.models.chat.await_args.args[1][0]["content"]
-    assert REGISTER in prompt and "少用断句" not in prompt
+    assert REGISTER not in prompt and "公开评论区" in prompt and "少用断句" not in prompt
+    assert "world_ledger" not in json.loads(rig.models.chat.await_args.args[1][1]["content"])
 
 
 async def test_editor_can_only_trim_original_sentences(rig):

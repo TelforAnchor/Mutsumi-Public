@@ -129,6 +129,7 @@ def status(context:Ctx):
     channels=getattr(context,"channels",None)
     settings = context.settings
     result = {
+        "timezone": getattr(settings, "timezone", None),
         "running": bool(channels), "qq": settings.qq_channel_enabled, "app": settings.client_channel_enabled,
         "mode": "cloud_brain" if settings.cloud_brain_mode else "local", "peers": [], "online": False,
         "handoff_stage": "idle", "handoff_remaining_seconds": 0,
@@ -326,6 +327,29 @@ def get_avatar(context: Ctx, role: Literal["user", "assistant"]):
     if path is None:
         raise HTTPException(404, "头像尚未设置")
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+class PersonalSticker(BaseModel):
+    data: str = Field(max_length=11184812)
+
+
+@router.get("/api/clients/my-stickers")
+@router.get("/api/clients/my-stickers/{key}")
+@router.delete("/api/clients/my-stickers/{key}")
+@router.post("/api/clients/my-stickers")
+def my_stickers(context: Ctx, request: Request, key: str = "", thumb: bool = False,
+                body: PersonalSticker | None = None):
+    from fastapi import Response
+    from app.companion.user_stickers import picker
+    try:
+        result = picker(context, request.method, key, body.data if body else None, thumb)
+    except FileNotFoundError:
+        raise HTTPException(404, "表情已移除") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if isinstance(result, bytes):
+        return Response(result, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+    return result
+
 
 @router.post("/api/clients/pictures")
 def upload_picture(context:Ctx,body:PictureIn):

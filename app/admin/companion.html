@@ -918,6 +918,9 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 [hidden] { display: none !important; }
+#stickerGrid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}
+#stickerGrid button {width:100%;display:block;padding:4px;height:auto}
+#stickerGrid img {display:block;width:100%;aspect-ratio:1;object-fit:contain}
 #photoDialog {
   width: min(980px, 96vw);
   max-width: 96vw;
@@ -1352,6 +1355,7 @@ input[type="checkbox"] {
         <textarea id="draft" rows="2" maxlength="32000" placeholder="说点什么，或粘贴图片…（Enter 发送，Shift+Enter 换行）"></textarea>
         <div class="composer-bar">
           <div class="composer-tools">
+            <button id="pickSticker" type="button">表情</button>
             <button id="localPhoto" type="button">照片</button>
             <button id="voiceInput" type="button" title="最长 60 秒，转写后确认再发送">语音</button>
             <button id="readings" type="button">一起阅读</button>
@@ -1374,6 +1378,17 @@ input[type="checkbox"] {
     </footer>
   </div>
 </main>
+<dialog id="myStickers" style="width:min(92vw,520px);max-height:82dvh">
+  <form method="dialog"><button style="float:right">关闭</button><strong>我的表情</strong></form>
+  <p>可借用睦的表情。自己添加的只在你的设备间共享，她不能调用。</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <input type="search" placeholder="搜索表情" id="stickerSearch" style="width:132px">
+    <label><input type="checkbox" id="mineOnly">只看我的</label>
+    <label style="cursor:pointer">＋ 添加<input id="stickerFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></label>
+  </div>
+  <div id="stickerGrid"></div>
+  <button id="stickerPrev">上一页</button> <span id="stickerPage"></span> <button id="stickerNext">下一页</button>
+</dialog>
 <dialog id="photoDialog"><iframe id="editor" title="发图片与合照" style="display:block;border:0;width:100%;height:min(86dvh,780px)"></iframe></dialog>
 <dialog id="viewer"><div id="photoViewport"><img id="fullPhoto" alt="会话原图"></div><div class="dialog-actions"><button class="close">关闭</button><button id="photoZoom" type="button" aria-pressed="false" hidden>放大</button></div></dialog>
 <dialog id="mediaPanel">
@@ -1390,7 +1405,7 @@ input[type="checkbox"] {
 </dialog>
 <dialog id="voicePanel">
   <h3>语音转文字</h3>
-  <p id="voiceHint">最长 60 秒。经配对服务转写，确认文字后再发送。识别方式见 Web 陪伴模式。全云转写开启时，所有语音输入均交百炼标准接口，按量计费。</p>
+  <p id="voiceHint">最长 60 秒。经配对服务转写，确认文字后再发送。识别方式见 Web 陪伴模式。全云转写开启时，专用 ASR 使用 Token Plan，Omni 按量计费。</p>
   <button type="button" id="voiceRecord">开始录音</button>
   <button type="button" id="voiceChoose">选择录音</button>
   <button type="button" id="voiceCancel">取消</button>
@@ -2066,18 +2081,21 @@ function eventDate(at) {
   return at > 0 && Number.isFinite(date.getTime()) ? date : null;
 }
 
+let lifeTime = new Intl.DateTimeFormat("sv-SE", {dateStyle:"short", timeStyle:"short"});
+let lifeZone = "";
 function dateKey(date) {
-  return [date.getFullYear(), date.getMonth(), date.getDate()].join("-");
+  return lifeTime.format(date).slice(0, 10);
 }
 
 function dateLabel(date, today) {
-  if (dateKey(date) === dateKey(today)) return "今天";
-  const day = (date.getMonth() + 1) + "月" + date.getDate() + "日";
-  return date.getFullYear() === today.getFullYear() ? day : date.getFullYear() + "年" + day;
+  const key = dateKey(date), current = dateKey(today);
+  if (key === current) return "今天";
+  const [y,m,d] = key.split("-");
+  return (current.startsWith(y) ? "" : y + "年") + Number(m) + "月" + Number(d) + "日";
 }
 
 function formatClock(date) {
-  return [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
+  return lifeTime.format(date).slice(-5);
 }
 
 function bubbleTime(date, today) {
@@ -2715,6 +2733,11 @@ async function refreshStatus() {
   try {
     const revision = avatarUploadRevision;
     const s = await api("status");
+    if (s.timezone && s.timezone !== lifeZone) {
+      lifeZone = s.timezone;
+      lifeTime = new Intl.DateTimeFormat("sv-SE", {timeZone:lifeZone, dateStyle:"short", timeStyle:"short"});
+      renderScene();
+    }
     if (revision === avatarUploadRevision) syncAvatarVersions(s.avatars);
     renderStatus(s);
     if (Date.now() - lifeRefreshedAt >= 15000) void refreshLife().catch(() => { el("lifeSummary").hidden = true; });
@@ -3665,6 +3688,71 @@ el("documentFile").onchange = event => runAction(async () => {
   const input = {id:crypto.randomUUID(), name:file.name, scene:selectedScene, at:Math.floor(Date.now()/1000)};
   queueOutgoing({kind:"document", id:input.id, file, input});
 });
+const stickerPanel = el("myStickers");
+let stickerList = [], stickerPage = 0, stickerVersion = 0;
+async function loadStickers() {
+  const {items} = await api("my-stickers");
+  stickerList = items;
+  stickerPage = 0;
+  if (!stickerPanel.open) stickerPanel.showModal();
+  await drawStickers();
+}
+async function drawStickers() {
+  const version = ++stickerVersion;
+  const query = el("stickerSearch").value.trim().toLowerCase();
+  const items = stickerList.filter(s => (!el("mineOnly").checked || s.mine) && s.name.toLowerCase().includes(query));
+  const grid = el("stickerGrid");
+  grid.replaceChildren();
+  const pages = Math.max(1, Math.ceil(items.length / 16));
+  stickerPage = Math.max(0, Math.min(pages - 1, stickerPage));
+  el("stickerPrev").disabled = !stickerPage;
+  el("stickerNext").disabled = stickerPage + 1 >= pages;
+  el("stickerPage").textContent = (stickerPage+1) + " / " + pages + " · " + items.length + " 张";
+  for (const s of items.slice(stickerPage*16,stickerPage*16+16)) {
+    const path = "my-stickers/" + s.key;
+    const box = node("div");
+    const use = button("", async () => {
+      const r = await request(path);
+      if (!r.ok) throw Error("无法读取表情");
+      const file = await r.blob();
+      if (!stickerPanel.open || version !== stickerVersion) return;
+      stickerPanel.close();
+      stagePicture({file, label:s.name, preview:URL.createObjectURL(file)});
+    });
+    use.title = s.name;
+    const image = node("img");
+    image.alt = s.name;
+    use.append(image);
+    box.append(use);
+    if (s.mine) box.append(button("移除", async () => {
+      if (confirm("仅从我的表情移除，已发消息不变。")) {
+        await api(path, "DELETE");
+        await loadStickers();
+      }
+    }));
+    grid.append(box);
+    request(path+"?thumb=1").then(async r => {
+      if (r.ok && version === stickerVersion) image.src = "data:image/png;base64," + await readPhotoData(await r.blob());
+    }).catch(() => { image.alt = "加载失败"; });
+  }
+}
+action("pickSticker", loadStickers);
+action("stickerPrev", () => {stickerPage--; return drawStickers();});
+action("stickerNext", () => {stickerPage++; return drawStickers();});
+el("stickerSearch").oninput = el("mineOnly").onchange = () => {stickerPage=0; void drawStickers();};
+el("stickerFile").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 8388608) throw Error("图片超过 8 MiB");
+    await api("my-stickers","POST",{data:await readPhotoData(file)},{timeout:60000});
+    el("stickerSearch").value = "";
+    el("mineOnly").checked = true;
+    await loadStickers();
+  } catch (err) { alert(err.message); }
+};
+if (location.hash === "#my-stickers") void runAction(loadStickers);
 action("localPhoto", () => el("photoFile").click());
 function readPhotoData(file) {
   return new Promise((resolve, reject) => {

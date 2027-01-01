@@ -79,7 +79,10 @@ def context(tmp_path, db):
         assert slot == "summarize" and json_mode and max_tokens > 0 and retries == 0
         prompt = messages[0]["content"]
         facts = json.loads(messages[1]["content"])
-        if "已经排好" in prompt:
+        if "reply_candidate" in facts:
+            assert "独立" in prompt or "校对" in prompt
+            result = {"supported": True}
+        elif "已经排好" in prompt:
             assert timeout == 12
             result = {"planned_idea": "窗边的一点小事", "reason": "想在有空的时候记下来。"}
         elif "指定的那条评论" in prompt:
@@ -178,7 +181,10 @@ async def test_crud_reactions_thread_notice_and_memory(context, db):
 
     events = db.query("SELECT kind,note,shareable,details_json FROM life_events ORDER BY id")
     assert events[0]["kind"] == "user_moment_posted"
-    assert json.loads(events[0]["details_json"]) == {"world_id": "private", "post_id": post_id}
+    assert json.loads(events[0]["details_json"]) == {
+        "world_id": "private", "post_id": post_id, "image": "窗边有一片卷起来的叶子",
+    }
+    assert context.vision.describe_bytes.await_count == 1
     assert all(not event["shareable"] for event in events)
     assert events[2]["kind"] == "moment_comment"
     assert any("窗边有一片卷起来的叶子" in note for note in recent_moment_notes(context.memory))

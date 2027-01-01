@@ -23,7 +23,7 @@ const triggerKinds = [
   { label: kinds.reading, value: 'reading' },
 ]
 const switches = [
-  { key: 'moments_caption_review', property: 'captionReview', label: '多句动态发布前校对（多一次模型调用）' },
+  { key: 'moments_caption_review', property: 'captionReview', label: '校对多句正文与评论问答（各多一次模型调用）' },
   { key: 'moments_enabled', property: 'enabled', label: '小睦参与空间动态' },
   { key: 'moments_auto_image', property: 'autoImage', label: '自动配图' },
 ]
@@ -61,7 +61,7 @@ const changes = computed(() => Object.fromEntries(fields
   .map(({ key }) => [key, form[key]])))
 const dirty = computed(() => Object.keys(changes.value).length > 0)
 useUnsavedChanges(() => dirty.value)
-const timeLabel = (at) => new Date(at * 1000).toLocaleString('zh-CN', { hour12: false })
+const timeLabel = (at) => new Date(at * 1000).toLocaleString('zh-CN', { hour12: false, timeZone: status.value?.timezone })
 const thumbPath = (key) => `/api/image-gen/picture/${key}?thumbnail=true`
 const picturePath = (key) => `/api/image-gen/picture/${key}`
 const avatarPath = (role) => `/api/clients/avatars/${role}`
@@ -351,6 +351,8 @@ onUnmounted(() => {
 
     <div v-if="status" class="settings-grid">
       <n-card size="small" title="动态设置">
+        <p class="page-hint">{{ status.timezone }} · {{ status.sleeping ? '睡眠中，醒后再看' : '清醒' }} · 待看 {{ status.pendingReactions || 0 }} 条</p>
+        <p class="page-hint">睡眠期间暂停发动态、点赞和评论。醒来后她可以只看。正文面向普通朋友，评论只根据公开内容回应。</p>
         <div class="switch-row">
           <label v-for="field in switches" :key="field.key">
             {{ field.label }}
@@ -389,7 +391,7 @@ onUnmounted(() => {
         <details v-if="status.eventMode && status.checks?.length">
           <summary>最近的分享判断</summary>
           <p v-for="row in status.checks" :key="row.at">
-            {{ new Date(row.at).toLocaleString('zh-CN') }} · {{ row.count }} 条素材 · {{ row.status }} {{ row.reason }}
+            {{ new Date(row.at).toLocaleString('zh-CN', { timeZone: status.timezone }) }} · {{ row.count }} 条素材 · {{ row.status }} {{ row.reason }}
           </p>
         </details>
         <div class="trigger-row">
