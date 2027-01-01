@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import random
+import time
 import re
 from collections.abc import Callable, Coroutine, Sequence
 from datetime import datetime, timedelta
@@ -193,6 +194,7 @@ class MomentsService:
         self.clock = ctx.clock
         self._schema_ready = False
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._retry_after: dict[tuple[str, int], float] = {}
         self._tasks: dict[tuple[str, int], asyncio.Task] = {}
         self._post_lock = asyncio.Lock()
         self._closed = False
@@ -962,14 +964,20 @@ class MomentsService:
         # Recover one at a time, including after a restart. A quiet choice is a completed decision.
         if self._tasks:
             return
-        row = self.db.query_one("SELECT post_id,comment_id FROM moments_pending WHERE world_id=? ORDER BY rowid LIMIT 1",
-                                (self.world_id,))
-        if not row:
-            return
-        if row["comment_id"]:
-            self.schedule_reply_to_comment(row["post_id"], row["comment_id"])
-        else:
-            self.schedule_reaction_to_user_post(row["post_id"])
+        now = time.monotonic()
+        self._retry_after = {key: at for key, at in self._retry_after.items() if at > now}
+        rows = self.db.query("SELECT post_id,comment_id FROM moments_pending WHERE world_id=? ORDER BY rowid LIMIT ?",
+                             (self.world_id, len(self._retry_after) + 1))
+        for row in rows:
+            post, comment = row["post_id"], row["comment_id"]
+            key = ("comment", comment) if comment else ("post", post)
+            if key in self._retry_after:
+                continue
+            if comment:
+                self.schedule_reply_to_comment(post, comment)
+            else:
+                self.schedule_reaction_to_user_post(post)
+            break
 
     async def watch_reactions(self):
         while not self._closed:
@@ -998,7 +1006,11 @@ class MomentsService:
             def finished(done: asyncio.Task) -> None:
                 self._tasks.pop(key, None)
                 if not done.cancelled() and (error := done.exception()) is not None:
+                    # A broken item should not starve later posts. Keep it durable for retry.
+                    self._retry_after[key] = time.monotonic() + 300
                     log.error("空间动态回复失败", exc_info=error)
+                else:
+                    self._retry_after.pop(key, None)
 
             task.add_done_callback(finished)
 

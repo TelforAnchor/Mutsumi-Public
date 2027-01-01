@@ -349,9 +349,15 @@ onUnmounted(() => {
       <n-button size="small" :loading="refreshing" @click="refresh()">刷新</n-button>
     </header>
 
-    <div v-if="status" class="settings-grid">
+    <details v-if="status" class="moment-options">
+      <summary>
+        <span class="moment-state">{{ !status.enabled ? '动态已关闭' : status.sleeping ? '睡眠中，醒后再看' : '清醒' }}</span>
+        <span>今日已发 {{ status.postedToday }} 条 · 待看 {{ status.pendingReactions || 0 }} 条</span>
+        <span class="muted">{{ status.timezone === 'Asia/Shanghai' ? '北京时间' : status.timezone }}</span>
+        <strong>{{ dirty ? '有改动未保存' : '设置与自主发布' }}</strong>
+      </summary>
+      <div class="settings-grid">
       <n-card size="small" title="动态设置">
-        <p class="page-hint">{{ status.timezone }} · {{ status.sleeping ? '睡眠中，醒后再看' : '清醒' }} · 待看 {{ status.pendingReactions || 0 }} 条</p>
         <p class="page-hint">睡眠期间暂停发动态、点赞和评论。醒来后她可以只看。正文面向普通朋友，评论只根据公开内容回应。</p>
         <div class="switch-row">
           <label v-for="field in switches" :key="field.key">
@@ -398,12 +404,13 @@ onUnmounted(() => {
           <n-select v-model:value="triggerKind" size="small" :options="triggerKinds" aria-label="发布类型" :disabled="!!action" />
           <n-input v-model:value="triggerTopic" size="small" placeholder="想法（选填）" maxlength="180" :disabled="!!action" />
           <n-button size="small" secondary type="primary" :loading="action === 'trigger'"
-            :disabled="!!action || !status.enabled || (!status.unlimited && !status.dailyMax)" @click="trigger">
-让小睦现在发一条
+            :disabled="!!action || status.sleeping || !status.enabled || (!status.unlimited && !status.dailyMax)" @click="trigger">
+{{ status.sleeping ? '睡眠中，暂不发布' : '让小睦现在发一条' }}
 </n-button>
         </div>
       </n-card>
     </div>
+    </details>
 
     <div class="feed">
       <n-card size="small" title="发一条动态">
@@ -521,13 +528,20 @@ onUnmounted(() => {
 
 <style scoped>
 .moments-view { max-width: 1120px; margin-inline: auto; }
+.moment-options { border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
+.moment-options > summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:14px 18px; font-size:14px; list-style:none; }
+.moment-options > summary strong { margin-left:auto; color:var(--accent); }
+.moment-options > summary strong::after { content:" ＋"; }
+.moment-options[open] > summary strong::after { content:" −"; }
+.moment-state { color:var(--accent); background:var(--surface-soft); border-radius:8px; padding:5px 10px; font-weight:600; }
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .number-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 .switch-row, .action-row, .post-actions, .moment-head, .comment-actions {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
 }
 .switch-row { margin-bottom: 14px; justify-content: space-between; }
-.switch-row label { display: flex; align-items: center; gap: 8px; }
+.switch-row label { display: flex; align-items: center; justify-content:space-between; min-height:44px; gap: 10px; }
+.switch-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr)); gap:4px 20px; }
 .action-row, .moment-head { justify-content: space-between; }
 .moment-head p { color: var(--muted); margin: 0; }
 .trigger-row, .composer-footer, .reply-form { display: flex; gap: 8px; align-items: center; }

@@ -425,7 +425,7 @@ public final class CompanionActivity extends Activity {
         togetherTab = makePillButton("面对面", null, 0, Color.TRANSPARENT, 0, cInkSoft(), 36, () -> switchScene("together"));
         momentsTab = makePillButton("空间", null, 0, Color.TRANSPARENT, 0, cInkSoft(), 36, () -> setMomentsVisible(true));
         FrameLayout momentsTabFrame = new FrameLayout(this);
-        momentsTabFrame.addView(momentsTab, new FrameLayout.LayoutParams(-1, -2));
+        momentsTabFrame.addView(momentsTab, new FrameLayout.LayoutParams(-1, -1));
         momentsUnread = new View(this);
         momentsUnread.setBackground(roundedBg(cUnread(), 0, 0, 3));
         momentsUnread.setVisibility(View.GONE);
@@ -433,6 +433,7 @@ public final class CompanionActivity extends Activity {
         unreadLp.setMargins(0, dp(4), dp(5), 0);
         momentsTabFrame.addView(momentsUnread, unreadLp);
         for (Button tab : new Button[]{allTab, remoteTab, togetherTab, momentsTab}) {
+            tab.setMinHeight(dp(48));
             tab.setPadding(dp(1), dp(4), dp(1), dp(4));
             tab.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP);
             tab.setSingleLine(true);
@@ -583,7 +584,7 @@ public final class CompanionActivity extends Activity {
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setGravity(Gravity.BOTTOM);
         composer.addView(inputRow, new LinearLayout.LayoutParams(-1, -2));
-        voiceInput = makePillButton("语音", null, 0, cSoft(), 0, cAccent(), 44, this::voiceDraft);
+        voiceInput = makePillButton("语音", null, 0, cSoft(), 0, cAccent(), 48, this::voiceDraft);
         inputRow.addView(voiceInput);
         draft = new EditText(this);
         draft.setHint("说点什么…");
@@ -591,7 +592,7 @@ public final class CompanionActivity extends Activity {
         draft.setTextColor(cInk());
         draft.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         draft.setMaxLines(4);
-        draft.setMinHeight(dp(44));
+        draft.setMinHeight(dp(48));
         draft.setPadding(dp(12), dp(8), dp(12), dp(8));
         draft.setBackground(roundedBg(cSoft(), cStroke(), 1, 20));
         draft.setOnFocusChangeListener((v, focused) -> {
@@ -602,15 +603,15 @@ public final class CompanionActivity extends Activity {
         draftLp.setMargins(dp(6), 0, dp(6), 0);
         inputRow.addView(draft, draftLp);
 
-        plus = makePillButton("＋", null, 0, cSoft(), 0, cAccent(), 44,
+        plus = makePillButton("＋", null, 0, cSoft(), 0, cAccent(), 48,
                 () -> setDrawer(drawer.getVisibility() != View.VISIBLE));
         plus.setTextSize(20);
         plus.setPadding(0, 0, 0, 0);
         plus.setContentDescription("展开附件");
-        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         plusLp.setMarginEnd(dp(6));
         inputRow.addView(plus, plusLp);
-        sendBtn = makePillButton("发送", null, 0, cAccent(), 0, cAccentInk(), 44, this::sendDraft);
+        sendBtn = makePillButton("发送", null, 0, cAccent(), 0, cAccentInk(), 48, this::sendDraft);
         sendBtn.setTypeface(null, Typeface.BOLD);
         sendBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         sendBtn.setElevation(dp(2));
@@ -624,11 +625,11 @@ public final class CompanionActivity extends Activity {
         bottom.setBackgroundColor(cSurface());
         bottom.setPadding(dp(8), 0, dp(8), 0);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
-        chatTab = makePillButton("对话", null, 0, 0, 0, cInkSoft(), 36, () -> setMomentsVisible(false));
-        Button life = makePillButton("生活", null, 0, 0, 0, cInkSoft(), 36, this::schedule);
-        Button console = makePillButton("控制台", null, 0, 0, 0, cInkSoft(), 36, () -> openConsole("dashboard"));
+        chatTab = makePillButton("对话", null, 0, 0, 0, cInkSoft(), 48, () -> setMomentsVisible(false));
+        Button life = makePillButton("生活", null, 0, 0, 0, cInkSoft(), 48, this::schedule);
+        Button console = makePillButton("控制台", null, 0, 0, 0, cInkSoft(), 48, () -> openConsole("dashboard"));
         for (View item : new View[]{chatTab, momentsTabFrame, life, console}) {
-            bottom.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+            bottom.addView(item, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
         frame.addView(bottom, new LinearLayout.LayoutParams(-1, dp(56)));
 
@@ -721,7 +722,7 @@ public final class CompanionActivity extends Activity {
 
     private Button addMomentButton(LinearLayout row, String label, boolean primary, View.OnClickListener action) {
         Button button = makePillButton(label, null, 0, primary ? cAccent() : cSoft(),
-                primary ? 0 : cStroke(), primary ? cAccentInk() : cAccent(), 36, action);
+                primary ? 0 : cStroke(), primary ? cAccentInk() : cAccent(), 48, action);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMarginEnd(dp(6));
         row.addView(button, lp);
@@ -1385,27 +1386,39 @@ public final class CompanionActivity extends Activity {
 
         addReadingText(grid, "发送与分享", 12, cMuted(), true, false, 8);
         LinearLayout share = momentRow(grid, 4);
+        addTool(share, "我的表情", "photo", this::openStickers);
         addTool(share, "照片与合照", "photo", () -> startActivityForResult(new Intent(this, PhotoActivity.class), 12));
         addTool(share, "音乐与视频", "remote", () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*","video/*"}), 14));
         addTool(share, "发送文档", "records", () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 13));
-        addTool(share, "我的表情", "photo", this::openStickers);
-        addTool(share, "一起阅读", "together", () -> openReadingShelf(-1));
+
 
         addReadingText(grid, "日常与空间", 12, cMuted(), true, false, 8);
         LinearLayout daily = momentRow(grid, 4);
+        addTool(daily, "一起阅读", "together", () -> openReadingShelf(-1));
         addTool(daily, "事务与提醒", "records", () -> openConsole("desk?tab=tasks"));
         addTool(daily, "陪伴与播放", "remote", () -> openConsole("watch"));
-        addTool(daily, "物品与环境", "tools", () -> openConsole("desk?tab=objects"));
+
         addTool(daily, "共同相册", "photo", () -> openConsole("desk?tab=album"));
         LinearLayout extra = momentRow(grid, 6);
         addTool(extra, "兴趣与进展", "life", () -> openConsole("life?section=interests"));
         addTool(extra, "记忆核验", "settings", () -> openConsole("packets"));
         addTool(extra, "手机闹钟", "action", () -> dayClock.show(true));
         addTool(extra, "Live2D 模型", "together", this::openLive2dMenu);
+        Button more = makePillButton("更多工具  ＋", null, 0, cSoft(), 0, cAccent(), 48, () -> {});
+        grid.addView(more, new LinearLayout.LayoutParams(-1, dp(48)));
         LinearLayout diagnostics = momentRow(grid, 4);
+        diagnostics.setVisibility(View.GONE);
+        more.setOnClickListener(v -> {
+            boolean expand = diagnostics.getVisibility() != View.VISIBLE;
+            diagnostics.setVisibility(expand ? View.VISIBLE : View.GONE);
+            more.setText(expand ? "收起工具  −" : "更多工具  ＋");
+            if (expand) diagnostics.post(() -> diagnostics.requestRectangleOnScreen(
+                new android.graphics.Rect(0,0,diagnostics.getWidth(),diagnostics.getHeight())));
+        });
+        addTool(diagnostics, "物品与环境", "tools", () -> openConsole("desk?tab=objects"));
         addTool(diagnostics, "自主记录", "records", () -> openConsole("proactive"));
         addTool(diagnostics, "回忆盲测", "settings", () -> openConsole("packets?tab=blind"));
         addTool(diagnostics, "现场画面", "photo", () -> openConsole("image-gen"));
@@ -1547,9 +1560,12 @@ public final class CompanionActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(16), dp(8), dp(16), dp(8));
-        addReadingText(panel, "可选睦的表情，新增只在你的设备之间共享。长按自己的表情可以移除。", 13, cMuted(), false, false, 4);
+        addReadingText(panel, "可选睦的表情，点选后预览，发送前可取消。长按移除自己的表情。", 13, cMuted(), false, false, 4);
         EditText query = new EditText(this);
-        query.setHint("搜索表情");
+        query.setHint("搜索表情名称");
+        query.setMinHeight(dp(48));
+        query.setTextColor(cInk());
+        query.setHintTextColor(cMuted());
         query.setSingleLine(true);
         panel.addView(query);
         LinearLayout controls = momentRow(panel, 4);
@@ -1561,17 +1577,22 @@ public final class CompanionActivity extends Activity {
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_STICKER)).show();
         class Shelf {
-            int page, version;
+            int page;
+            volatile int version;
+            boolean loaded;
+            int selection;
+            final android.util.LruCache<String, Bitmap> thumbs = new android.util.LruCache<>(32);
             JSONArray items = new JSONArray();
             boolean mine;
             Button mineButton, prev, next;
             void draw() {
+                if (!loaded || !dialog.isShowing()) return;
                 int stamp = ++version;
-                String term = query.getText().toString().trim();
+                String term = query.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
                 java.util.List<JSONObject> list = new java.util.ArrayList<>();
                 for (int i=0;i<items.length();i++) {
                     JSONObject it = items.optJSONObject(i);
-                    if (it != null && (!mine || it.optBoolean("mine")) && it.optString("name").contains(term)) list.add(it);
+                    if (it != null && (!mine || it.optBoolean("mine")) && it.optString("name").toLowerCase(java.util.Locale.ROOT).contains(term)) list.add(it);
                 }
                 pictures.removeAllViews();
                 int pages = Math.max(1, (list.size()+11)/12);
@@ -1579,25 +1600,46 @@ public final class CompanionActivity extends Activity {
                 prev.setEnabled(page>0);
                 next.setEnabled(page+1<pages);
                 mineButton.setText(mine ? "看全部" : "只看我的");
+                if (list.isEmpty()) {
+                    addReadingText(pictures, term.isEmpty() ? "暂无表情，点「添加」收藏第一张。" : "没有匹配的表情，换个词试试。", 14, cMuted(), false, false, 12);
+                    return;
+                }
                 addReadingText(pictures, (page+1)+" / "+pages+"  ·  "+list.size()+" 张",12,cMuted(),false,false,4);
                 LinearLayout line = null;
                 for (int i=page*12;i<Math.min(list.size(),page*12+12);i++) {
-                    if (i%4==0) line=momentRow(pictures,4);
+                    if (i%4==0) { line=momentRow(pictures,6); line.setWeightSum(4); }
                     JSONObject it=list.get(i);
                     String path="/my-stickers/"+it.optString("key");
                     ImageView tile=new ImageView(CompanionActivity.this);
-                    tile.setContentDescription(it.optString("name"));
+                    tile.setContentDescription(it.optString("name")+"，第"+(i+1)+"张，点按预览"+(it.optBoolean("mine")?"，长按移除":""));
                     tile.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     tile.setBackground(interactiveBg(cSoft(),cStroke(),1,10));
-                    line.addView(tile,new LinearLayout.LayoutParams(0,dp(72),1));
+                    LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0,dp(68),1);
+                    cell.setMargins(dp(2),0,dp(2),0);
+                    tile.setPadding(dp(4),dp(4),dp(4),dp(4));
+                    line.addView(tile,cell);
                     tile.setOnClickListener(v -> {
-                        dialog.dismiss();
+                        if (!tile.isEnabled()) return;
+                        tile.setEnabled(false);
+                        tile.setAlpha(.55f);
+                        final int selected = ++selection;
                         pictureExecutor.execute(() -> {
                             try {
                                 byte[] data = peer.request(path,null);
                                 String key=peer.keepPicture(android.util.Base64.encodeToString(data,android.util.Base64.NO_WRAP));
-                                runOnUiThread(() -> stagePhoto(key,""));
-                            } catch(Exception e) { notice("表情读取失败，请重新选择"); }
+                                runOnUiThread(() -> {
+                                    tile.setEnabled(true);
+                                    tile.setAlpha(1f);
+                                    if (stamp!=version || selected!=selection || !dialog.isShowing()) return;
+                                    v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                                    dialog.dismiss();
+                                    stagePhoto(key,"");
+                                });
+                            } catch(Exception e) { runOnUiThread(() -> {
+                                tile.setEnabled(true);
+                                tile.setAlpha(1f);
+                                if (stamp==version && selected==selection) notice("表情读取失败，点按重试");
+                            }); }
                         });
                     });
                     if(it.optBoolean("mine")) tile.setOnLongClickListener(v -> {
@@ -1605,18 +1647,26 @@ public final class CompanionActivity extends Activity {
                         .setPositiveButton("移除",(d,w) -> pictureExecutor.execute(() -> {
                             try {
                                 peer.removeSticker(path);
-                                runOnUiThread(() -> {if(dialog.isShowing()){ dialog.dismiss(); openStickers(); }});
+                                runOnUiThread(() -> {if(dialog.isShowing()){
+                                    for(int n=0;n<items.length();n++) if(items.optJSONObject(n)==it){items.remove(n);break;}
+                                    thumbs.remove(path);
+                                    draw();
+                                }});
                             } catch(Exception e) { notice("表情移除失败"); }
                         })).show();
                         return true;
                     });
+                    Bitmap cached = thumbs.get(path);
+                    if (cached != null) { tile.setImageBitmap(cached); continue; }
                     pictureExecutor.execute(() -> {
                         if (stamp!=version) return;
                         try {
                             byte[] b=peer.request(path+"?thumb=1",null);
                             Bitmap bitmap=BitmapFactory.decodeByteArray(b,0,b.length);
+                            if (bitmap==null) throw new java.io.IOException("缩略图为空");
+                            thumbs.put(path, bitmap);
                             runOnUiThread(() -> { if (stamp==version) tile.setImageBitmap(bitmap); });
-                        } catch(Exception e) { runOnUiThread(() -> tile.setImageResource(android.R.drawable.ic_menu_report_image)); }
+                        } catch(Exception e) { runOnUiThread(() -> { if (stamp==version) tile.setImageResource(android.R.drawable.ic_menu_report_image); }); }
                     });
                 }
             }
@@ -1626,12 +1676,27 @@ public final class CompanionActivity extends Activity {
         shelf.mineButton=addMomentButton(controls,"只看我的",false,v -> {shelf.mine=!shelf.mine;shelf.page=0;shelf.draw();});
         shelf.prev=addMomentButton(controls,"上一页",false,v -> {shelf.page--;shelf.draw();});
         shelf.next=addMomentButton(controls,"下一页",false,v -> {shelf.page++;shelf.draw();});
-        query.setOnEditorActionListener((v,id,event) -> {shelf.page=0;shelf.draw();return true;});
+        for (Button b : new Button[]{shelf.mineButton,shelf.prev,shelf.next}) {
+            b.setPadding(dp(2),0,dp(2),0);
+            b.setLayoutParams(new LinearLayout.LayoutParams(0,dp(48),1));
+            b.setEnabled(false);
+            b.setSingleLine(true);
+            b.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,TypedValue.COMPLEX_UNIT_SP);
+        }
+        Runnable filter = () -> { shelf.page=0; shelf.draw(); };
+        query.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            public void afterTextChanged(android.text.Editable s) {
+                query.removeCallbacks(filter);
+                query.postDelayed(filter,180);
+            }
+        });
         addReadingText(pictures,"正在读取…",14,cMuted(),false,false,8);
         pictureExecutor.execute(() -> {
             try {
                 JSONArray items=peer.json("/my-stickers",null).getJSONArray("items");
-                runOnUiThread(() -> { if(dialog.isShowing()){shelf.items=items;shelf.draw();} });
+                runOnUiThread(() -> { if(dialog.isShowing()){shelf.items=items;shelf.loaded=true;shelf.mineButton.setEnabled(true);shelf.draw();} });
             } catch (Exception e) { runOnUiThread(() -> {dialog.dismiss();notice("连接到服务后才能使用表情库");}); }
         });
     }

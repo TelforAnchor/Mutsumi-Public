@@ -29,6 +29,7 @@ const hubs = [
       [deskHash('objects'), 'desk', '物品与环境', '上次位置与更正'],
       ['packets', 'packets', '记忆核验', '查看依据与撤销'],
       ['image-gen', 'image-gen', '生图工坊', '创作与图库'],
+      ['stickers', 'heart', '表情包', '我的表情与睦的选图库'],
       ['desktop', 'desktop', '桌宠与语音', '桌面陪伴与声音设置'],
     ],
   },
@@ -63,7 +64,7 @@ const access = computed(() => status.value.access ?? {})
 const voice = ref(null)
 const resources = computed(() => status.value.resources ?? {})
 const effective = computed(() => resources.value.effective)
-const backupTime = stamp => stamp ? new Date(stamp * 1000).toLocaleString('zh-CN', { hour12: false }) : '未发现'
+const backupTime = stamp => stamp ? localStamp(stamp) : '未发现'
 const gameObservationResult = computed(() => {
   const result = resources.value.gameObservation?.result ?? ''
   const delivery = {
@@ -73,6 +74,8 @@ const gameObservationResult = computed(() => {
   return delivery[result.replace('游戏观察发言：', '')] ?? result
 })
 const settings = ref(null)
+const zone = computed(() => settings.value?.timezone)
+const localStamp = (stamp) => new Date(stamp * 1000).toLocaleString('zh-CN', { hour12: false, timeZone: zone.value || undefined })
 const templatesEnabled = computed(() => Boolean(settings.value?.life_schedule_templates_enabled))
 const screenAllowed = computed(() => Boolean(settings.value?.screen_watch_enabled && settings.value?.screen_capture_enabled))
 const screenStatus = computed(() => {
@@ -104,7 +107,7 @@ async function load() {
     desktop.value = await api.desktop.status()
     voice.value = await api.life.voice()
     const cfg = await api.config.get()
-    const overviewFields = new Set(['media_invited_enabled', 'media_listen_enabled', 'life_schedule_templates_enabled', 'screen_watch_enabled', 'screen_capture_enabled', 'sleep_start', 'sleep_end'])
+    const overviewFields = new Set(['timezone', 'media_invited_enabled', 'media_listen_enabled', 'life_schedule_templates_enabled', 'screen_watch_enabled', 'screen_capture_enabled', 'sleep_start', 'sleep_end'])
     settings.value = Object.fromEntries((cfg.sections || []).flatMap(section => section.fields || [])
       .filter(field => overviewFields.has(field.key)).map(field => [field.key, field.value]))
   })
@@ -288,6 +291,7 @@ async function openConsole() {
           <div class="snapshot-top">
             <span class="snapshot-label" :class="{ resting: status.sleeping || !online }"><i />{{ presence }}</span>
             <time>{{ status.now?.match(/\d\d:\d\d/)?.[0] }}</time>
+            <a v-if="zone" class="zone-link" href="#config?field=timezone">{{ zone === 'Asia/Shanghai' ? '北京时间 · UTC+8' : zone }}</a>
           </div>
           <h3>{{ state.activity || (status.sleeping ? '休息中' : '若叶睦') }}</h3>
           <div class="snapshot-meta">
@@ -810,6 +814,8 @@ async function openConsole() {
 .hub-grid small { display: block; font-size: 12px; font-weight: 400; margin-top: 2px; color: var(--muted); }
 .control-toggle { border: 0; background: transparent; display: flex; justify-content: space-between; width: 100%; color: var(--accent); padding: 16px 4px; font-weight: 600; }
 .control-toggle:hover { color: var(--accent-hover); }
+.snapshot-top { flex-wrap: wrap; }
+.zone-link { color: inherit; font-size: 13px; text-underline-offset: 4px; display: inline-flex; align-items:center; min-height:36px; }
 .snapshot time { font-size: 16px; font-weight: 600; letter-spacing: .04em; }
 .snapshot-actions a { min-height: 42px; }
 .snapshot-actions a:first-child:hover { color: var(--paper); background: var(--accent-hover); }

@@ -901,3 +901,28 @@
 }
 
 .life-table { overflow-x: auto; overscroll-behavior-inline: contain; }
+
+/* Preserve dense desktop lists while expanding targets on touch devices. */
+:where(.rail, .page, .topbar) :is(a,button,summary,[role="switch"]):focus-visible {
+  outline: 3px solid var(--amber, #c89a42);
+  outline-offset: 2px;
+}
+:where(.page, .rail) :is(summary,button,a) { touch-action: manipulation; }
+.page summary { cursor: pointer; }
+@media (pointer: coarse), (max-width: 768px) {
+  .rail :is(.group-toggle,.rail-link,.finder), .topbar .tool,
+  .page :is(.control-toggle,summary,.n-button:not(.n-button--text-type)), .dashboard .snapshot-actions a {
+    min-height: 46px;
+  }
+  .page :is(.n-button--circle-type,.n-button--square-type), .topbar .tool { min-width: 46px; }
+  .page summary { align-content: center; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rail-link:active, .finder:active, .dashboard :is(.hub-grid a,.pulse-grid a,.snapshot-actions a):active {
+    transform: scale(.985);
+    transition: transform 80ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail, .page, .rail *, .page * { transition-duration: 0s !important; scroll-behavior: auto !important; }
+}

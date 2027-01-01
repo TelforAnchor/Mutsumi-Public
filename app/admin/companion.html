@@ -918,6 +918,27 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 [hidden] { display: none !important; }
+#myStickers { width:min(94vw,540px); padding:clamp(12px,3vw,22px); max-height:88dvh; }
+#myStickers[open] { display:flex; flex-direction:column; }
+#myStickers h2 { margin:0 auto 0 0; font-size:19px; }
+#myStickers p { color:var(--muted); line-height:1.6; font-size:13px; }
+.shelf-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+#myStickers :is(button,input[type="search"],label) { min-height:44px; touch-action:manipulation; }
+#stickerSearch { flex:1; width:0; min-width:90px; }
+#myStickers label { display:flex; align-items:center; gap:5px; cursor:pointer; }
+#mineOnly { width:18px; height:18px; accent-color:var(--accent); }
+#stickerFeedback:not(:empty) { padding:10px 0; color:var(--muted); }
+#stickerGrid { overflow:auto; overscroll-behavior:contain; padding:4px; min-height:70px; align-content:start; }
+#stickerGrid button:first-child { background:var(--surface-soft); border:1px solid var(--line); border-radius:14px; }
+#stickerGrid button:first-child:hover { border-color:var(--accent); }
+#stickerGrid button + button { color:var(--danger); border:none; background:transparent; }
+#stickerPage { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+@media (pointer:coarse), (max-width:768px) {
+  .composer-bar button, .preview-clear, .more-tools-popover button { min-height:44px; min-width:44px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.composer-bar,#myStickers) button:active:not(:disabled) { transform:scale(.965); transition:transform 85ms ease-out; }
+}
 #stickerGrid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}
 #stickerGrid button {width:100%;display:block;padding:4px;height:auto}
 #stickerGrid img {display:block;width:100%;aspect-ratio:1;object-fit:contain}
@@ -1378,16 +1399,25 @@ input[type="checkbox"] {
     </footer>
   </div>
 </main>
-<dialog id="myStickers" style="width:min(92vw,520px);max-height:82dvh">
-  <form method="dialog"><button style="float:right">关闭</button><strong>我的表情</strong></form>
-  <p>可借用睦的表情。自己添加的只在你的设备间共享，她不能调用。</p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-    <input type="search" placeholder="搜索表情" id="stickerSearch" style="width:132px">
+<dialog id="myStickers" aria-labelledby="stickerTitle">
+  <form method="dialog" class="shelf-row">
+    <h2 id="stickerTitle">我的表情</h2>
+    <button type="button" class="primary" id="addSticker">＋ 添加</button>
+    <button>关闭</button>
+  </form>
+  <input id="stickerFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+  <p>点选后可以预览。你添加的表情仅在自己的设备间同步。</p>
+  <div class="shelf-row">
+    <input type="search" placeholder="搜索表情" aria-label="搜索表情" id="stickerSearch">
     <label><input type="checkbox" id="mineOnly">只看我的</label>
-    <label style="cursor:pointer">＋ 添加<input id="stickerFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></label>
   </div>
-  <div id="stickerGrid"></div>
-  <button id="stickerPrev">上一页</button> <span id="stickerPage"></span> <button id="stickerNext">下一页</button>
+  <div id="stickerFeedback" role="status"></div>
+  <div id="stickerGrid" aria-label="表情列表"></div>
+  <div class="shelf-row">
+    <button id="stickerPrev">上一页</button>
+    <span id="stickerPage" aria-live="polite"></span>
+    <button id="stickerNext">下一页</button>
+  </div>
 </dialog>
 <dialog id="photoDialog"><iframe id="editor" title="发图片与合照" style="display:block;border:0;width:100%;height:min(86dvh,780px)"></iframe></dialog>
 <dialog id="viewer"><div id="photoViewport"><img id="fullPhoto" alt="会话原图"></div><div class="dialog-actions"><button class="close">关闭</button><button id="photoZoom" type="button" aria-pressed="false" hidden>放大</button></div></dialog>
@@ -3690,12 +3720,29 @@ el("documentFile").onchange = event => runAction(async () => {
 });
 const stickerPanel = el("myStickers");
 let stickerList = [], stickerPage = 0, stickerVersion = 0;
-async function loadStickers() {
-  const {items} = await api("my-stickers");
-  stickerList = items;
-  stickerPage = 0;
+let stickerRequest = 0;
+const thumbs = new Map();
+const stickerMessage = text => { el("stickerFeedback").textContent = text; };
+stickerPanel.addEventListener("close", () => { ++stickerRequest; ++stickerVersion; thumbs.clear(); });
+action("addSticker", () => el("stickerFile").click());
+async function loadStickers(reset=true) {
+  const stamp = ++stickerRequest;
+  ++stickerVersion;
   if (!stickerPanel.open) stickerPanel.showModal();
-  await drawStickers();
+  stickerMessage("正在读取…");
+  el("stickerGrid").replaceChildren();
+  stickerList = [];
+  try {
+    const {items} = await api("my-stickers");
+    if (stamp !== stickerRequest || !stickerPanel.open) return;
+    stickerList = items;
+    if (reset) stickerPage = 0;
+    await drawStickers();
+  } catch {
+    if (stamp !== stickerRequest) return;
+    stickerMessage("表情库暂时无法连接。");
+    el("stickerFeedback").append(button("重试", loadStickers));
+  }
 }
 async function drawStickers() {
   const version = ++stickerVersion;
@@ -3703,6 +3750,8 @@ async function drawStickers() {
   const items = stickerList.filter(s => (!el("mineOnly").checked || s.mine) && s.name.toLowerCase().includes(query));
   const grid = el("stickerGrid");
   grid.replaceChildren();
+  grid.scrollTop = 0;
+  stickerMessage(items.length ? "" : query ? "没有匹配的表情，试试其他关键词。" : "这里还没有表情，点「添加」收藏第一张。");
   const pages = Math.max(1, Math.ceil(items.length / 16));
   stickerPage = Math.max(0, Math.min(pages - 1, stickerPage));
   el("stickerPrev").disabled = !stickerPage;
@@ -3712,9 +3761,16 @@ async function drawStickers() {
     const path = "my-stickers/" + s.key;
     const box = node("div");
     const use = button("", async () => {
-      const r = await request(path);
-      if (!r.ok) throw Error("无法读取表情");
-      const file = await r.blob();
+      use.disabled = true;
+      let file;
+      try {
+        const r = await request(path);
+        if (!r.ok) throw Error();
+        file = await r.blob();
+      } catch {
+        if (version === stickerVersion) stickerMessage("读取失败，点按表情重试。");
+        return;
+      } finally { use.disabled = false; }
       if (!stickerPanel.open || version !== stickerVersion) return;
       stickerPanel.close();
       stagePicture({file, label:s.name, preview:URL.createObjectURL(file)});
@@ -3726,14 +3782,22 @@ async function drawStickers() {
     box.append(use);
     if (s.mine) box.append(button("移除", async () => {
       if (confirm("仅从我的表情移除，已发消息不变。")) {
-        await api(path, "DELETE");
-        await loadStickers();
+        try { await api(path, "DELETE"); }
+        catch { stickerMessage("移除失败，请重试。"); return; }
+        thumbs.delete(path);
+        if (stickerPanel.open && version === stickerVersion) await loadStickers(false);
       }
     }));
     grid.append(box);
-    request(path+"?thumb=1").then(async r => {
-      if (r.ok && version === stickerVersion) image.src = "data:image/png;base64," + await readPhotoData(await r.blob());
-    }).catch(() => { image.alt = "加载失败"; });
+    if (thumbs.has(path)) image.src = thumbs.get(path);
+    else request(path+"?thumb=1").then(async r => {
+      if (!r.ok) throw Error();
+      const src = "data:image/png;base64," + await readPhotoData(await r.blob());
+      if (version !== stickerVersion) return;
+      if (thumbs.size >= 48) thumbs.delete(thumbs.keys().next().value);
+      thumbs.set(path, src);
+      image.src = src;
+    }).catch(() => { image.alt = "未能加载 · " + s.name; });
   }
 }
 action("pickSticker", loadStickers);
@@ -3746,11 +3810,15 @@ el("stickerFile").onchange = async e => {
   if (!file) return;
   try {
     if (file.size > 8388608) throw Error("图片超过 8 MiB");
+    el("addSticker").disabled = true;
+    stickerMessage("正在添加…");
     await api("my-stickers","POST",{data:await readPhotoData(file)},{timeout:60000});
+    if (!stickerPanel.open) return;
     el("stickerSearch").value = "";
     el("mineOnly").checked = true;
     await loadStickers();
-  } catch (err) { alert(err.message); }
+  } catch (err) { stickerMessage(err.message); }
+  finally { el("addSticker").disabled = false; }
 };
 if (location.hash === "#my-stickers") void runAction(loadStickers);
 action("localPhoto", () => el("photoFile").click());

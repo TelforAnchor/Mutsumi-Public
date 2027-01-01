@@ -225,3 +225,28 @@ def test_reference_language_not_inferred_from_translated_filename(tmp_path):
     ref.with_suffix(".json").write_text(json.dumps({"language": "ja", "text": "今日は暖かいね。"}), "utf8")
     assert tts.ref_prompt_language(ref) == "ja"
     assert tts.ref_prompt_text(ref) == "今日は暖かいね。"
+
+
+async def test_pending_failure_does_not_block_next_post(rig):
+    svc = rig.moments
+    rig.clock.now = lambda: NOW.replace(hour=23)
+    first, second = [svc.create_user_post(text)["id"] for text in ("一", "二")]
+    await _drain_moments(svc)
+    rig.clock.now = lambda: NOW.replace(day=8, hour=9)
+    calls = []
+
+    async def react(post):
+        calls.append(post)
+        if post == first and len(calls) == 1:
+            raise RuntimeError("synthetic failure")
+        svc._finish(post)
+
+    svc.react_to_user_post = react
+    for _ in range(3):
+        svc.resume_reactions()
+        await asyncio.sleep(0.01)
+    assert calls == [first, second] and svc.pending_count() == 1
+    svc._retry_after[("post", first)] = 0
+    svc.resume_reactions()
+    await _drain_moments(svc)
+    assert calls == [first, second, first] and not svc.pending_count()

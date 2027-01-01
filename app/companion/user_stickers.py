@@ -54,9 +54,13 @@ def picker(ctx, method, key="", data=None, thumb=False):
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / (digest + ".img")
         if not target.exists():
-            with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
-                tmp.write(raw)
-            Path(tmp.name).replace(target)
+            tmp = tempfile.NamedTemporaryFile(dir=folder, delete=False)
+            try:
+                with tmp:
+                    tmp.write(raw)
+                Path(tmp.name).replace(target)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
         return {"key": "u-" + digest}
     if method == "GET" and not key:
         return {"items": [item for item, _ in entries(ctx)]}

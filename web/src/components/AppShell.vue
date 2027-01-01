@@ -157,7 +157,7 @@ const catalog = ref([])
 const searchBusy = ref(false)
 const searchError = ref('')
 const selectedResult = ref(0)
-const aliases = { life: '个人兴趣 进展 长期兴趣', desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', audit: '核对台 需求验收 自查程序 审计 回填 复测', proactive: '主动联系 近况与关心 心情 低落 私下回想 解除等待 安静' }
+const aliases = { stickers: '我的表情 私人图库 收藏 贴纸', moments: '睡眠 待看 空间 评论 分享', config: '北京时间 UTC+8 生活时区 ASR 转写 热词', life: '个人兴趣 进展 长期兴趣', desk: '待办 闹钟 倒计时 关心 好奇 私人相册 主动阅读 自主生活', watch: '陪伴 一起看 视频 游戏 按键开麦 PTT 内录', dashboard: '控制台 首页 PowerShell 关闭程序', packets: '记忆包 episodes 核验 撤销 自动更正', media: 'QQ音乐 网易云 哔哩哔哩 B站 Bilibili 音频附件 Omni 时间点 试听 回执', reading: 'journal 联网 搜索 实践 园艺 查资料', desktop: '桌宠 Live2D 帧率 拖动', monitor: '健康检查', audit: '核对台 需求验收 自查程序 审计 回填 复测', proactive: '主动联系 近况与关心 心情 低落 私下回想 解除等待 安静' }
 const results = computed(() => {
   const q = searchText.value.trim().toLowerCase()
   const pages = GROUPS.flatMap(group => group.items
