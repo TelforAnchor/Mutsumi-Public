@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.admin.api import Ctx
-from app.companion.reading_records import normalize_reading_record, reading_display_fields
+from app.companion.reading_records import READING_MATCH, normalize_reading_record, reading_display_fields
 from app.qq.shares import MediaUnavailable, Share, media_links
 
 router = APIRouter(prefix="/api/journal", tags=["journal"])
@@ -27,8 +27,8 @@ def records(context: Ctx, kind: Literal["media", "readings", "practice", "screen
         sql = """SELECT s.id,s.at,s.content FROM screenshot_studies s JOIN screenshot_originals o ON o.id=s.original_id
                  WHERE o.world=? AND instr(lower(s.title || s.content),lower(?))>0 ORDER BY s.id DESC"""
     elif kind == "readings":
-        sql = """SELECT id, query, content, at FROM companion_readings
-                 WHERE world_id=? AND instr(lower(query),lower(?))>0 ORDER BY id DESC"""
+        sql = f"""SELECT id, query, content, at FROM companion_readings
+                  WHERE world_id=? AND {READING_MATCH} ORDER BY id DESC"""
     else:
         sql = """SELECT id, at, kind, note, details_json FROM life_events
                  WHERE kind IN ('practice_started','practice_finished') AND json_extract(details_json,'$.world_id')=?

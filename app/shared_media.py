@@ -22,11 +22,25 @@ REPLAY = re.compile(r"再听一遍|重新听|重听|重看|再看一遍|重新�
 INSPECT = re.compile(r"回看|仔细听|仔细看|听清|看清|再听|再看|是哪种乐器|什么乐器|哪个镜头")
 
 
+_VERSION = re.compile(
+    r"现场|录音(?:室)?版|原版|演奏版|翻奏|演唱版|翻唱|重制版|伴奏版|钢琴版|纯音乐版|"
+    r"(?<![a-z])(?:live|remaster(?:ed)?|cover|acoustic|studio version)(?![a-z])"
+)
+
+
 def work_title(title):
     title = unicodedata.normalize("NFKC", title).casefold().strip()
     title = re.sub(r"\.(mp3|wav|m4a|flac|ogg|mp4|mov|webm|mkv)$", "", title)
     # Only strip explicit version labels. Movement and section numbers identify different works.
-    title = re.sub(r"\s*[(【\[][^()【】\[\]]*(?:现场|录音版|演奏版|翻奏|演唱版|live|remaster|cover)[^()【】\[\]]*[)】\]]", "", title)
+    def version(match):
+        label = match[1].strip()
+        if re.search(r"乐章|第.{1,4}[幕部曲节章]|movement|(?:^|\s)(?:part|act|vol)\b", label):
+            return match[0]
+        return "" if _VERSION.search(label) else match[0]
+
+    title = re.sub(r"[(【\[]([^()【】\[\]]*)[)】\]]", version, title)
+    # Unbracketed suffixes require an explicit delimiter and a complete version label.
+    title = re.sub(r"(?:\s+|\s*[-–—_]\s*)(?:现场版?|录音室版|原版|翻唱版?|翻奏版?|伴奏版|钢琴版|纯音乐版|演奏版|live(?: version)?|cover|remaster(?:ed)?(?: \d{4})?)$", "", title)
     return re.sub(r"[\s·]+", "", title)
 
 

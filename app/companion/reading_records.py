@@ -11,6 +11,13 @@ from app.core.logging import get_logger
 from app.llm.budget import thinking_profile
 from app.llm.output import _extract_json_object
 
+# Shared by the model's read_study tool and the reading journal. Never match a receipt or file hash.
+READING_MATCH = """(instr(lower(query), lower(?2)) > 0 OR
+    (json_extract(content, '$.source')='shared_document' AND EXISTS (
+        SELECT 1 FROM json_each(companion_readings.content, '$.pages') p
+        WHERE instr(lower(json_extract(p.value, '$.extract')), lower(?2)) > 0
+           OR instr(lower(json_extract(p.value, '$.understanding')), lower(?2)) > 0
+    )))"""
 ARTICLE_FILTER = "COALESCE(json_extract(content,'$.source'),'') <> 'shared_document'"
 # Old article rows predate origin tracking. Documents have always been private.
 AUTONOMOUS_FILTER = ARTICLE_FILTER + " AND COALESCE(json_extract(content,'$.origin'),'autonomous') IN ('autonomous','chat_curiosity')"

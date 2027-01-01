@@ -22,4 +22,12 @@ function stamp(value) {
       </div>
     </details>
   </article>
+  <section v-if="note.related?.length" class="note-part">
+    <strong>联想到的旧版本</strong>
+    <p class="muted">以下印象来自以前听过或看过的内容，不能证明这次也有相同细节。</p>
+    <div v-for="item in note.related" :key="item.message_id + '-' + item.item">
+      <b>{{ item.title }}</b> · {{ item.relation }}
+      <p>{{ item.impression }}</p>
+    </div>
+  </section>
 </template>

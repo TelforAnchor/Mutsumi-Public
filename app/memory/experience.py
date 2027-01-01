@@ -6,6 +6,8 @@ import json
 import logging
 import re
 
+from app.memory.text import normalize
+
 log = logging.getLogger(__name__)
 _LIMIT = 500
 _PRIVATE = "character_impression"
@@ -77,11 +79,14 @@ def excerpt(text: str, limit: int) -> str:
 
 
 def _bounded(text: str, limit: int) -> str:
-    if len(text) <= limit:
+    if len(normalize(text)) <= limit:
         return text
     # Avoid storing a half-sentence as a complete recollection.
-    cut = max(text.rfind(mark, 0, limit) for mark in "。！？!?；")
-    return text[:cut + 1] if cut > 0 else ""
+    for mark in reversed(list(re.finditer(r"[。！？!?；]", text))):
+        candidate = text[:mark.end()]
+        if mark.start() and len(normalize(candidate)) <= limit:
+            return candidate
+    return ""
 
 
 def _sentences(notes: list[dict]) -> list[dict]:
@@ -109,17 +114,19 @@ def _selected(rows: list[dict], ids: list[int], limit: int) -> str:
             part += "。"
         if part in parts:
             continue
-        if length + len(part) > limit:
+        size = len(normalize(part))
+        if length + size > limit:
             break
         parts.append(part)
-        length += len(part)
+        length += size
     return "".join(parts)
 
 
 async def compose(models, summary: str, notes: list[dict], *, retrospective: bool = False) -> str:
     from app.llm.budget import thinking_profile
 
-    if not notes or not summary.strip():
+    summary = normalize(summary)
+    if not notes or len(summary) < 2:
         return ""
     limit = min(_LIMIT, max(1, len(summary) - 1))
     low = min(limit, round(len(summary) * .70))

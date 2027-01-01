@@ -7,7 +7,6 @@ import json
 import os
 import re
 from contextlib import suppress
-from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -257,7 +256,7 @@ async def study(stack, models, raw, name, receipt):
         pages.append({"urls": [], "extract": part, "understanding": reply.text.strip()})
     coverage = f"已读 {len(read)} / {len(body)} 个正文字符"
     understanding = coverage + "\n" + "\n".join(p["understanding"] for p in pages)
-    now = datetime.now().astimezone()
+    now = stack.clock.now()
     record = {
         "source": "shared_document",
         "kind": "文档精读",

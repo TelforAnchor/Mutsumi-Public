@@ -176,7 +176,7 @@ onUnmounted(() => {
       </details><n-empty v-if="!busy && !history?.samples?.length" description="此安装尚无部署回执" />
     </template>
     <template v-else>
-      <form class="records-search" @submit.prevent="search"><n-input v-model:value="query" clearable :placeholder="media ? '按媒体标题查找' : '按主题查找'" /><n-button attr-type="submit">查找</n-button></form>
+      <form class="records-search" @submit.prevent="search"><n-input v-model:value="query" clearable :placeholder="media ? '按媒体标题查找' : tab === 'readings' ? '查主题、文档原文或笔记' : '按主题查找'" /><n-button attr-type="submit">查找</n-button></form>
       <div v-if="rows.length" class="journal-grid">
         <div class="record-list">
 <button v-for="row in rows" :key="row.id" @click="selected = row" :aria-pressed="selected?.id===row.id">
@@ -190,8 +190,15 @@ onUnmounted(() => {
           <template v-else-if="tab==='readings'">
             <small>{{ stamp(selected) }} · 阅读 #{{ selected.id }}</small>
             <template v-if="selected.record.source === 'shared_document'">
-              <p style="white-space:pre-wrap">{{ selected.record.understanding }}</p>
-              <div v-for="(p,i) in pages(selected.record)" :key="i" class="note-part"><p>{{ p.extract }}</p><a v-for="link in p.urls" :key="link" :href="safeLink(link)" target="_blank" rel="noopener noreferrer">{{ link }}</a></div>
+              <p v-if="pages(selected.record).every(p => p.understanding)" class="muted">{{ selected.record.understanding?.split('\n')[0] }}</p>
+              <p v-else style="white-space:pre-wrap">{{ selected.record.understanding }}</p>
+              <details v-for="(p,i) in pages(selected.record)" :key="selected.id + '-' + i" class="note-part"
+                :open="filter.trim() ? [p.extract, p.understanding].some(v => v?.toLowerCase().includes(filter.trim().toLowerCase())) : i === 0">
+                <summary>第 {{ i + 1 }} 段 · {{ p.extract?.length || 0 }} 字</summary>
+                <p style="white-space:pre-wrap">{{ p.understanding }}</p>
+                <strong>对应原文</strong>
+                <p style="white-space:pre-wrap">{{ p.extract }}</p>
+              </details>
             </template>
             <div v-else :key="selected.id" class="reading-detail">
               <section class="reading-part">

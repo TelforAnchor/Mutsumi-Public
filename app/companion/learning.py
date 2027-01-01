@@ -11,7 +11,7 @@ from datetime import datetime, time, timedelta
 import httpx
 
 from app.companion import rhythm
-from app.companion.reading_records import AUTONOMOUS_FILTER, add_note, normalize_reading_record, reading_pages
+from app.companion.reading_records import AUTONOMOUS_FILTER, READING_MATCH, add_note, normalize_reading_record, reading_pages
 from app.companion.web_research import research
 from app.core.logging import get_logger
 from app.core.time_awareness import guidance as time_guidance
@@ -39,21 +39,32 @@ def _insert(db, key, kind, at, note, details, *, shareable=False):
     )
 
 
+def _document_passages(data, topic):
+    """Return the original passage around a hit, not the start of an unrelated page."""
+    term = topic.strip().lower()
+    ranked = []
+    for page in reading_pages(data):
+        text = page["extract"]
+        understanding = page.get("understanding") or ""
+        offset = text.lower().find(term) if term else -1
+        rank = 0 if offset >= 0 else 1 if term and term in understanding.lower() else 2
+        start = min(max(0, len(text) - 1500), max(0, offset - 500))
+        ranked.append((rank, {"excerpt": text[start:start + 1500], "understanding": understanding}))
+    return [item for _, item in sorted(ranked, key=lambda pair: pair[0])[:2]]
+
+
 def notes(stack, topic, *, conversation=None):
-    pattern = "%" + topic.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
     rows = stack.db.query(
-        "SELECT id,query,at,content FROM companion_readings WHERE world_id=? AND (query LIKE ? ESCAPE '!'"
-        " OR (json_extract(content,'$.source')='shared_document' AND content LIKE ? ESCAPE '!'))"
+        f"SELECT id,query,at,content FROM companion_readings WHERE world_id=? AND {READING_MATCH}"
         " ORDER BY id DESC LIMIT 3",
-        (stack.world_id, pattern, pattern),
+        (stack.world_id, topic.strip()),
     )
     readings, experiences, documents = [], [], []
     for row in rows:
         data = json.loads(row["content"])
         if data.get("source") == "shared_document":
-            pages = sorted(reading_pages(data), key=lambda p: topic.casefold() not in p["extract"].casefold())[:2]
             documents.append({"id": row["id"], "title": row["query"], "read_at": data["at"],
-                              "passages": [{"excerpt": p["extract"][:1500], "understanding": p.get("understanding", "")} for p in pages]})
+                              "passages": _document_passages(data, topic)})
             continue
         record = normalize_reading_record(row, content=data)
         readings.append(
